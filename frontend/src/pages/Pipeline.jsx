@@ -1,0 +1,441 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { recruiterAPI, interviewAPI, offerAPI, errorMessage } from '../api.js';
+
+function pct(score, total) { return total > 0 ? Math.round((score / total) * 100) : 0; }
+
+function grade(p) {
+  if (p >= 90) return { label: 'Excellent', color: 'text-green-700' };
+  if (p >= 80) return { label: 'Very Good', color: 'text-green-600' };
+  if (p >= 70) return { label: 'Good', color: 'text-blue-600' };
+  if (p >= 60) return { label: 'Average', color: 'text-yellow-600' };
+  return { label: 'Needs Work', color: 'text-red-600' };
+}
+
+function ScoreBar({ score, total }) {
+  const p = pct(score, total);
+  const color = p >= 80 ? 'bg-green-500' : p >= 60 ? 'bg-yellow-400' : 'bg-red-400';
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+        <div className={`h-full rounded-full ${color}`} style={{ width: `${p}%` }} />
+      </div>
+      <span className="text-xs font-semibold text-gray-600 w-10 text-right">{score}/{total}</span>
+    </div>
+  );
+}
+
+function IntegrityBadge({ proctoring }) {
+  if (!proctoring) return null;
+  const flags = proctoring.tabSwitches || 0;
+  const snaps = proctoring.snapshotCount || 0;
+  if (flags === 0 && snaps === 0) return null;
+  return (
+    <span
+      title={`${snaps} snapshot(s), ${flags} tab-switch/blur event(s)`}
+      className={`text-[10px] px-1.5 py-0.5 rounded-full ${flags > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}
+    >
+      {flags > 0 ? `⚠ ${flags} flag${flags !== 1 ? 's' : ''}` : `📷 ${snaps}`}
+    </span>
+  );
+}
+
+function Modal({ title, onClose, children }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={onClose}>
+      <div className="bg-white rounded-xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
+          <h3 className="font-semibold text-gray-900">{title}</h3>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+        </div>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function InterviewModal({ session, assessmentId, position, onClose }) {
+  const [when, setWhen] = useState('');
+  const [notes, setNotes] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  async function submit() {
+    setLoading(true); setError('');
+    try {
+      const res = await interviewAPI.create({
+        candidateName: session.candidateName,
+        candidateEmail: session.candidateEmail,
+        assessmentId,
+        scheduledAt: when ? new Date(when).toISOString() : null,
+        notes,
+      });
+      setResult(res);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to create interview');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Modal title={`Interview — ${session.candidateName}`} onClose={onClose}>
+      {result ? (
+        <div className="space-y-3">
+          <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+            ✓ Interview room created{when ? ' and invite emailed' : ''}.
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-1">Interviewer link</p>
+            <div className="flex gap-2">
+              <input readOnly value={result.interviewerLink} className="input text-xs flex-1" />
+              <button onClick={() => navigator.clipboard.writeText(result.interviewerLink)} className="btn-secondary text-xs py-1 px-2">Copy</button>
+            </div>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-1">Candidate link</p>
+            <div className="flex gap-2">
+              <input readOnly value={result.candidateLink} className="input text-xs flex-1" />
+              <button onClick={() => navigator.clipboard.writeText(result.candidateLink)} className="btn-secondary text-xs py-1 px-2">Copy</button>
+            </div>
+          </div>
+          <button onClick={onClose} className="btn-primary w-full text-sm mt-2">Done</button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">Schedule a live technical interview with {session.candidateName} for the {position} role.</p>
+          <div>
+            <label className="label">Date & time (optional — emails invite if set)</label>
+            <input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} className="input" />
+          </div>
+          <div>
+            <label className="label">Notes (optional)</label>
+            <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} className="input" placeholder="Focus areas, panel, etc." />
+          </div>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <button onClick={submit} disabled={loading} className="btn-primary w-full text-sm">
+            {loading ? 'Creating...' : 'Create Interview & Invite'}
+          </button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function OfferModal({ session, assessmentId, position, onClose }) {
+  const [form, setForm] = useState({
+    salary: '', startDate: '', location: '', employmentType: 'Full-time',
+    companyName: '', customMessage: '',
+  });
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  async function submit() {
+    setLoading(true); setError('');
+    try {
+      const res = await offerAPI.create({
+        candidateName: session.candidateName,
+        candidateEmail: session.candidateEmail,
+        position,
+        assessmentId,
+        ...form,
+      });
+      setResult(res);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to create offer');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Modal title={`Offer — ${session.candidateName}`} onClose={onClose}>
+      {result ? (
+        <div className="space-y-3">
+          <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+            🎉 Offer created{result.emailSent ? ' and emailed to the candidate' : ' (email not configured — share link manually)'}.
+          </div>
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-1">Candidate offer link</p>
+            <div className="flex gap-2">
+              <input readOnly value={result.offerLink} className="input text-xs flex-1" />
+              <button onClick={() => navigator.clipboard.writeText(result.offerLink)} className="btn-secondary text-xs py-1 px-2">Copy</button>
+            </div>
+          </div>
+          <button onClick={onClose} className="btn-primary w-full text-sm mt-2">Done</button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">Send a signable offer letter to {session.candidateName} for the {position} role.</p>
+          <div>
+            <label className="label">Company name</label>
+            <input value={form.companyName} onChange={e => set('companyName', e.target.value)} className="input" placeholder="Your company" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="label">Salary / comp</label>
+              <input value={form.salary} onChange={e => set('salary', e.target.value)} className="input" placeholder="$120,000/yr" />
+            </div>
+            <div>
+              <label className="label">Employment type</label>
+              <select value={form.employmentType} onChange={e => set('employmentType', e.target.value)} className="input">
+                <option>Full-time</option><option>Part-time</option><option>Contract</option><option>Internship</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">Start date</label>
+              <input value={form.startDate} onChange={e => set('startDate', e.target.value)} className="input" placeholder="Aug 1, 2026" />
+            </div>
+            <div>
+              <label className="label">Location</label>
+              <input value={form.location} onChange={e => set('location', e.target.value)} className="input" placeholder="Remote / NYC" />
+            </div>
+          </div>
+          <div>
+            <label className="label">Message (optional)</label>
+            <textarea value={form.customMessage} onChange={e => set('customMessage', e.target.value)} rows={2} className="input" placeholder="We're thrilled to offer you..." />
+          </div>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <button onClick={submit} disabled={loading} className="btn-primary w-full text-sm">
+            {loading ? 'Sending...' : 'Create & Send Offer'}
+          </button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function CandidateCard({ session, assessmentId, position }) {
+  const [expanded, setExpanded] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [showInterview, setShowInterview] = useState(false);
+  const [showOffer, setShowOffer] = useState(false);
+  const p = pct(session.totalScore, session.totalPossible);
+  const g = grade(p);
+
+  async function downloadReport() {
+    setDownloading(true);
+    try {
+      await recruiterAPI.downloadReport(assessmentId, session.id, session.candidateName);
+    } catch (err) {
+      alert(errorMessage(err, 'That report could not be generated.'));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="p-4">
+        <div className="flex items-start justify-between mb-3">
+          <div>
+            <p className="font-semibold text-gray-900 text-sm">{session.candidateName}</p>
+            <p className="text-xs text-gray-500">{session.candidateEmail}</p>
+          </div>
+          {session.status === 'completed' && (
+            <div className="flex items-center gap-1.5">
+              <IntegrityBadge proctoring={session.proctoring} />
+              <span className={`text-xs font-bold ${g.color}`}>{p}%</span>
+            </div>
+          )}
+        </div>
+
+        {session.status === 'completed' && (
+          <>
+            <div className="mb-3">
+              <span className={`text-xs font-medium ${g.color}`}>{g.label}</span>
+              <div className="mt-1">
+                <ScoreBar score={session.totalScore} total={session.totalPossible} />
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                onClick={() => setExpanded(e => !e)}
+                className="text-xs text-blue-600 hover:underline"
+              >
+                {expanded ? 'Hide details' : 'View topics'}
+              </button>
+              <span className="text-gray-300">·</span>
+              <button
+                onClick={downloadReport}
+                disabled={downloading}
+                className="text-xs text-gray-500 hover:text-gray-700 disabled:opacity-50"
+              >
+                {downloading ? 'Generating...' : 'PDF report'}
+              </button>
+            </div>
+
+            {expanded && (
+              <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
+                {session.topicResults.map(r => (
+                  <div key={r.topicIndex}>
+                    <div className="flex justify-between text-xs text-gray-600 mb-0.5">
+                      <span>{r.topicName}</span>
+                      <span>{pct(r.score, r.total)}%</span>
+                    </div>
+                    <ScoreBar score={r.score} total={r.total} />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Shortlist actions */}
+            <div className="mt-3 pt-3 border-t border-gray-100 flex gap-2">
+              <button
+                onClick={() => setShowInterview(true)}
+                className="flex-1 text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg py-1.5 transition-colors"
+              >
+                🗓 Interview
+              </button>
+              <button
+                onClick={() => setShowOffer(true)}
+                className="flex-1 text-xs font-medium bg-green-50 text-green-700 hover:bg-green-100 rounded-lg py-1.5 transition-colors"
+              >
+                📄 Offer
+              </button>
+            </div>
+
+            {showInterview && (
+              <InterviewModal session={session} assessmentId={assessmentId} position={position} onClose={() => setShowInterview(false)} />
+            )}
+            {showOffer && (
+              <OfferModal session={session} assessmentId={assessmentId} position={position} onClose={() => setShowOffer(false)} />
+            )}
+          </>
+        )}
+
+        {session.status === 'in-progress' && (
+          <div className="mt-2">
+            <span className="text-xs text-yellow-600 font-medium">In progress</span>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {session.topicResults.length} topic{session.topicResults.length !== 1 ? 's' : ''} submitted
+            </p>
+          </div>
+        )}
+
+        {session.completedAt && (
+          <p className="text-xs text-gray-400 mt-2">
+            Completed {new Date(session.completedAt).toLocaleDateString()}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Column({ title, color, count, children }) {
+  return (
+    <div className="flex-1 min-w-0">
+      <div className={`flex items-center gap-2 mb-3 px-1`}>
+        <div className={`w-2.5 h-2.5 rounded-full ${color}`} />
+        <h3 className="font-semibold text-gray-700 text-sm">{title}</h3>
+        <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">{count}</span>
+      </div>
+      <div className="space-y-3">{children}</div>
+      {count === 0 && (
+        <div className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
+          <p className="text-xs text-gray-400">No candidates</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Pipeline() {
+  const { id } = useParams();
+  const [assessment, setAssessment] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [sort, setSort] = useState('date');
+
+  useEffect(() => {
+    recruiterAPI.getAssessment(id)
+      .then(setAssessment)
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full" />
+      </div>
+    );
+  }
+
+  if (!assessment) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-gray-500">Assessment not found</p>
+      </div>
+    );
+  }
+
+  const sessions = assessment.sessions || [];
+  const invited = (assessment.invites || []).filter(
+    inv => !sessions.some(s => s.candidateEmail?.toLowerCase() === inv.candidateEmail?.toLowerCase())
+  );
+  const inProgress = sessions.filter(s => s.status === 'in-progress');
+  let completed = sessions.filter(s => s.status === 'completed');
+
+  if (sort === 'score') {
+    completed = [...completed].sort((a, b) =>
+      pct(b.totalScore, b.totalPossible) - pct(a.totalScore, a.totalPossible)
+    );
+  } else {
+    completed = [...completed].sort((a, b) =>
+      new Date(b.completedAt) - new Date(a.completedAt)
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <Link to={`/recruiter/assessments/${id}`} className="text-gray-400 hover:text-gray-600">← Details</Link>
+            <div>
+              <h1 className="font-bold text-gray-900">{assessment.position}</h1>
+              <p className="text-xs text-gray-500">Candidate Pipeline</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-gray-500">Sort completed by:</span>
+            <select
+              value={sort}
+              onChange={e => setSort(e.target.value)}
+              className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white"
+            >
+              <option value="date">Latest first</option>
+              <option value="score">Highest score</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 py-8">
+        <div className="flex gap-5 items-start">
+          <Column title="Invited" color="bg-gray-400" count={invited.length}>
+            {invited.map((inv, i) => (
+              <div key={i} className="bg-white border border-gray-200 rounded-xl shadow-sm p-4">
+                <p className="font-semibold text-gray-900 text-sm">{inv.candidateName}</p>
+                <p className="text-xs text-gray-500">{inv.candidateEmail}</p>
+                <p className="text-xs text-gray-400 mt-2">Invited {new Date(inv.invitedAt).toLocaleDateString()} · awaiting start</p>
+              </div>
+            ))}
+          </Column>
+
+          <Column title="In Progress" color="bg-yellow-400" count={inProgress.length}>
+            {inProgress.map(s => <CandidateCard key={s.id} session={s} assessmentId={id} position={assessment.position} />)}
+          </Column>
+
+          <Column title="Completed" color="bg-green-500" count={completed.length}>
+            {completed.map(s => <CandidateCard key={s.id} session={s} assessmentId={id} position={assessment.position} />)}
+          </Column>
+        </div>
+      </main>
+    </div>
+  );
+}

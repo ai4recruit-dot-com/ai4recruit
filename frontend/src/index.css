@@ -1,0 +1,202 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;450;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─── Base ─────────────────────────────────────────────────────────────── */
+@layer base {
+  :root {
+    --ring: 31 58 224;
+  }
+
+  * {
+    @apply border-ink-100;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-paper text-ink-900 font-sans antialiased;
+    font-feature-settings: 'kern' 1, 'liga' 1, 'cv05' 1;
+  }
+
+  h1, h2, h3, h4 {
+    @apply font-display tracking-[-0.02em];
+    text-wrap: balance;
+  }
+
+  /* Tabular figures everywhere a number is compared against another number. */
+  .tnum, td.num, .score {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* One consistent, clearly visible focus ring for keyboard users. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-cobalt-600 ring-offset-2 ring-offset-paper;
+  }
+
+  ::selection {
+    @apply bg-cobalt-100 text-cobalt-900;
+  }
+
+  /* Honour the OS reduced-motion setting rather than animating regardless. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ─── Components ───────────────────────────────────────────────────────── */
+@layer components {
+
+  /* Buttons ------------------------------------------------------------- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg font-medium
+           whitespace-nowrap transition-all duration-150
+           disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply btn bg-cobalt-600 text-white px-5 py-2.5 text-sm
+           hover:bg-cobalt-700 active:bg-cobalt-800
+           shadow-xs hover:shadow-sm;
+  }
+  .btn-secondary {
+    @apply btn bg-white text-ink-700 border border-ink-200 px-5 py-2.5 text-sm
+           hover:border-ink-300 hover:bg-ink-50 active:bg-ink-100;
+  }
+  .btn-ghost {
+    @apply btn text-ink-600 px-3 py-2 text-sm hover:bg-ink-50 hover:text-ink-900;
+  }
+  .btn-danger {
+    @apply btn bg-fail-600 text-white px-5 py-2.5 text-sm hover:bg-fail-700;
+  }
+  .btn-ai {
+    @apply btn bg-violet-600 text-white px-5 py-2.5 text-sm hover:bg-violet-700;
+  }
+  .btn-sm { @apply px-3 py-1.5 text-xs; }
+  .btn-lg { @apply px-6 py-3 text-base; }
+
+  /* Surfaces ------------------------------------------------------------ */
+  .card {
+    @apply bg-white rounded-card border border-ink-100 shadow-xs p-6;
+  }
+  .card-flush {
+    @apply bg-white rounded-card border border-ink-100 shadow-xs overflow-hidden;
+  }
+  .card-interactive {
+    @apply card transition-all duration-150 hover:border-ink-200 hover:shadow-md;
+  }
+
+  /* Forms --------------------------------------------------------------- */
+  .input {
+    @apply w-full bg-white border border-ink-200 rounded-lg px-3 py-2.5 text-sm text-ink-900
+           placeholder:text-ink-300 transition-colors
+           hover:border-ink-300
+           focus:outline-none focus:border-cobalt-600 focus:ring-2 focus:ring-cobalt-600/15
+           disabled:bg-ink-50 disabled:text-ink-400;
+  }
+  .input-error {
+    @apply border-fail-500 focus:border-fail-600 focus:ring-fail-600/15;
+  }
+  .label {
+    @apply block text-sm font-medium text-ink-700 mb-1.5;
+  }
+  .hint {
+    @apply text-xs text-ink-400 mt-1.5;
+  }
+  .field-error {
+    @apply text-xs text-fail-600 mt-1.5;
+  }
+
+  /* Eyebrow: small mono label above a heading. Used to name a section, not
+     to decorate it. */
+  .eyebrow {
+    @apply font-mono text-2xs font-medium uppercase tracking-eyebrow text-ink-400;
+  }
+
+  /* Badges -------------------------------------------------------------- */
+  .badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium;
+  }
+  .badge-neutral { @apply badge bg-ink-50 text-ink-600 border border-ink-100; }
+  .badge-blue    { @apply badge bg-cobalt-50 text-cobalt-700 border border-cobalt-100; }
+  .badge-ai      { @apply badge bg-violet-50 text-violet-700 border border-violet-100; }
+  .badge-green   { @apply badge bg-pass-50 text-pass-700 border border-pass-100; }
+  .badge-yellow  { @apply badge bg-warn-50 text-warn-700 border border-warn-100; }
+  .badge-red     { @apply badge bg-fail-50 text-fail-700 border border-fail-100; }
+
+  /* Alerts -------------------------------------------------------------- */
+  .alert {
+    @apply flex items-start gap-3 rounded-lg border p-4 text-sm;
+  }
+  .alert-info    { @apply alert bg-cobalt-50 border-cobalt-100 text-cobalt-800; }
+  .alert-success { @apply alert bg-pass-50 border-pass-100 text-pass-700; }
+  .alert-warn    { @apply alert bg-warn-50 border-warn-100 text-warn-700; }
+  .alert-error   { @apply alert bg-fail-50 border-fail-100 text-fail-700; }
+
+  /* Tables -------------------------------------------------------------- */
+  .table-head {
+    @apply text-2xs font-medium uppercase tracking-eyebrow text-ink-400 font-mono;
+  }
+
+  /* Score bar. The tick marks are gradations at 25/50/75 — they mark where
+     the value sits on the scale, which is information, not ornament. */
+  .meter {
+    @apply relative h-1.5 w-full rounded-full bg-ink-100 overflow-hidden;
+  }
+  .meter-fill {
+    @apply absolute inset-y-0 left-0 rounded-full origin-left transition-[width] duration-700 ease-out;
+  }
+  .meter-ticks {
+    @apply pointer-events-none absolute inset-0;
+    background-image: linear-gradient(to right, rgb(251 252 253 / 0.9) 1px, transparent 1px);
+    background-size: 25% 100%;
+    background-position: 25% 0;
+    background-repeat: repeat-x;
+  }
+
+  /* Nav ----------------------------------------------------------------- */
+  .nav-item {
+    @apply flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium
+           text-ink-600 transition-colors hover:bg-ink-50 hover:text-ink-900;
+  }
+  .nav-item-active {
+    @apply bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-50 hover:text-cobalt-700;
+  }
+
+  /* Skeleton loading --------------------------------------------------- */
+  .skeleton {
+    @apply rounded bg-ink-100;
+    background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent);
+    background-size: 200% 100%;
+    @apply animate-shimmer;
+  }
+}
+
+/* ─── Utilities ────────────────────────────────────────────────────────── */
+@layer utilities {
+  /* Faint dot field. Used once, behind the landing hero. */
+  .bg-dots {
+    background-image: radial-gradient(circle at 1px 1px, #C9D1DB 1px, transparent 0);
+    background-size: 22px 22px;
+  }
+  .text-balance { text-wrap: balance; }
+  .text-pretty { text-wrap: pretty; }
+
+  /* Staggered entrance for a group of siblings. */
+  .stagger > * { animation: fade-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .stagger > *:nth-child(1) { animation-delay: 0.04s; }
+  .stagger > *:nth-child(2) { animation-delay: 0.10s; }
+  .stagger > *:nth-child(3) { animation-delay: 0.16s; }
+  .stagger > *:nth-child(4) { animation-delay: 0.22s; }
+  .stagger > *:nth-child(5) { animation-delay: 0.28s; }
+  .stagger > *:nth-child(6) { animation-delay: 0.34s; }
+}

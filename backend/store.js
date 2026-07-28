@@ -1,0 +1,306 @@
+import { Redis } from '@upstash/redis';
+import { env } from './lib/env.js';
+
+export const redis = new Redis({
+  url: env.redisUrl,
+  token: env.redisToken,
+  // Two quick retries rather than the default five with long backoff, so a
+  // Redis outage surfaces as a fast error instead of a hanging request.
+  retry: { retries: 2, backoff: (attempt) => attempt * 150 },
+});
+
+/** Rejects if a Redis call outlives `ms`, so no request can hang on the store. */
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)),
+  ]);
+}
+
+const INDEX_KEY = 'assessments_index';
+const USERS_INDEX = 'users_index';
+
+const norm = (email) => String(email || '').trim().toLowerCase();
+
+// ── Locking ───────────────────────────────────────────────────────────────
+// Upstash's REST API has no WATCH/MULTI, so read-modify-write on a document
+// (adding a session, pushing a topic result) needs an explicit lock. Without
+// this, two candidates submitting at the same moment overwrite each other.
+
+async function acquireLock(key, ttlMs = 5000, waitMs = 4000) {
+  const lockKey = `lock:${key}`;
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const deadline = Date.now() + waitMs;
+
+  while (Date.now() < deadline) {
+    const ok = await redis.set(lockKey, token, { nx: true, px: ttlMs });
+    if (ok) return token;
+    await new Promise(r => setTimeout(r, 40 + Math.random() * 60));
+  }
+  return null;
+}
+
+async function releaseLock(key, token) {
+  const lockKey = `lock:${key}`;
+  const current = await redis.get(lockKey);
+  if (current === token) await redis.del(lockKey);
+}
+
+/**
+ * Run `fn` while holding the lock for `key`. Falls through and runs anyway if
+ * the lock can't be acquired in time — a delayed write is better than a lost
+ * submission, and the window is small.
+ */
+async function withLock(key, fn) {
+  const token = await acquireLock(key);
+  try {
+    return await fn();
+  } finally {
+    if (token) await releaseLock(key, token);
+  }
+}
+
+export const store = {
+  // ── Assessments ────────────────────────────────────────────────────────
+  async getAssessment(id) {
+    if (!id) return null;
+    return redis.get(`assessment:${id}`);
+  },
+
+  async saveAssessment(assessment) {
+    await redis.set(`assessment:${assessment.id}`, assessment);
+    await redis.sadd(INDEX_KEY, assessment.id);
+    if (assessment.recruiterId) {
+      await redis.sadd(`assessments:${norm(assessment.recruiterId)}`, assessment.id);
+    }
+    return assessment;
+  },
+
+  /**
+   * Only this recruiter's assessments. The old implementation loaded every
+   * assessment in the database and filtered in memory, which grows linearly
+   * with total platform usage rather than with the recruiter's own data.
+   */
+  async getAssessmentsByRecruiter(recruiterId) {
+    const owner = norm(recruiterId);
+    let ids = await redis.smembers(`assessments:${owner}`);
+
+    // Backfill for assessments created before the per-recruiter index existed.
+    if (!ids.length) {
+      const all = await redis.smembers(INDEX_KEY);
+      if (!all.length) return [];
+      const docs = (await Promise.all(all.map(id => redis.get(`assessment:${id}`)))).filter(Boolean);
+      const mine = docs.filter(a => norm(a.recruiterId) === owner);
+      if (mine.length) {
+        await redis.sadd(`assessments:${owner}`, ...mine.map(a => a.id));
+      }
+      return mine.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
+
+    const docs = (await Promise.all(ids.map(id => redis.get(`assessment:${id}`)))).filter(Boolean);
+    return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  async deleteAssessment(id) {
+    const assessment = await this.getAssessment(id);
+    await redis.del(`assessment:${id}`);
+    await redis.srem(INDEX_KEY, id);
+    if (assessment?.recruiterId) {
+      await redis.srem(`assessments:${norm(assessment.recruiterId)}`, id);
+    }
+  },
+
+  /** Mutate an assessment under lock. `updater` receives the live document. */
+  async updateAssessment(id, updater) {
+    return withLock(`assessment:${id}`, async () => {
+      const assessment = await redis.get(`assessment:${id}`);
+      if (!assessment) return null;
+      const result = await updater(assessment);
+      await redis.set(`assessment:${id}`, assessment);
+      return result === undefined ? assessment : result;
+    });
+  },
+
+  // ── Sessions (stored inside their assessment document) ──────────────────
+  async addSession(assessmentId, session) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      assessment.sessions = [...(assessment.sessions || []), session];
+      return session;
+    });
+  },
+
+  async updateSession(assessmentId, sessionId, updater) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      const session = (assessment.sessions || []).find(s => s.id === sessionId);
+      if (!session) return null;
+      updater(session);
+      return session;
+    });
+  },
+
+  async getSession(assessmentId, sessionId) {
+    const assessment = await this.getAssessment(assessmentId);
+    if (!assessment) return null;
+    return (assessment.sessions || []).find(s => s.id === sessionId) || null;
+  },
+
+  // ── Users ──────────────────────────────────────────────────────────────
+  async getUser(email) {
+    if (!email) return null;
+    return redis.get(`user:${norm(email)}`);
+  },
+
+  async saveUser(user) {
+    // The email is normalized on write as well as read. Previously this wrote
+    // `user:${user.email}` verbatim while getUser() lowercased the key, so any
+    // mixed-case email produced a record that could never be read back.
+    const email = norm(user.email);
+    const record = { ...user, email };
+    await redis.set(`user:${email}`, record);
+    await redis.sadd(USERS_INDEX, email);
+    return record;
+  },
+
+  async updateUser(email, updater) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const user = await redis.get(`user:${norm(email)}`);
+      if (!user) return null;
+      updater(user);
+      await redis.set(`user:${norm(email)}`, user);
+      return user;
+    });
+  },
+
+  async userExists(email) {
+    return redis.sismember(USERS_INDEX, norm(email));
+  },
+
+  async getUserByStripeId(stripeCustomerId) {
+    if (!stripeCustomerId) return null;
+    const emails = await redis.smembers(USERS_INDEX);
+    if (!emails.length) return null;
+    const users = await Promise.all(emails.map(e => redis.get(`user:${e}`)));
+    return users.filter(Boolean).find(u => u.stripeCustomerId === stripeCustomerId) || null;
+  },
+
+  // ── Interviews ─────────────────────────────────────────────────────────
+  async saveInterview(interview) {
+    await redis.set(`interview:${interview.id}`, interview);
+    await redis.sadd(`interviews:${norm(interview.recruiterId)}`, interview.id);
+    if (interview.roomId) {
+      // Lets the socket layer resolve a room back to its interview record.
+      await redis.set(`room:${interview.roomId}`, interview.id);
+    }
+    return interview;
+  },
+
+  async getInterview(id) {
+    if (!id) return null;
+    return redis.get(`interview:${id}`);
+  },
+
+  async getInterviewByRoom(roomId) {
+    if (!roomId) return null;
+    const id = await redis.get(`room:${roomId}`);
+    return id ? this.getInterview(id) : null;
+  },
+
+  async getInterviews(recruiterId) {
+    const ids = await redis.smembers(`interviews:${norm(recruiterId)}`);
+    if (!ids.length) return [];
+    const docs = (await Promise.all(ids.map(id => redis.get(`interview:${id}`)))).filter(Boolean);
+    return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // ── Invited candidates (pre-session) ───────────────────────────────────
+  async addInvite(assessmentId, invite) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      const invites = assessment.invites || [];
+      const existing = invites.findIndex(i => norm(i.candidateEmail) === norm(invite.candidateEmail));
+      if (existing !== -1) {
+        // Re-inviting refreshes the timestamp rather than duplicating the row.
+        invites[existing] = { ...invites[existing], ...invite };
+      } else {
+        invites.push(invite);
+      }
+      assessment.invites = invites;
+      return invite;
+    });
+  },
+
+  // ── One-time codes for candidate email verification ────────────────────
+  async saveOtp(email, assessmentId, codeHash, ttlSeconds = 600) {
+    const key = `otp:${assessmentId}:${norm(email)}`;
+    await redis.set(key, { codeHash, attempts: 0, createdAt: Date.now() }, { ex: ttlSeconds });
+  },
+
+  async getOtp(email, assessmentId) {
+    return redis.get(`otp:${assessmentId}:${norm(email)}`);
+  },
+
+  /** Records a failed attempt so codes can be locked after N tries. */
+  async bumpOtpAttempts(email, assessmentId) {
+    const key = `otp:${assessmentId}:${norm(email)}`;
+    const record = await redis.get(key);
+    if (!record) return null;
+    record.attempts = (record.attempts || 0) + 1;
+    const ttl = await redis.ttl(key);
+    await redis.set(key, record, { ex: ttl > 0 ? ttl : 600 });
+    return record;
+  },
+
+  async clearOtp(email, assessmentId) {
+    await redis.del(`otp:${assessmentId}:${norm(email)}`);
+  },
+
+  /** Marks an email as verified for this assessment so a session can start. */
+  async markVerified(email, assessmentId, ttlSeconds = 3600) {
+    await redis.set(`verified:${assessmentId}:${norm(email)}`, Date.now(), { ex: ttlSeconds });
+  },
+
+  async isVerified(email, assessmentId) {
+    const v = await redis.get(`verified:${assessmentId}:${norm(email)}`);
+    return !!v;
+  },
+
+  // ── Offers ─────────────────────────────────────────────────────────────
+  async saveOffer(offer) {
+    await redis.set(`offer:${offer.id}`, offer);
+    await redis.sadd(`offers:${norm(offer.recruiterId)}`, offer.id);
+    return offer;
+  },
+
+  async getOffer(id) {
+    if (!id) return null;
+    return redis.get(`offer:${id}`);
+  },
+
+  async updateOffer(id, updater) {
+    return withLock(`offer:${id}`, async () => {
+      const offer = await redis.get(`offer:${id}`);
+      if (!offer) return null;
+      updater(offer);
+      await redis.set(`offer:${id}`, offer);
+      return offer;
+    });
+  },
+
+  async getOffers(recruiterId) {
+    const ids = await redis.smembers(`offers:${norm(recruiterId)}`);
+    if (!ids.length) return [];
+    const docs = (await Promise.all(ids.map(id => redis.get(`offer:${id}`)))).filter(Boolean);
+    return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // ── Health ─────────────────────────────────────────────────────────────
+  async ping() {
+    try {
+      await withTimeout(redis.set('healthcheck', Date.now(), { ex: 60 }), 2500, 'Redis ping');
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+export { withLock, norm };

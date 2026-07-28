@@ -1,0 +1,287 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { candidateAPI } from '../api.js';
+
+export default function CandidateHome() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [assessment, setAssessment] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // OTP + proctoring flow: 'details' -> 'otp' -> 'consent'
+  const [step, setStep] = useState('details');
+  const [otp, setOtp] = useState('');
+  const [otpMsg, setOtpMsg] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [devMode, setDevMode] = useState(false);
+  const [camReady, setCamReady] = useState(false);
+  const [camError, setCamError] = useState('');
+
+  useEffect(() => {
+    candidateAPI.getAssessment(id)
+      .then(setAssessment)
+      .catch(() => setError('Assessment not found or link is invalid.'))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  async function handleRequestOtp(e) {
+    e.preventDefault();
+    if (!name.trim() || !email.trim()) return;
+    setSubmitting(true);
+    setOtpError('');
+    try {
+      const res = await candidateAPI.requestOtp(id, email.trim());
+      setDevMode(res.devMode);
+      if (res.devCode) setOtp(res.devCode);
+      setOtpMsg(
+        res.sent
+          ? `We sent a 6-digit code to ${email.trim()}. Enter it below.`
+          : res.devCode
+            ? 'Development mode — email is not configured, so your code has been filled in below. Just click Verify.'
+            : 'Email delivery is not configured on this server. Ask the recruiter to enable email (RESEND_API_KEY) to receive a code.'
+      );
+      setStep('otp');
+    } catch (err) {
+      setOtpError(err.response?.data?.error || 'Failed to send verification code');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleVerifyOtp(e) {
+    e.preventDefault();
+    if (!otp.trim()) return;
+    setSubmitting(true);
+    setOtpError('');
+    try {
+      await candidateAPI.verifyOtp(id, email.trim(), otp.trim());
+      setStep('consent');
+    } catch (err) {
+      setOtpError(err.response?.data?.error || 'Incorrect code');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function enableCamera() {
+    setCamError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      // Stop immediately — TakeAssessment will re-acquire. This is just a consent check.
+      stream.getTracks().forEach(t => t.stop());
+      setCamReady(true);
+    } catch {
+      setCamError('Camera access is required for this proctored assessment. Please allow access and try again.');
+    }
+  }
+
+  async function handleStart(e) {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const data = await candidateAPI.startSession(id, name.trim(), email.trim());
+      sessionStorage.setItem(`session_${id}`, data.sessionId);
+      sessionStorage.setItem(`assessment_${id}`, JSON.stringify(assessment));
+      const firstTopic = assessment.topics[0];
+      const route = firstTopic?.type === 'code' ? `/assess/${id}/code` : `/assess/${id}/take`;
+      navigate(route, {
+        state: { sessionId: data.sessionId, assessment, proctored: true },
+      });
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to start assessment');
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full" />
+      </div>
+    );
+  }
+
+  if (error) {
+    const isExpired = error.toLowerCase().includes('expired');
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="card max-w-md w-full mx-4 text-center">
+          <div className="text-5xl mb-4">{isExpired ? '⏰' : '❌'}</div>
+          <h2 className="text-xl font-semibold text-gray-800 mb-2">
+            {isExpired ? 'Assessment Link Expired' : 'Invalid Link'}
+          </h2>
+          <p className="text-gray-500">{error}</p>
+          {isExpired && <p className="text-sm text-gray-400 mt-2">Please contact the recruiter for a new link.</p>}
+        </div>
+      </div>
+    );
+  }
+
+  const totalQuestions = assessment.topics.length * 10;
+  const totalTime = assessment.topics.reduce((sum, t) => sum + t.timePerQuestion * 10, 0);
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4">
+      <div className="max-w-lg w-full space-y-6">
+        {/* Header card */}
+        <div className="card text-center">
+          <div className="w-14 h-14 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-xl mx-auto mb-4">SA</div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-1">AI4RECRUIT</h1>
+          <p className="text-gray-500 text-sm">Technical Assessment Platform</p>
+        </div>
+
+        {/* Assessment info */}
+        <div className="card">
+          <h2 className="text-xl font-bold text-gray-900 mb-1">{assessment.position}</h2>
+          <p className="text-sm text-gray-500 mb-5">Technical Skills Assessment</p>
+
+          <div className="grid grid-cols-3 gap-3 mb-6">
+            <div className="text-center p-3 bg-blue-50 rounded-lg">
+              <p className="text-2xl font-bold text-blue-700">{assessment.topics.length}</p>
+              <p className="text-xs text-blue-600 mt-0.5">Topics</p>
+            </div>
+            <div className="text-center p-3 bg-purple-50 rounded-lg">
+              <p className="text-2xl font-bold text-purple-700">{totalQuestions}</p>
+              <p className="text-xs text-purple-600 mt-0.5">Questions</p>
+            </div>
+            <div className="text-center p-3 bg-green-50 rounded-lg">
+              <p className="text-2xl font-bold text-green-700">{Math.ceil(totalTime / 60)}</p>
+              <p className="text-xs text-green-600 mt-0.5">Max minutes</p>
+            </div>
+          </div>
+
+          <div className="mb-5">
+            <p className="text-sm font-medium text-gray-700 mb-2">Topics covered:</p>
+            <div className="flex flex-wrap gap-2">
+              {assessment.topics.map(t => (
+                <span key={t.name} className={`text-xs px-3 py-1 rounded-full ${t.type === 'code' ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-600'}`}>
+                  {t.name} · {t.type === 'code' ? `${Math.round((t.timeLimit || 2700) / 60)}min` : `${t.timePerQuestion}s/q`}
+                  {t.type === 'code' && ' 💻'}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700 mb-5">
+            <strong>Proctored assessment:</strong> This test verifies your email with a one-time code and requires webcam access. Your camera will capture periodic snapshots and tab-switching is monitored for integrity. Each question is timed and auto-submits when time runs out.
+          </div>
+
+          {/* Step 1: details */}
+          {step === 'details' && (
+            <form onSubmit={handleRequestOtp} className="space-y-4">
+              <div>
+                <label className="label">Full Name *</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  placeholder="Enter your full name"
+                  className="input"
+                  required
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="label">Email Address *</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="Enter your email"
+                  className="input"
+                  required
+                />
+              </div>
+              {otpError && <p className="text-sm text-red-600">{otpError}</p>}
+              <button
+                type="submit"
+                disabled={submitting || !name.trim() || !email.trim()}
+                className="btn-primary w-full py-3 text-base"
+              >
+                {submitting ? 'Sending code...' : 'Send verification code →'}
+              </button>
+            </form>
+          )}
+
+          {/* Step 2: OTP */}
+          {step === 'otp' && (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-700">
+                {otpMsg}
+                {devMode && (
+                  <p className="mt-1 text-xs text-blue-500">
+                    (Development mode — no email provider is configured, so the code is filled in for you automatically.)
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="label">6-digit code *</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otp}
+                  onChange={e => setOtp(e.target.value.replace(/\D/g, ''))}
+                  placeholder="123456"
+                  className="input tracking-widest text-center text-lg"
+                  required
+                  autoFocus
+                />
+              </div>
+              {otpError && <p className="text-sm text-red-600">{otpError}</p>}
+              <button
+                type="submit"
+                disabled={submitting || otp.length !== 6}
+                className="btn-primary w-full py-3 text-base"
+              >
+                {submitting ? 'Verifying...' : 'Verify code →'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStep('details'); setOtp(''); setOtpError(''); }}
+                className="text-sm text-gray-500 hover:text-gray-700 w-full"
+              >
+                ← Use a different email
+              </button>
+            </form>
+          )}
+
+          {/* Step 3: camera consent */}
+          {step === 'consent' && (
+            <div className="space-y-4">
+              <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+                ✓ Email verified. One last step: enable your webcam to begin.
+              </div>
+              {!camReady ? (
+                <>
+                  <button type="button" onClick={enableCamera} className="btn-primary w-full py-3 text-base">
+                    Enable Camera
+                  </button>
+                  {camError && <p className="text-sm text-red-600">{camError}</p>}
+                </>
+              ) : (
+                <>
+                  <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+                    ✓ Camera ready. Snapshots will be captured during the test.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleStart}
+                    disabled={submitting}
+                    className="btn-primary w-full py-3 text-base"
+                  >
+                    {submitting ? 'Starting...' : 'Start Assessment →'}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

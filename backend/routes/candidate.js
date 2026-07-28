@@ -1,0 +1,510 @@
+import { Router } from 'express';
+import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
+import { store } from '../store.js';
+import { runCode } from '../codeRunner.js';
+import { scoreCode } from '../codeScorer.js';
+import { sendEmail, emailShell, mailerConfigured } from '../mailer.js';
+import { signCandidateToken, requireCandidate } from '../middleware/auth.js';
+import { otpRequestLimiter, otpVerifyLimiter, runCodeLimiter } from '../middleware/rateLimit.js';
+import { env, isProd } from '../lib/env.js';
+import { escapeHtml } from '../lib/validate.js';
+
+const router = Router();
+
+const OTP_TTL_SECONDS = 600;
+const MAX_OTP_ATTEMPTS = 5;
+
+/**
+ * Codes are stored as a keyed hash, never in plaintext. Anyone who can read the
+ * Redis database (a leaked token, a backup, a support engineer) could otherwise
+ * read live verification codes and impersonate a candidate.
+ */
+function hashOtp(assessmentId, email, code) {
+  return crypto
+    .createHmac('sha256', env.jwtSecret)
+    .update(`${assessmentId}:${String(email).toLowerCase()}:${String(code).trim()}`)
+    .digest('hex');
+}
+
+function hashesMatch(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  // Constant-time comparison so response timing cannot be used to guess a code.
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+router.get('/:id', async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+
+    if (assessment.expiresAt && new Date(assessment.expiresAt) < new Date()) {
+      return res.status(410).json({ error: 'This assessment link has expired' });
+    }
+
+    res.json({
+      id: assessment.id,
+      position: assessment.position,
+      expiresAt: assessment.expiresAt || null,
+      topics: assessment.topics.map((t, i) => ({
+        index: i,
+        name: t.name,
+        type: t.type || 'mcq',
+        timePerQuestion: t.timePerQuestion,
+        questionCount: t.questions ? t.questions.length : (t.challenges ? t.challenges.length : 0),
+        timeLimit: t.timeLimit || null,
+      })),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch assessment' });
+  }
+});
+
+// ── OTP: request a one-time code by email ──
+router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.expiresAt && new Date(assessment.expiresAt) < new Date()) {
+      return res.status(410).json({ error: 'This assessment link has expired' });
+    }
+
+    const { candidateEmail } = req.body;
+    if (!candidateEmail) return res.status(400).json({ error: 'candidateEmail is required' });
+    const email = String(candidateEmail).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) {
+      return res.status(400).json({ error: 'Enter a valid email address' });
+    }
+
+    // crypto.randomInt, not Math.random. Math.random is a predictable PRNG and
+    // must never generate an authentication credential.
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    await store.saveOtp(email, assessment.id, hashOtp(assessment.id, email, code), OTP_TTL_SECONDS);
+
+    const result = await sendEmail({
+      to: email,
+      subject: `Your verification code: ${code}`,
+      html: emailShell(`
+        <h2 style="margin-top:0">Verify your email</h2>
+        <p>Enter this one-time code to start your <strong>${escapeHtml(assessment.position)}</strong> assessment:</p>
+        <p style="font-size:32px;font-weight:bold;letter-spacing:6px;color:#1F3AE0;margin:16px 0">${code}</p>
+        <p style="color:#6b7280;font-size:13px">This code expires in 10 minutes. If you didn't request it, you can ignore this email.</p>
+      `),
+    });
+
+    // Without an email provider the code is otherwise unrecoverable, which makes
+    // the whole candidate flow untestable locally. In development only, print it
+    // to the server log AND return it so the browser can auto-fill it. This is
+    // strictly gated by NODE_ENV — it is never logged or returned in production.
+    const devFallback = !result.sent && !isProd;
+    if (devFallback) {
+      console.log(`\n[otp] Email is not configured. Verification code for ${email}: ${code}\n`);
+    }
+
+    res.json({
+      sent: result.sent,
+      channel: result.sent ? 'email' : 'server-log',
+      devMode: !mailerConfigured,
+      // Development-only convenience so the candidate flow is testable without
+      // an email provider. Never present when NODE_ENV=production.
+      ...(devFallback ? { devCode: code } : {}),
+      expiresInSeconds: OTP_TTL_SECONDS,
+    });
+  } catch (err) {
+    console.error('[otp/request]', err);
+    res.status(500).json({ error: 'Failed to send verification code' });
+  }
+});
+
+// ── OTP: verify a code ──
+router.post('/:id/otp/verify', otpVerifyLimiter, async (req, res) => {
+  try {
+    const { candidateEmail, code } = req.body;
+    if (!candidateEmail || !code) {
+      return res.status(400).json({ error: 'candidateEmail and code are required' });
+    }
+    const email = String(candidateEmail).trim().toLowerCase();
+    const assessmentId = req.params.id;
+
+    const record = await store.getOtp(email, assessmentId);
+    if (!record) {
+      return res.status(400).json({ verified: false, error: 'That code has expired. Request a new one.' });
+    }
+
+    // A six-digit code with unlimited guesses falls in seconds. Cap the attempts
+    // per issued code, on top of the per-IP rate limit above.
+    if ((record.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+      await store.clearOtp(email, assessmentId);
+      return res.status(429).json({
+        verified: false,
+        error: 'Too many incorrect attempts. Request a new code.',
+      });
+    }
+
+    if (!hashesMatch(record.codeHash, hashOtp(assessmentId, email, code))) {
+      const updated = await store.bumpOtpAttempts(email, assessmentId);
+      const left = Math.max(0, MAX_OTP_ATTEMPTS - (updated?.attempts || 0));
+      return res.status(401).json({
+        verified: false,
+        error: left > 0
+          ? `Incorrect code. ${left} attempt${left === 1 ? '' : 's'} left.`
+          : 'Incorrect code. Request a new one.',
+        attemptsRemaining: left,
+      });
+    }
+
+    await store.clearOtp(email, assessmentId);
+    // Records that this email passed verification, so session creation can
+    // require it instead of trusting the client to have done the OTP step.
+    await store.markVerified(email, assessmentId, 3600);
+
+    res.json({ verified: true });
+  } catch (err) {
+    console.error('[otp/verify]', err);
+    res.status(500).json({ error: 'Failed to verify code' });
+  }
+});
+
+router.post('/:id/sessions', async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+
+    // Expiry was previously only checked when loading the intro page, so an
+    // expired link still accepted a new attempt.
+    if (assessment.expiresAt && new Date(assessment.expiresAt) < new Date()) {
+      return res.status(410).json({ error: 'This assessment link has expired' });
+    }
+
+    const { candidateName, candidateEmail } = req.body;
+    if (!candidateName || !candidateEmail) {
+      return res.status(400).json({ error: 'candidateName and candidateEmail are required' });
+    }
+    const email = String(candidateEmail).trim().toLowerCase();
+    const name = String(candidateName).trim().slice(0, 120);
+    if (!name) return res.status(400).json({ error: 'candidateName is required' });
+
+    // The OTP step was previously advisory: this endpoint was public, so calling
+    // it directly started a session with no verification at all.
+    if (!(await store.isVerified(email, assessment.id))) {
+      return res.status(403).json({
+        error: 'Verify your email before starting. Request a new code.',
+        needsVerification: true,
+      });
+    }
+
+    const session = {
+      id: uuidv4(),
+      candidateName: name,
+      candidateEmail: email,
+      status: 'in-progress',
+      currentTopicIndex: 0,
+      topicResults: [],
+      startedAt: new Date().toISOString(),
+      completedAt: null,
+      totalScore: 0,
+      totalPossible: 0,
+      proctoring: {
+        enabled: true,
+        snapshots: [],       // { at, image } data URLs (throttled)
+        events: [],          // { at, type } e.g. tab-blur, fullscreen-exit
+        tabSwitches: 0,
+      },
+    };
+
+    await store.addSession(assessment.id, session);
+
+    // Scoped to this assessment and this session, so it cannot be replayed
+    // against another candidate's attempt.
+    const token = signCandidateToken({
+      assessmentId: assessment.id,
+      sessionId: session.id,
+      email,
+    });
+
+    res.status(201).json({ sessionId: session.id, token });
+  } catch (err) {
+    console.error('[sessions]', err);
+    res.status(500).json({ error: 'Failed to start session' });
+  }
+});
+
+// ── Proctoring: record snapshots and integrity events ──
+router.post('/:id/sessions/:sessionId/proctor', requireCandidate, async (req, res) => {
+  try {
+    const { id, sessionId } = req.params;
+    const { snapshot, event } = req.body; // snapshot: dataURL, event: { type }
+
+    const updated = await store.updateSession(id, sessionId, (s) => {
+      if (!s.proctoring) s.proctoring = { enabled: true, snapshots: [], events: [], tabSwitches: 0 };
+      const now = new Date().toISOString();
+      if (snapshot) {
+        // Keep at most 30 snapshots to bound storage size.
+        s.proctoring.snapshots.push({ at: now, image: snapshot });
+        if (s.proctoring.snapshots.length > 30) s.proctoring.snapshots.shift();
+      }
+      if (event && event.type) {
+        s.proctoring.events.push({ at: now, type: event.type });
+        if (event.type === 'tab-blur' || event.type === 'fullscreen-exit') {
+          s.proctoring.tabSwitches += 1;
+        }
+      }
+    });
+
+    if (!updated) return res.status(404).json({ error: 'Session not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to record proctoring data' });
+  }
+});
+
+// GET questions — works for both MCQ and code-challenge topics
+router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandidate, async (req, res) => {
+  try {
+    const { id, sessionId, topicIndex } = req.params;
+    const assessment = await store.getAssessment(id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+
+    const session = await store.getSession(id, sessionId);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const idx = parseInt(topicIndex, 10);
+    const topic = assessment.topics[idx];
+    if (!topic) return res.status(404).json({ error: 'Topic not found' });
+
+    const alreadyDone = session.topicResults.some(r => r.topicIndex === idx);
+    if (alreadyDone) return res.status(400).json({ error: 'This topic has already been submitted' });
+
+    if (topic.type === 'code') {
+      return res.json({
+        topicName: topic.name,
+        topicIndex: idx,
+        type: 'code',
+        timeLimit: topic.timeLimit || 45 * 60,
+        challenges: topic.challenges.map(c => ({
+          id: c.id,
+          title: c.title,
+          difficulty: c.difficulty,
+          description: c.description,
+          starterCode: c.starterCode,
+          hints: c.hints,
+          testCases: c.testCases.map(t => ({ input: t.input, expected: t.expected })),
+        })),
+      });
+    }
+
+    // MCQ (default)
+    res.json({
+      topicName: topic.name,
+      topicIndex: idx,
+      type: 'mcq',
+      timePerQuestion: topic.timePerQuestion,
+      questions: topic.questions.map(q => ({
+        id: q.id,
+        question: q.question,
+        options: q.options,
+      })),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load questions' });
+  }
+});
+
+// POST run — execute code against a test case (code-challenge topics)
+router.post('/:id/sessions/:sessionId/topics/:topicIndex/run', requireCandidate, runCodeLimiter, async (req, res) => {
+  try {
+    const { id, sessionId, topicIndex } = req.params;
+    const assessment = await store.getAssessment(id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+
+    const session = await store.getSession(id, sessionId);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const idx = parseInt(topicIndex, 10);
+    const topic = assessment.topics[idx];
+    if (!topic || topic.type !== 'code') return res.status(404).json({ error: 'Code challenge topic not found' });
+
+    const { code, language, challengeId, testCaseIndex } = req.body;
+    if (!code || !language || !challengeId) {
+      return res.status(400).json({ error: 'code, language, and challengeId are required' });
+    }
+
+    const challenge = topic.challenges.find(c => c.id === challengeId);
+    if (!challenge) return res.status(404).json({ error: 'Challenge not found' });
+
+    const testCase = challenge.testCases[testCaseIndex ?? 0];
+    const runnerTemplate = challenge.runnerCode?.[language];
+
+    let sourceCode = code;
+    if (runnerTemplate) {
+      sourceCode = runnerTemplate(code, testCase.input);
+    }
+
+    const result = await runCode({ code: sourceCode, language, stdin: testCase.stdin || '' });
+    res.json({
+      stdout: result.stdout,
+      stderr: result.stderr,
+      status: result.status,
+      accepted: result.accepted,
+      time: result.time,
+      expected: testCase.expected,
+    });
+  } catch (err) {
+    console.error('Run error:', err);
+    res.status(500).json({ error: err.message || 'Code execution failed' });
+  }
+});
+
+// POST submit — handles both MCQ and code-challenge
+router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandidate, async (req, res) => {
+  try {
+    const { id, sessionId, topicIndex } = req.params;
+    const assessment = await store.getAssessment(id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+
+    const session = await store.getSession(id, sessionId);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const idx = parseInt(topicIndex, 10);
+    const topic = assessment.topics[idx];
+    if (!topic) return res.status(404).json({ error: 'Topic not found' });
+
+    const alreadyDone = session.topicResults.some(r => r.topicIndex === idx);
+    if (alreadyDone) return res.status(400).json({ error: 'Already submitted' });
+
+    let topicResult;
+
+    // ── Code-challenge submit ──
+    if (topic.type === 'code') {
+      const { submissions } = req.body; // [{ challengeId, code, language }]
+      if (!Array.isArray(submissions) || submissions.length !== topic.challenges.length) {
+        return res.status(400).json({ error: 'submissions must match number of challenges' });
+      }
+
+      const challengeResults = await Promise.all(
+        submissions.map(async (sub, i) => {
+          const challenge = topic.challenges[i];
+          const runnerTemplate = challenge.runnerCode?.[sub.language];
+
+          // Run all test cases
+          const testResults = await Promise.all(
+            challenge.testCases.map(async (tc) => {
+              try {
+                let sourceCode = sub.code;
+                if (runnerTemplate) sourceCode = runnerTemplate(sub.code, tc.input);
+                const result = await runCode({ code: sourceCode, language: sub.language, stdin: tc.stdin || '' });
+                const actual = result.stdout.trim();
+                const passed = actual === tc.expected.trim();
+                return { input: tc.input, expected: tc.expected, actual, passed, status: result.status };
+              } catch {
+                return { input: tc.input, expected: tc.expected, actual: 'error', passed: false, status: 'Error' };
+              }
+            })
+          );
+
+          // AI scoring
+          let aiScore = null;
+          try {
+            aiScore = await scoreCode({ challenge, code: sub.code, language: sub.language, testResults });
+          } catch (e) {
+            console.error('AI scoring failed:', e.message);
+          }
+
+          const passedCount = testResults.filter(t => t.passed).length;
+          return {
+            challengeId: challenge.id,
+            title: challenge.title,
+            language: sub.language,
+            testResults,
+            passedTests: passedCount,
+            totalTests: testResults.length,
+            aiScore,
+          };
+        })
+      );
+
+      const totalPassed = challengeResults.reduce((s, r) => s + r.passedTests, 0);
+      const totalTests = challengeResults.reduce((s, r) => s + r.totalTests, 0);
+      const overallAi = challengeResults
+        .filter(r => r.aiScore)
+        .reduce((s, r) => s + r.aiScore.overall, 0) / (challengeResults.filter(r => r.aiScore).length || 1);
+
+      topicResult = {
+        topicIndex: idx,
+        topicName: topic.name,
+        type: 'code',
+        score: totalPassed,
+        total: totalTests,
+        aiScore: Math.round(overallAi) || 0,
+        challengeResults,
+        submittedAt: new Date().toISOString(),
+      };
+
+      await store.updateSession(id, sessionId, (s) => {
+        s.topicResults.push(topicResult);
+        s.totalScore += totalPassed;
+        s.totalPossible += totalTests;
+        if (s.topicResults.length === assessment.topics.length) {
+          s.status = 'completed';
+          s.completedAt = new Date().toISOString();
+        }
+      });
+
+      return res.json({
+        score: totalPassed,
+        total: totalTests,
+        aiScore: Math.round(overallAi) || 0,
+        challengeResults,
+      });
+    }
+
+    // ── MCQ submit ──
+    const { answers } = req.body;
+    if (!Array.isArray(answers) || answers.length !== topic.questions.length) {
+      return res.status(400).json({ error: 'answers must match number of questions' });
+    }
+
+    const results = topic.questions.map((q, i) => ({
+      questionId: q.id,
+      question: q.question,
+      options: q.options,
+      selectedAnswer: answers[i],
+      correctAnswer: q.correct,
+      isCorrect: answers[i] === q.correct,
+      explanation: q.explanation,
+    }));
+
+    const score = results.filter(r => r.isCorrect).length;
+
+    topicResult = {
+      topicIndex: idx,
+      topicName: topic.name,
+      type: 'mcq',
+      score,
+      total: topic.questions.length,
+      results,
+      submittedAt: new Date().toISOString(),
+    };
+
+    await store.updateSession(id, sessionId, (s) => {
+      s.topicResults.push(topicResult);
+      s.totalScore += score;
+      s.totalPossible += topic.questions.length;
+      if (s.topicResults.length === assessment.topics.length) {
+        s.status = 'completed';
+        s.completedAt = new Date().toISOString();
+      }
+    });
+
+    res.json({ score, total: topic.questions.length, results });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to submit answers' });
+  }
+});
+
+export default router;

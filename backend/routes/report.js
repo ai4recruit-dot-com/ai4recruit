@@ -1,0 +1,126 @@
+import { Router } from 'express';
+import PDFDocument from 'pdfkit';
+import { store } from '../store.js';
+import { requireAuth } from '../middleware/auth.js';
+
+const router = Router();
+router.use(requireAuth);
+
+router.get('/:id/sessions/:sessionId/report', async (req, res) => {
+  try {
+    const { id, sessionId } = req.params;
+    const assessment = await store.getAssessment(id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const session = (assessment.sessions || []).find(s => s.id === sessionId);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${session.candidateName.replace(/\s+/g, '_')}_report.pdf"`);
+    doc.pipe(res);
+
+    const totalPct = session.totalPossible > 0
+      ? Math.round((session.totalScore / session.totalPossible) * 100) : 0;
+
+    function gradeLabel(p) {
+      if (p >= 90) return 'Excellent';
+      if (p >= 80) return 'Very Good';
+      if (p >= 70) return 'Good';
+      if (p >= 60) return 'Average';
+      return 'Needs Improvement';
+    }
+
+    // Header
+    doc.fontSize(22).font('Helvetica-Bold').text('AI4RECRUIT', 50, 50);
+    doc.fontSize(10).font('Helvetica').fillColor('#6b7280').text('Technical Assessment Report', 50, 78);
+    doc.moveTo(50, 95).lineTo(545, 95).stroke('#e5e7eb');
+
+    // Candidate info
+    doc.moveDown(1.5);
+    doc.fontSize(16).font('Helvetica-Bold').fillColor('#111827').text(session.candidateName);
+    doc.fontSize(10).font('Helvetica').fillColor('#6b7280').text(session.candidateEmail);
+    doc.moveDown(0.3);
+    doc.text(`Position: ${assessment.position}`);
+    doc.text(`Date: ${session.completedAt ? new Date(session.completedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : 'In Progress'}`);
+
+    // Overall score box
+    doc.moveDown(1);
+    doc.roundedRect(50, doc.y, 495, 70, 8).fillAndStroke('#f0f9ff', '#bae6fd');
+    const boxY = doc.y - 70;
+    doc.fontSize(28).font('Helvetica-Bold').fillColor('#0369a1')
+      .text(`${totalPct}%`, 70, boxY + 12);
+    doc.fontSize(14).font('Helvetica-Bold').fillColor('#0c4a6e')
+      .text(gradeLabel(totalPct), 140, boxY + 16);
+    doc.fontSize(10).font('Helvetica').fillColor('#0369a1')
+      .text(`${session.totalScore} / ${session.totalPossible} questions correct`, 140, boxY + 36);
+    doc.moveDown(0.5);
+
+    // Topic breakdown
+    doc.moveDown(1);
+    doc.fontSize(13).font('Helvetica-Bold').fillColor('#111827').text('Topic Breakdown');
+    doc.moveDown(0.5);
+
+    for (const result of session.topicResults) {
+      const tp = Math.round((result.score / result.total) * 100);
+      doc.fontSize(11).font('Helvetica-Bold').fillColor('#1f2937').text(result.topicName, { continued: true });
+      doc.font('Helvetica').fillColor('#6b7280').text(`  ${result.score}/${result.total}  (${tp}%)`, { align: 'right' });
+
+      // Bar
+      const barY = doc.y;
+      const barW = 495;
+      doc.roundedRect(50, barY, barW, 6, 3).fill('#f3f4f6');
+      const fillW = Math.round(barW * tp / 100);
+      const barColor = tp >= 80 ? '#22c55e' : tp >= 60 ? '#eab308' : '#ef4444';
+      if (fillW > 0) doc.roundedRect(50, barY, fillW, 6, 3).fill(barColor);
+      doc.moveDown(1);
+    }
+
+    // Q&A breakdown
+    if (session.topicResults.length > 0) {
+      doc.addPage();
+      doc.fontSize(14).font('Helvetica-Bold').fillColor('#111827').text('Detailed Question Review');
+      doc.moveDown(0.5);
+
+      const LETTERS = ['A', 'B', 'C', 'D'];
+
+      for (const result of session.topicResults) {
+        doc.fontSize(12).font('Helvetica-Bold').fillColor('#1d4ed8').text(result.topicName);
+        doc.moveDown(0.3);
+
+        for (const r of result.results) {
+          if (doc.y > 720) doc.addPage();
+
+          const icon = r.isCorrect ? '✓' : '✗';
+          const iconColor = r.isCorrect ? '#16a34a' : '#dc2626';
+          doc.fontSize(10).font('Helvetica-Bold').fillColor(iconColor).text(icon, { continued: true });
+          doc.fillColor('#1f2937').font('Helvetica').text(`  ${r.question}`);
+
+          if (!r.isCorrect && r.selectedAnswer !== null && r.selectedAnswer >= 0) {
+            doc.fontSize(9).fillColor('#dc2626')
+              .text(`  Your answer: ${LETTERS[r.selectedAnswer]}. ${r.options[r.selectedAnswer]}`);
+          }
+          doc.fontSize(9).fillColor('#16a34a')
+            .text(`  Correct: ${LETTERS[r.correctAnswer]}. ${r.options[r.correctAnswer]}`);
+          if (r.explanation) {
+            doc.fontSize(9).fillColor('#6b7280').text(`  ${r.explanation}`);
+          }
+          doc.moveDown(0.5);
+        }
+        doc.moveDown(0.5);
+      }
+    }
+
+    // Footer
+    doc.fontSize(8).fillColor('#9ca3af')
+      .text(`Generated by AI4RECRUIT · ${new Date().toLocaleDateString()}`, 50, 800, { align: 'center' });
+
+    doc.end();
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) res.status(500).json({ error: 'Failed to generate report' });
+  }
+});
+
+export default router;

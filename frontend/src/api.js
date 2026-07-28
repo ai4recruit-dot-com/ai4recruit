@@ -1,0 +1,179 @@
+import axios from 'axios';
+import {
+  getToken, clearAuth, isTokenExpired,
+  getCandidateToken, saveCandidateAuth,
+} from './lib/auth.js';
+
+const BASE = import.meta.env.VITE_API_URL || '';
+
+const api = axios.create({ baseURL: `${BASE}/api`, timeout: 120_000 });
+
+// Candidate routes carry a session-scoped token; everything else carries the
+// recruiter token. Marking the request tells the interceptor which to attach
+// and stops a candidate 401 from bouncing a candidate to the recruiter login.
+function candidateConfig(assessmentId) {
+  return { headers: { 'X-Candidate-Assessment': assessmentId }, _candidate: true };
+}
+
+api.interceptors.request.use((config) => {
+  const assessmentId = config.headers?.['X-Candidate-Assessment'];
+  if (assessmentId) {
+    delete config.headers['X-Candidate-Assessment'];
+    const token = getCandidateToken(assessmentId);
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+    return config;
+  }
+  const token = getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
+api.interceptors.response.use(
+  (res) => res,
+  (error) => {
+    const status = error.response?.status;
+    const isCandidate = error.config?._candidate;
+
+    // Only a recruiter 401 should force a sign-in. Previously any 401 issued a
+    // hard redirect to /login, which threw candidates out of a live assessment.
+    if (status === 401 && !isCandidate) {
+      clearAuth();
+      const onAuthPage = ['/login', '/signup', '/'].includes(window.location.pathname);
+      if (!onAuthPage) {
+        const next = encodeURIComponent(window.location.pathname + window.location.search);
+        window.location.replace(`/login?next=${next}`);
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+/** Normalises any axios failure into a message suitable for the interface. */
+export function errorMessage(error, fallback = 'Something went wrong. Try again.') {
+  if (error?.response?.data?.error) return error.response.data.error;
+  if (error?.code === 'ECONNABORTED') return 'That took too long. Check your connection and try again.';
+  if (error?.message === 'Network Error') return 'Cannot reach the server. Check your connection.';
+  return error?.message || fallback;
+}
+
+/**
+ * Downloads a file through the api client so the request carries an auth
+ * header. A plain <a href> to a protected endpoint sends no token and 401s,
+ * which is how the disclosure PDF link was failing.
+ */
+export async function downloadFile(path, filename, { candidateAssessmentId } = {}) {
+  const config = {
+    responseType: 'blob',
+    ...(candidateAssessmentId ? candidateConfig(candidateAssessmentId) : {}),
+  };
+  const res = await api.get(path, config);
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Revoked on the next tick; revoking immediately cancels the download in
+  // some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function hasValidSession() {
+  const token = getToken();
+  return !!token && !isTokenExpired(token);
+}
+
+// ── Auth ────────────────────────────────────────────────────────────────
+export const authAPI = {
+  signup: (data) => api.post('/auth/signup', data).then(r => r.data),
+  login: (data) => api.post('/auth/login', data).then(r => r.data),
+  me: () => api.get('/auth/me').then(r => r.data),
+  updateProfile: (data) => api.patch('/auth/me', data).then(r => r.data),
+  changePassword: (data) => api.post('/auth/change-password', data).then(r => r.data),
+};
+
+// ── Recruiter ───────────────────────────────────────────────────────────
+export const recruiterAPI = {
+  listAssessments: () => api.get('/recruiter/assessments').then(r => r.data),
+  createAssessment: (data) => api.post('/recruiter/assessments', data).then(r => r.data),
+  getAssessment: (id) => api.get(`/recruiter/assessments/${id}`).then(r => r.data),
+  deleteAssessment: (id) => api.delete(`/recruiter/assessments/${id}`).then(r => r.data),
+  addTopics: (id, topics) => api.post(`/recruiter/assessments/${id}/topics`, { topics }).then(r => r.data),
+  inviteCandidate: (id, candidateName, candidateEmail) =>
+    api.post(`/recruiter/assessments/${id}/invite`, { candidateName, candidateEmail }).then(r => r.data),
+  getFairness: (id) => api.get(`/recruiter/assessments/${id}/fairness`).then(r => r.data),
+  downloadDisclosure: (id) =>
+    downloadFile(`/recruiter/assessments/${id}/disclosure.pdf`, `ai-disclosure-${id}.pdf`),
+  downloadReport: (assessmentId, sessionId, candidateName) =>
+    downloadFile(
+      `/recruiter/assessments/${assessmentId}/sessions/${sessionId}/report`,
+      `${String(candidateName || 'candidate').replace(/\s+/g, '_')}_report.pdf`
+    ),
+};
+
+// ── Offers (recruiter side) ─────────────────────────────────────────────
+export const offerAPI = {
+  list: () => api.get('/recruiter/offers').then(r => r.data),
+  create: (data) => api.post('/recruiter/offers', data).then(r => r.data),
+  get: (id) => api.get(`/recruiter/offers/${id}`).then(r => r.data),
+};
+
+// ── Offers (public candidate side) ──────────────────────────────────────
+export const candidateOfferAPI = {
+  get: (id) => api.get(`/offers/${id}`).then(r => r.data),
+  sign: (id, payload) => api.post(`/offers/${id}/sign`, payload).then(r => r.data),
+  decline: (id) => api.post(`/offers/${id}/decline`).then(r => r.data),
+  download: (id, candidateName) =>
+    downloadFile(`/offers/${id}/document.pdf`, `offer-${String(candidateName || 'offer').replace(/\s+/g, '_')}.pdf`),
+  pdfUrl: (id) => `${BASE}/api/offers/${id}/document.pdf`,
+};
+
+// ── Billing ─────────────────────────────────────────────────────────────
+export const billingAPI = {
+  getPlan: () => api.get('/billing/plan').then(r => r.data),
+  createCheckout: (plan) => api.post('/billing/checkout', { plan }).then(r => r.data),
+};
+
+// ── Interviews ──────────────────────────────────────────────────────────
+export const interviewAPI = {
+  list: () => api.get('/recruiter/interviews').then(r => r.data),
+  create: (data) => api.post('/recruiter/interviews', data).then(r => r.data),
+  get: (id) => api.get(`/recruiter/interviews/${id}`).then(r => r.data),
+  updateStatus: (id, patch) => api.patch(`/recruiter/interviews/${id}`, patch).then(r => r.data),
+};
+
+// ── Candidate ───────────────────────────────────────────────────────────
+export const candidateAPI = {
+  getAssessment: (id) => api.get(`/assess/${id}`).then(r => r.data),
+
+  requestOtp: (id, candidateEmail) =>
+    api.post(`/assess/${id}/otp/request`, { candidateEmail }).then(r => r.data),
+
+  verifyOtp: (id, candidateEmail, code) =>
+    api.post(`/assess/${id}/otp/verify`, { candidateEmail, code }).then(r => r.data),
+
+  /** Persists the returned session token so later calls are authenticated. */
+  startSession: async (id, candidateName, candidateEmail) => {
+    const data = await api.post(`/assess/${id}/sessions`, { candidateName, candidateEmail }).then(r => r.data);
+    if (data.token) saveCandidateAuth(id, data.token, data.sessionId);
+    return data;
+  },
+
+  sendProctorData: (id, sessionId, payload) =>
+    api.post(`/assess/${id}/sessions/${sessionId}/proctor`, payload, candidateConfig(id)).then(r => r.data),
+
+  getQuestions: (id, sessionId, topicIndex) =>
+    api.get(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/questions`, candidateConfig(id)).then(r => r.data),
+
+  runCode: (id, sessionId, topicIndex, payload) =>
+    api.post(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/run`, payload, candidateConfig(id)).then(r => r.data),
+
+  submitAnswers: (id, sessionId, topicIndex, answers) =>
+    api.post(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/submit`, { answers }, candidateConfig(id)).then(r => r.data),
+
+  submitCodeChallenge: (id, sessionId, topicIndex, submissions) =>
+    api.post(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/submit`, { submissions }, candidateConfig(id)).then(r => r.data),
+};
+
+export default api;
