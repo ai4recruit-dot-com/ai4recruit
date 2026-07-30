@@ -10,34 +10,57 @@ const TIME_OPTIONS = [
   { label: '2 minutes', value: 120 },
 ];
 
-const EXPERIENCE_LEVELS = [
-  { value: 'junior', label: 'Junior (0–2 yrs)' },
-  { value: 'mid', label: 'Mid (2–5 yrs)' },
-  { value: 'senior', label: 'Senior (5+ yrs)' },
-  { value: 'lead', label: 'Lead / Staff (8+ yrs)' },
+const CODE_TIME_OPTIONS = [
+  { label: '15 minutes', value: 900 },
+  { label: '30 minutes', value: 1800 },
+  { label: '45 minutes', value: 2700 },
+  { label: '60 minutes', value: 3600 },
 ];
 
-const TOPIC_BANK = {
-  Frontend: ['React', 'JavaScript', 'TypeScript', 'CSS & Tailwind', 'Next.js', 'Vue.js', 'Web Performance'],
-  Backend: ['Node.js', 'REST API Design', 'SQL & Databases', 'PostgreSQL', 'System Design', 'Docker', 'Redis'],
-  'Data Engineering': ['Python', 'SQL', 'Apache Spark', 'Data Pipelines', 'dbt', 'Airflow', 'Machine Learning Basics'],
-  DevOps: ['Kubernetes', 'CI/CD', 'AWS', 'Terraform', 'Linux', 'Networking Basics', 'Monitoring & Observability'],
-  Mobile: ['React Native', 'iOS (Swift)', 'Android (Kotlin)', 'Flutter', 'Mobile UI Patterns'],
-};
+const MAX_YEARS = 40;
 
-function TopicRow({ topic, index, onChange, onRemove, canRemove, defaults }) {
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const isCode = topic.type === 'code';
+function newMcqSkill() {
+  return { type: 'mcq', name: '', timePerQuestion: 60, count: 10, difficulty: { easy: 3, medium: 4, hard: 3 } };
+}
+function newCodeSkill() {
+  return { type: 'code', name: '', timeLimit: 2700, challengeCount: 3 };
+}
 
-  const diff = topic.difficulty || {};
-  const diffTotal = isCode
-    ? null
-    : (diff.easy ?? defaults.difficulty.easy) +
-      (diff.medium ?? defaults.difficulty.medium) +
-      (diff.hard ?? defaults.difficulty.hard);
+const diffSum = d => (Number(d?.easy) || 0) + (Number(d?.medium) || 0) + (Number(d?.hard) || 0);
 
-  const hasOverride =
-    topic.experienceLevel || (topic.focusArea && topic.focusArea.trim()) || topic.difficulty;
+function yearLabel(y) {
+  if (y === 0) return 'Fresher (< 1 year)';
+  return `${y} year${y === 1 ? '' : 's'}`;
+}
+
+// One skill = one topic sent to the backend. For MCQ skills the recruiter sets a
+// question count, then how many of those are easy / medium / hard — the three
+// must add up to the count (validated live below). Code skills draw from the
+// curated challenge bank instead.
+function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
+  const isCode = skill.type === 'code';
+  const sum = diffSum(skill.difficulty);
+  const count = Number(skill.count) || 0;
+  const matches = sum === count;
+  const remaining = count - sum;
+
+  function setType(type) {
+    // Swap to a fresh skill of the chosen type, keeping whatever name was typed.
+    const base = type === 'code' ? newCodeSkill() : newMcqSkill();
+    onChange(index, { ...base, name: skill.name });
+  }
+  const setField = (field, value) => onChange(index, { ...skill, [field]: value });
+  const setDiff = (level, value) =>
+    onChange(index, { ...skill, difficulty: { ...skill.difficulty, [level]: Math.max(0, Number(value) || 0) } });
+
+  // Split the count roughly 30% easy / 40% medium / 30% hard so it always sums exactly.
+  function autoBalance() {
+    const c = Math.max(0, Number(skill.count) || 0);
+    const easy = Math.round(c * 0.3);
+    const hard = Math.round(c * 0.3);
+    const medium = Math.max(0, c - easy - hard);
+    onChange(index, { ...skill, difficulty: { easy, medium, hard } });
+  }
 
   return (
     <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-lg border border-gray-200">
@@ -49,22 +72,18 @@ function TopicRow({ topic, index, onChange, onRemove, canRemove, defaults }) {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => onChange(index, 'type', 'mcq')}
+            onClick={() => setType('mcq')}
             className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-              topic.type !== 'code'
-                ? 'bg-blue-600 text-white border-blue-600'
-                : 'bg-white text-gray-600 border-gray-300 hover:border-blue-300'
+              !isCode ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300 hover:border-blue-300'
             }`}
           >
             MCQ
           </button>
           <button
             type="button"
-            onClick={() => onChange(index, 'type', 'code')}
+            onClick={() => setType('code')}
             className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-              topic.type === 'code'
-                ? 'bg-purple-600 text-white border-purple-600'
-                : 'bg-white text-gray-600 border-gray-300 hover:border-purple-300'
+              isCode ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-300 hover:border-purple-300'
             }`}
           >
             Code Challenge
@@ -73,137 +92,112 @@ function TopicRow({ topic, index, onChange, onRemove, canRemove, defaults }) {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="label">Topic / Skill</label>
+            <label className="label">Skill</label>
             <input
               type="text"
-              value={topic.name}
-              onChange={e => onChange(index, 'name', e.target.value)}
+              value={skill.name}
+              onChange={e => setField('name', e.target.value)}
               placeholder="e.g., JavaScript, React, SQL"
               className="input"
             />
           </div>
-          {topic.type === 'code' ? (
+          {isCode ? (
             <div>
               <label className="label">Time Limit</label>
               <select
-                value={topic.timeLimit || 2700}
-                onChange={e => onChange(index, 'timeLimit', Number(e.target.value))}
+                value={skill.timeLimit || 2700}
+                onChange={e => setField('timeLimit', Number(e.target.value))}
                 className="input"
               >
-                <option value={900}>15 minutes</option>
-                <option value={1800}>30 minutes</option>
-                <option value={2700}>45 minutes</option>
-                <option value={3600}>60 minutes</option>
+                {CODE_TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
           ) : (
             <div>
               <label className="label">Time per Question</label>
               <select
-                value={topic.timePerQuestion}
-                onChange={e => onChange(index, 'timePerQuestion', Number(e.target.value))}
+                value={skill.timePerQuestion}
+                onChange={e => setField('timePerQuestion', Number(e.target.value))}
                 className="input"
               >
-                {TIME_OPTIONS.map(o => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
+                {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
           )}
         </div>
-        {topic.type === 'code' && (
-          <p className="text-xs text-purple-600 bg-purple-50 px-3 py-1.5 rounded-lg border border-purple-100">
-            Candidates will write real code in a browser editor. Questions are auto-selected from our curated challenge bank for this topic.
-          </p>
-        )}
 
-        {!isCode && (
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowAdvanced(v => !v)}
-              className="text-xs font-medium text-blue-600 hover:text-blue-700 transition-colors flex items-center gap-1"
-            >
-              {showAdvanced ? '▾' : '▸'} Advanced — override defaults for this topic
-              {hasOverride && !showAdvanced && (
-                <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700">custom</span>
-              )}
-            </button>
+        {isCode ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="label">Number of Challenges</label>
+              <input
+                type="number"
+                min="1"
+                max="10"
+                value={skill.challengeCount}
+                onChange={e => setField('challengeCount', Math.max(1, Number(e.target.value) || 1))}
+                className="input"
+              />
+            </div>
+            <p className="text-xs text-purple-600 bg-purple-50 px-3 py-2 rounded-lg border border-purple-100">
+              Coding challenges are auto-selected from our curated bank for this skill.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">Number of Questions</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="60"
+                  value={skill.count}
+                  onChange={e => setField('count', Math.max(0, Number(e.target.value) || 0))}
+                  className="input"
+                />
+              </div>
+            </div>
 
-            {showAdvanced && (
-              <div className="mt-3 space-y-3 p-3 bg-white rounded-lg border border-gray-200">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="label">Experience Level</label>
-                    <select
-                      value={topic.experienceLevel || ''}
-                      onChange={e => onChange(index, 'experienceLevel', e.target.value || undefined)}
-                      className="input"
-                    >
-                      <option value="">
-                        Use default{defaults.experienceLevelLabel ? ` (${defaults.experienceLevelLabel})` : ''}
-                      </option>
-                      {EXPERIENCE_LEVELS.map(l => (
-                        <option key={l.value} value={l.value}>{l.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="label">Focus Area</label>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="label mb-0">Difficulty breakdown</label>
+                <button
+                  type="button"
+                  onClick={autoBalance}
+                  className="text-[11px] font-medium text-blue-600 hover:text-blue-700 transition-colors"
+                >
+                  Auto-balance
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {['easy', 'medium', 'hard'].map(level => (
+                  <div key={level}>
+                    <span className="block text-[11px] text-gray-500 capitalize mb-1">{level}</span>
                     <input
-                      type="text"
-                      value={topic.focusArea || ''}
-                      onChange={e => onChange(index, 'focusArea', e.target.value || undefined)}
-                      placeholder={defaults.focusArea || 'e.g., hooks & state management'}
-                      className="input"
+                      type="number"
+                      min="0"
+                      max="60"
+                      value={skill.difficulty[level]}
+                      onChange={e => setDiff(level, e.target.value)}
+                      className="input py-1.5"
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label className="label">
-                    Difficulty mix{' '}
-                    <span className="text-gray-400 font-normal">
-                      ({diffTotal} question{diffTotal !== 1 ? 's' : ''} total)
-                    </span>
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {['easy', 'medium', 'hard'].map(level => (
-                      <div key={level}>
-                        <span className="block text-[11px] text-gray-500 capitalize mb-1">{level}</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="20"
-                          value={diff[level] ?? defaults.difficulty[level]}
-                          onChange={e => {
-                            const next = { ...(topic.difficulty || { ...defaults.difficulty }) };
-                            next[level] = Math.max(0, Number(e.target.value) || 0);
-                            onChange(index, 'difficulty', next);
-                          }}
-                          className="input py-1.5"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {hasOverride && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange(index, 'experienceLevel', undefined);
-                      onChange(index, 'focusArea', undefined);
-                      onChange(index, 'difficulty', undefined);
-                    }}
-                    className="text-xs text-gray-400 hover:text-red-500 transition-colors"
-                  >
-                    Reset to assessment defaults
-                  </button>
-                )}
+                ))}
               </div>
-            )}
-          </div>
+              <p
+                className={`text-xs mt-1.5 ${
+                  matches ? 'text-green-600' : remaining > 0 ? 'text-amber-600' : 'text-red-600'
+                }`}
+              >
+                {matches
+                  ? `✓ ${sum} of ${count} question${count !== 1 ? 's' : ''} assigned`
+                  : remaining > 0
+                    ? `${sum} of ${count} assigned — ${remaining} left to distribute`
+                    : `${sum} assigned — ${-remaining} over the ${count} you set`}
+              </p>
+            </div>
+          </>
         )}
       </div>
       {canRemove && (
@@ -222,58 +216,57 @@ function TopicRow({ topic, index, onChange, onRemove, canRemove, defaults }) {
 export default function CreateAssessment() {
   const navigate = useNavigate();
   const [position, setPosition] = useState('');
-  const [experienceLevel, setExperienceLevel] = useState('mid');
-  const [focusArea, setFocusArea] = useState('');
-  const [difficulty, setDifficulty] = useState({ easy: 3, medium: 4, hard: 3 });
+  const [yearsOfExperience, setYearsOfExperience] = useState(3);
   const [instructions, setInstructions] = useState('');
   const [passingScore, setPassingScore] = useState('');
-  const [topics, setTopics] = useState([{ name: '', timePerQuestion: 60 }]);
+  const [skills, setSkills] = useState([newMcqSkill()]);
   const [expiresAt, setExpiresAt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [activeCategory, setActiveCategory] = useState(null);
 
-  const defaultDiffTotal = difficulty.easy + difficulty.medium + difficulty.hard;
-  const expLabel = EXPERIENCE_LEVELS.find(l => l.value === experienceLevel)?.label || '';
-  const topicDefaults = { experienceLevelLabel: expLabel, focusArea: focusArea.trim(), difficulty };
+  const mcqTotal = skills.reduce((s, k) => (k.type === 'code' ? s : s + (Number(k.count) || 0)), 0);
+  const codeTotal = skills.reduce((s, k) => (k.type === 'code' ? s + (Number(k.challengeCount) || 0) : s), 0);
 
-  // Total questions = sum of each topic's resolved difficulty mix (MCQ topics only).
-  const totalQuestions = topics.reduce((sum, t) => {
-    if (t.type === 'code') return sum;
-    const d = t.difficulty || difficulty;
-    return sum + (d.easy ?? difficulty.easy) + (d.medium ?? difficulty.medium) + (d.hard ?? difficulty.hard);
-  }, 0);
-
-  function addTopic() { setTopics(prev => [...prev, { name: '', timePerQuestion: 60 }]); }
-  function removeTopic(idx) { setTopics(prev => prev.filter((_, i) => i !== idx)); }
-  function updateTopic(idx, field, value) {
-    setTopics(prev => prev.map((t, i) => i === idx ? { ...t, [field]: value } : t));
-  }
-
-  function addSuggestedTopic(name) {
-    const alreadyAdded = topics.some(t => t.name.toLowerCase() === name.toLowerCase());
-    if (alreadyAdded) return;
-    const hasEmpty = topics.findIndex(t => !t.name.trim());
-    if (hasEmpty !== -1) {
-      updateTopic(hasEmpty, 'name', name);
-    } else {
-      setTopics(prev => [...prev, { name, timePerQuestion: 60 }]);
-    }
-  }
+  const updateSkill = (idx, next) => setSkills(prev => prev.map((k, i) => (i === idx ? next : k)));
+  const addSkill = () => setSkills(prev => [...prev, newMcqSkill()]);
+  const removeSkill = idx => setSkills(prev => prev.filter((_, i) => i !== idx));
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
     if (!position.trim()) return setError('Please enter a position title');
-    if (topics.some(t => !t.name.trim())) return setError('Please fill in all topic names');
+    if (skills.some(k => !k.name.trim())) return setError('Please name every skill');
+
+    // Each MCQ skill's easy + medium + hard must equal its question count.
+    for (const [i, k] of skills.entries()) {
+      const who = k.name.trim() || `Skill ${i + 1}`;
+      if (k.type === 'code') {
+        if (!k.challengeCount || k.challengeCount < 1) return setError(`${who}: choose at least 1 challenge`);
+        continue;
+      }
+      const count = Number(k.count) || 0;
+      const sum = diffSum(k.difficulty);
+      if (count < 1) return setError(`${who}: set a question count of at least 1`);
+      if (sum !== count) {
+        return setError(`${who}: easy + medium + hard (${sum}) must equal the question count (${count})`);
+      }
+    }
 
     setLoading(true);
     try {
+      const topics = skills.map(k =>
+        k.type === 'code'
+          ? { name: k.name.trim(), type: 'code', timeLimit: k.timeLimit, challengeCount: k.challengeCount }
+          : {
+              name: k.name.trim(),
+              type: 'mcq',
+              timePerQuestion: k.timePerQuestion,
+              difficulty: { ...k.difficulty },
+            }
+      );
       const data = await recruiterAPI.createAssessment({
-        position,
-        experienceLevel,
-        focusArea: focusArea.trim() || undefined,
-        difficulty,
+        position: position.trim(),
+        yearsOfExperience: Number(yearsOfExperience),
         instructions: instructions.trim() || undefined,
         passingScore: passingScore === '' ? undefined : Number(passingScore),
         topics,
@@ -285,6 +278,14 @@ export default function CreateAssessment() {
       setLoading(false);
     }
   }
+
+  const summary = [
+    `${skills.length} skill${skills.length !== 1 ? 's' : ''}`,
+    `${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}`,
+    codeTotal ? `${codeTotal} challenge${codeTotal !== 1 ? 's' : ''}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -300,7 +301,9 @@ export default function CreateAssessment() {
           <div className="flex items-start gap-3 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg p-4">
             <span className="text-lg">🤖</span>
             <div>
-              <strong>AI-powered question generation.</strong> For each topic you add, the system automatically generates 10 multiple choice questions using AI. This may take 10–30 seconds per topic.
+              <strong>AI-powered question generation.</strong> For each skill you add, the AI generates the exact
+              number of multiple-choice questions you set, split across your easy / medium / hard mix. Code-challenge
+              skills draw from a curated bank. Generation takes roughly 10–30 seconds per skill.
             </div>
           </div>
         </div>
@@ -323,30 +326,17 @@ export default function CreateAssessment() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="label">Experience Level</label>
+                  <label className="label">Years of Experience</label>
                   <select
-                    value={experienceLevel}
-                    onChange={e => setExperienceLevel(e.target.value)}
+                    value={yearsOfExperience}
+                    onChange={e => setYearsOfExperience(Number(e.target.value))}
                     className="input"
                   >
-                    {EXPERIENCE_LEVELS.map(l => (
-                      <option key={l.value} value={l.value}>{l.label}</option>
+                    {Array.from({ length: MAX_YEARS + 1 }, (_, y) => (
+                      <option key={y} value={y}>{yearLabel(y)}</option>
                     ))}
                   </select>
                   <p className="text-xs text-gray-500 mt-1">Calibrates how hard the AI makes questions.</p>
-                </div>
-                <div>
-                  <label className="label">
-                    Focus Area <span className="text-gray-400 font-normal">(optional)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={focusArea}
-                    onChange={e => setFocusArea(e.target.value)}
-                    placeholder="e.g., performance, security, testing"
-                    className="input"
-                  />
-                  <p className="text-xs text-gray-500 mt-1">Steers questions toward a theme across topics.</p>
                 </div>
               </div>
             </div>
@@ -354,34 +344,8 @@ export default function CreateAssessment() {
 
           {/* Assessment settings */}
           <div className="card">
-            <h2 className="font-semibold text-gray-900 mb-1">Assessment Settings</h2>
-            <p className="text-xs text-gray-500 mb-4">Defaults for every topic. Override any topic individually below.</p>
-
+            <h2 className="font-semibold text-gray-900 mb-4">Assessment Settings</h2>
             <div className="space-y-4">
-              <div>
-                <label className="label">
-                  Default Difficulty Mix{' '}
-                  <span className="text-gray-400 font-normal">({defaultDiffTotal} questions per topic)</span>
-                </label>
-                <div className="grid grid-cols-3 gap-3">
-                  {['easy', 'medium', 'hard'].map(level => (
-                    <div key={level}>
-                      <span className="block text-xs text-gray-500 capitalize mb-1">{level}</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="20"
-                        value={difficulty[level]}
-                        onChange={e =>
-                          setDifficulty(d => ({ ...d, [level]: Math.max(0, Number(e.target.value) || 0) }))
-                        }
-                        className="input"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="label">
@@ -418,81 +382,38 @@ export default function CreateAssessment() {
             </div>
           </div>
 
-          {/* Topic suggestions */}
-          <div className="card">
-            <h2 className="font-semibold text-gray-900 mb-1">Quick Topic Suggestions</h2>
-            <p className="text-xs text-gray-500 mb-3">Click a category, then click topics to add them instantly</p>
-            <div className="flex flex-wrap gap-2 mb-3">
-              {Object.keys(TOPIC_BANK).map(cat => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setActiveCategory(activeCategory === cat ? null : cat)}
-                  className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-                    activeCategory === cat
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-gray-600 border-gray-300 hover:border-blue-400 hover:text-blue-600'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            {activeCategory && (
-              <div className="flex flex-wrap gap-2 p-3 bg-blue-50 rounded-lg border border-blue-100">
-                {TOPIC_BANK[activeCategory].map(name => {
-                  const added = topics.some(t => t.name.toLowerCase() === name.toLowerCase());
-                  return (
-                    <button
-                      key={name}
-                      type="button"
-                      onClick={() => addSuggestedTopic(name)}
-                      disabled={added}
-                      className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-                        added
-                          ? 'bg-green-100 text-green-700 border-green-300 cursor-default'
-                          : 'bg-white text-blue-700 border-blue-300 hover:bg-blue-600 hover:text-white hover:border-blue-600'
-                      }`}
-                    >
-                      {added ? `✓ ${name}` : `+ ${name}`}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Topics */}
+          {/* Skills */}
           <div className="card">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-gray-900">Topics / Skills to Assess</h2>
-              <span className="text-sm text-gray-500">{topics.length} topic{topics.length !== 1 ? 's' : ''} · {totalQuestions} question{totalQuestions !== 1 ? 's' : ''} total</span>
+              <h2 className="font-semibold text-gray-900">Skills to Assess</h2>
+              <span className="text-sm text-gray-500">{summary}</span>
             </div>
             <div className="space-y-3">
-              {topics.map((t, i) => (
-                <TopicRow
+              {skills.map((k, i) => (
+                <SkillRow
                   key={i}
-                  topic={t}
+                  skill={k}
                   index={i}
-                  onChange={updateTopic}
-                  onRemove={removeTopic}
-                  canRemove={topics.length > 1}
-                  defaults={topicDefaults}
+                  onChange={updateSkill}
+                  onRemove={removeSkill}
+                  canRemove={skills.length > 1}
                 />
               ))}
             </div>
             <button
               type="button"
-              onClick={addTopic}
+              onClick={addSkill}
               className="mt-4 w-full border-2 border-dashed border-gray-300 text-gray-500 hover:border-blue-400 hover:text-blue-600 rounded-lg py-3 text-sm font-medium transition-colors"
             >
-              + Add Another Topic
+              + Add Another Skill
             </button>
           </div>
 
           {/* Expiry */}
           <div className="card">
-            <h2 className="font-semibold text-gray-900 mb-1">Link Expiry <span className="text-gray-400 font-normal text-sm">(optional)</span></h2>
+            <h2 className="font-semibold text-gray-900 mb-1">
+              Link Expiry <span className="text-gray-400 font-normal text-sm">(optional)</span>
+            </h2>
             <p className="text-xs text-gray-500 mb-3">Candidates will see an "expired" message after this date</p>
             <input
               type="datetime-local"
@@ -511,14 +432,21 @@ export default function CreateAssessment() {
             <div className="card text-center py-8">
               <div className="animate-spin w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full mx-auto mb-4" />
               <p className="font-medium text-gray-700">Generating questions with AI...</p>
-              <p className="text-sm text-gray-500 mt-1">Creating {totalQuestions} questions across {topics.length} topic{topics.length !== 1 ? 's' : ''}. This may take a moment.</p>
+              <p className="text-sm text-gray-500 mt-1">
+                Creating {mcqTotal} question{mcqTotal !== 1 ? 's' : ''} across {skills.length} skill
+                {skills.length !== 1 ? 's' : ''}. This may take a moment.
+              </p>
             </div>
           )}
 
           <div className="flex gap-3 justify-end">
             <Link to="/recruiter" className="btn-secondary">Cancel</Link>
             <button type="submit" disabled={loading} className="btn-primary px-8">
-              {loading ? 'Generating...' : `Generate Assessment (${totalQuestions} question${totalQuestions !== 1 ? 's' : ''})`}
+              {loading
+                ? 'Generating...'
+                : `Generate Assessment (${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}${
+                    codeTotal ? ` + ${codeTotal} challenge${codeTotal !== 1 ? 's' : ''}` : ''
+                  })`}
             </button>
           </div>
         </form>

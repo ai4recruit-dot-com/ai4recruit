@@ -128,9 +128,15 @@ export default function AssessmentDetails() {
             <Link to="/recruiter" className="text-gray-400 hover:text-gray-600">← Dashboard</Link>
             <div>
               <h1 className="font-bold text-lg text-gray-900">{assessment.position}</h1>
-              {(assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
+              {(assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
                 <div className="flex flex-wrap items-center gap-2 mt-1">
-                  {assessment.experienceLevel && (
+                  {assessment.yearsOfExperience != null ? (
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                      {assessment.yearsOfExperience === 0
+                        ? 'Fresher'
+                        : `${assessment.yearsOfExperience} yr${assessment.yearsOfExperience === 1 ? '' : 's'} experience`}
+                    </span>
+                  ) : assessment.experienceLevel && (
                     <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 capitalize">
                       {assessment.experienceLevel} level
                     </span>

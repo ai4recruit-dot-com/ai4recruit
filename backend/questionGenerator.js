@@ -25,10 +25,19 @@ function difficultyPlan(dist) {
   };
 }
 
-function buildPrompt({ topic, position, experienceLevel, focusArea, count, plan, avoid }) {
-  const experienceText = experienceLevel && EXPERIENCE_GUIDANCE[experienceLevel]
-    ? `\nSeniority calibration: ${EXPERIENCE_GUIDANCE[experienceLevel]}`
-    : '';
+function buildPrompt({ topic, position, experienceLevel, yearsOfExperience, focusArea, count, plan, avoid }) {
+  const experienceBits = [];
+  if (Number.isFinite(yearsOfExperience)) {
+    experienceBits.push(
+      yearsOfExperience <= 0
+        ? 'The target candidate is a fresher with under a year of professional experience.'
+        : `The target candidate has about ${yearsOfExperience} year${yearsOfExperience === 1 ? '' : 's'} of professional experience.`
+    );
+  }
+  if (experienceLevel && EXPERIENCE_GUIDANCE[experienceLevel]) {
+    experienceBits.push(EXPERIENCE_GUIDANCE[experienceLevel]);
+  }
+  const experienceText = experienceBits.length ? `\nSeniority calibration: ${experienceBits.join(' ')}` : '';
 
   const focusText = focusArea && focusArea.trim()
     ? `\nFocus area: Weight the questions toward "${focusArea.trim()}". Prioritise this aspect of ${topic} over unrelated sub-topics.`
@@ -116,7 +125,7 @@ function validateQuestions(raw) {
 export async function generateQuestions(topic, position, opts = {}) {
   if (!isLlmConfigured()) throw new LlmNotConfiguredError();
 
-  const { experienceLevel, focusArea, difficulty } = opts;
+  const { experienceLevel, yearsOfExperience, focusArea, difficulty } = opts;
   const { total, text: plan } = difficultyPlan(difficulty);
 
   const collected = [];
@@ -131,6 +140,7 @@ export async function generateQuestions(topic, position, opts = {}) {
       topic,
       position,
       experienceLevel,
+      yearsOfExperience,
       focusArea,
       count: remaining,
       plan: attempt === 1 ? plan : `- ${remaining} questions spanning easy, medium and hard`,

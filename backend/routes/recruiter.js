@@ -17,6 +17,7 @@ router.get('/', async (req, res) => {
     res.json(mine.map(a => ({
       id: a.id,
       position: a.position,
+      yearsOfExperience: a.yearsOfExperience ?? null,
       experienceLevel: a.experienceLevel || null,
       focusArea: a.focusArea || null,
       passingScore: a.passingScore ?? null,
@@ -31,7 +32,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-const EXPERIENCE_LEVELS = ['junior', 'mid', 'senior', 'lead'];
+const MAX_YEARS = 40;
 
 function normalizeDifficulty(d) {
   if (!d || typeof d !== 'object') return undefined;
@@ -42,17 +43,15 @@ function normalizeDifficulty(d) {
   return { easy, medium, hard };
 }
 
-// Resolve a topic's generation settings against the assessment-level defaults.
-function resolveTopicOpts(topic, defaults) {
-  const experienceLevel =
-    (EXPERIENCE_LEVELS.includes(topic.experienceLevel) && topic.experienceLevel) ||
-    defaults.experienceLevel ||
-    undefined;
-  const focusArea =
-    (topic.focusArea && topic.focusArea.trim()) || defaults.focusArea || undefined;
-  const difficulty =
-    normalizeDifficulty(topic.difficulty) || defaults.difficulty || undefined;
-  return { experienceLevel, focusArea, difficulty };
+// Map a raw years-of-experience number onto the seniority buckets the question
+// generator uses to calibrate its prompt. Exact years are also passed through
+// so the AI can fine-tune within a bucket.
+function bucketForYears(years) {
+  if (years === null || years === undefined) return undefined;
+  if (years <= 2) return 'junior';
+  if (years <= 5) return 'mid';
+  if (years <= 8) return 'senior';
+  return 'lead';
 }
 
 async function buildTopics(topics, position, defaults) {
@@ -62,15 +61,19 @@ async function buildTopics(topics, position, defaults) {
         const challenges = selectChallenges(t.name, t.challengeCount || 3);
         return { name: t.name, type: 'code', timeLimit: t.timeLimit || 45 * 60, challenges };
       }
-      const opts = resolveTopicOpts(t, defaults);
-      const questions = await generateQuestions(t.name, position, opts);
+      // Each MCQ skill carries its own difficulty mix; its total question count
+      // is the sum of easy + medium + hard.
+      const difficulty = normalizeDifficulty(t.difficulty);
+      const questions = await generateQuestions(t.name, position, {
+        experienceLevel: defaults.experienceLevel,
+        yearsOfExperience: defaults.yearsOfExperience,
+        difficulty,
+      });
       return {
         name: t.name,
         type: 'mcq',
         timePerQuestion: Number(t.timePerQuestion),
-        experienceLevel: opts.experienceLevel || null,
-        focusArea: opts.focusArea || null,
-        difficulty: opts.difficulty || null,
+        difficulty: difficulty || null,
         questions,
       };
     })
@@ -82,9 +85,7 @@ router.post('/', async (req, res) => {
     position,
     topics,
     expiresAt,
-    experienceLevel,
-    focusArea,
-    difficulty,
+    yearsOfExperience,
     instructions,
     passingScore,
   } = req.body;
@@ -93,18 +94,31 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'position and topics are required' });
   }
   for (const t of topics) {
-    if (!t.name || (t.type !== 'code' && !t.timePerQuestion)) {
-      return res.status(400).json({ error: 'Each topic needs a name and timePerQuestion' });
+    if (!t.name) {
+      return res.status(400).json({ error: 'Each skill needs a name' });
+    }
+    if (t.type === 'code') continue;
+    if (!t.timePerQuestion) {
+      return res.status(400).json({ error: `Skill "${t.name}" needs a time per question` });
+    }
+    if (!normalizeDifficulty(t.difficulty)) {
+      return res.status(400).json({ error: `Skill "${t.name}" needs at least one question (easy, medium or hard)` });
     }
   }
-  if (experienceLevel && !EXPERIENCE_LEVELS.includes(experienceLevel)) {
-    return res.status(400).json({ error: 'Invalid experienceLevel' });
+
+  let years = null;
+  if (yearsOfExperience !== undefined && yearsOfExperience !== null && yearsOfExperience !== '') {
+    years = Number(yearsOfExperience);
+    if (!Number.isFinite(years) || years < 0 || years > MAX_YEARS) {
+      return res.status(400).json({ error: `yearsOfExperience must be between 0 and ${MAX_YEARS}` });
+    }
+    years = Math.round(years);
   }
+  const bucket = bucketForYears(years);
 
   const defaults = {
-    experienceLevel: experienceLevel || undefined,
-    focusArea: (focusArea && focusArea.trim()) || undefined,
-    difficulty: normalizeDifficulty(difficulty),
+    experienceLevel: bucket,
+    yearsOfExperience: years,
   };
 
   try {
@@ -114,9 +128,9 @@ router.post('/', async (req, res) => {
       id: uuidv4(),
       position,
       recruiterId: req.user.email,
-      experienceLevel: defaults.experienceLevel || null,
-      focusArea: defaults.focusArea || null,
-      difficulty: defaults.difficulty || null,
+      yearsOfExperience: years,
+      experienceLevel: bucket || null,
+      difficulty: null,
       instructions: (instructions && instructions.trim()) || null,
       passingScore:
         passingScore === undefined || passingScore === null || passingScore === ''
