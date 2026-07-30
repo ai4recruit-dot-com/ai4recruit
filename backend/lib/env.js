@@ -21,10 +21,6 @@ export const env = {
   groqModelQuestions: process.env.GROQ_MODEL_QUESTIONS || 'llama-3.3-70b-versatile',
   groqModelScoring: process.env.GROQ_MODEL_SCORING || 'llama-3.3-70b-versatile',
 
-  // OpenRouter — OpenAI-compatible gateway to open-source models.
-  openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
-  openrouterModel: process.env.OPENROUTER_MODEL || 'nvidia/nemotron-nano-9b-v2:free',
-
   judge0Url: process.env.JUDGE0_API_URL || 'https://judge0-ce.p.rapidapi.com',
   judge0Key: process.env.JUDGE0_API_KEY || '',
 
@@ -69,8 +65,8 @@ export function envWarnings() {
   if (hasAzure && !env.azureModel) {
     warn.push('AZURE_OPENAI_MODEL is not set — it must be your deployment name, not the base model name.');
   }
-  if (!hasAzure && !env.openrouterApiKey && !env.groqApiKey) {
-    warn.push('No AI provider configured (set AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, or OPENROUTER_API_KEY, or GROQ_API_KEY) — question generation and code review are disabled.');
+  if (!hasAzure && !env.groqApiKey) {
+    warn.push('No AI provider configured (set AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, or GROQ_API_KEY) — question generation and code review are disabled.');
   }
   if (env.azureKey && !env.azureEndpoint) {
     warn.push('AZURE_OPENAI_API_KEY is set but AZURE_OPENAI_ENDPOINT is missing — Azure will not be used.');

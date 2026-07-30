@@ -263,6 +263,21 @@ export const store = {
     return !!v;
   },
 
+  // ── Password reset tokens ──────────────────────────────────────────────
+  // Stored as a hash keyed by the token, with a short TTL, so a database read
+  // never exposes a usable reset link and stale tokens clean themselves up.
+  async savePasswordReset(tokenHash, email, ttlSeconds = 1800) {
+    await redis.set(`pwreset:${tokenHash}`, { email: norm(email), createdAt: Date.now() }, { ex: ttlSeconds });
+  },
+
+  async getPasswordReset(tokenHash) {
+    return redis.get(`pwreset:${tokenHash}`);
+  },
+
+  async clearPasswordReset(tokenHash) {
+    await redis.del(`pwreset:${tokenHash}`);
+  },
+
   // ── Offers ─────────────────────────────────────────────────────────────
   async saveOffer(offer) {
     await redis.set(`offer:${offer.id}`, offer);

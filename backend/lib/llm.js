@@ -12,7 +12,6 @@ import { env } from './env.js';
 
 export function activeProvider() {
   if (env.azureKey && env.azureEndpoint) return 'azure';
-  if (env.openrouterApiKey) return 'openrouter';
   if (env.groqApiKey) return 'groq';
   return null;
 }
@@ -25,7 +24,7 @@ export class LlmNotConfiguredError extends Error {
   constructor() {
     super(
       'No AI provider is configured. Set AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, ' +
-      'or OPENROUTER_API_KEY, or GROQ_API_KEY, in backend/.env and restart the server.'
+      'or GROQ_API_KEY, in backend/.env and restart the server.'
     );
     this.status = 503;
   }
@@ -235,13 +234,6 @@ export async function chat({
     // On the classic surface the deployment is already in the URL and must not
     // also appear in the body.
     resolvedModel = target.includeModelInBody ? deployment : undefined;
-  } else if (provider === 'openrouter') {
-    resolvedModel = model || env.openrouterModel;
-    url = 'https://openrouter.ai/api/v1/chat/completions';
-    headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.openrouterApiKey}`,
-    };
   } else {
     resolvedModel = model || env.groqModelQuestions;
     url = 'https://api.groq.com/openai/v1/chat/completions';
@@ -251,11 +243,7 @@ export async function chat({
     };
   }
 
-  const modelForQuirks = model || (
-    provider === 'azure' ? env.azureModel
-    : provider === 'openrouter' ? env.openrouterModel
-    : env.groqModelQuestions
-  );
+  const modelForQuirks = model || (provider === 'azure' ? env.azureModel : env.groqModelQuestions);
 
   let useCompletionTokenParam = false;
   let allowJsonMode = jsonMode;
@@ -342,7 +330,7 @@ function safeJson(text) {
 function describeProviderError(provider, status, detail) {
   const parsed = safeJson(detail);
   const message = parsed?.error?.message || parsed?.message || String(detail).slice(0, 400);
-  const label = provider === 'azure' ? 'Azure OpenAI' : provider === 'openrouter' ? 'OpenRouter' : 'Groq';
+  const label = provider === 'azure' ? 'Azure OpenAI' : 'Groq';
 
   if (status === 401 || status === 403) {
     return `${label} rejected the credentials (${status}). Check your API key${provider === 'azure' ? ' and endpoint' : ''} in backend/.env.`;

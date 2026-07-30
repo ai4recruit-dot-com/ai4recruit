@@ -40,7 +40,6 @@ httpServer.listen(env.port, () => {
   const provider = activeProvider();
   console.log(`[boot] AI provider: ${
     provider === 'azure' ? `Azure OpenAI (${env.azureModel || 'no deployment set'})`
-    : provider === 'openrouter' ? `OpenRouter (${env.openrouterModel})`
     : provider === 'groq' ? `Groq (${env.groqModelQuestions})`
     : 'none configured'
   }`);

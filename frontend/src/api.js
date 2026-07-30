@@ -91,6 +91,8 @@ export const authAPI = {
   me: () => api.get('/auth/me').then(r => r.data),
   updateProfile: (data) => api.patch('/auth/me', data).then(r => r.data),
   changePassword: (data) => api.post('/auth/change-password', data).then(r => r.data),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }).then(r => r.data),
+  resetPassword: (token, newPassword) => api.post('/auth/reset-password', { token, newPassword }).then(r => r.data),
 };
 
 // ── Recruiter ───────────────────────────────────────────────────────────

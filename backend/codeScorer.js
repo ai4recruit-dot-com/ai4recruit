@@ -1,4 +1,4 @@
-import { chat, parseJsonResponse, isLlmConfigured, activeProvider } from './lib/llm.js';
+import { chat, parseJsonResponse, isLlmConfigured } from './lib/llm.js';
 import { env } from './lib/env.js';
 
 const DIMENSIONS = ['correctness', 'codeQuality', 'efficiency'];
@@ -84,9 +84,7 @@ Return ONLY valid JSON and nothing else. No preamble, no markdown fences.
       // Low temperature: the same submission should score the same way twice.
       temperature: 0.2,
       maxTokens: 1500,
-      // Only Groq needs an explicit scoring-model name; Azure and OpenRouter
-      // resolve their own default inside chat().
-      model: activeProvider() === 'groq' ? env.groqModelScoring : undefined,
+      model: env.azureKey && env.azureEndpoint ? undefined : env.groqModelScoring,
     });
     parsed = parseJsonResponse(content, 'object');
   } catch (err) {

@@ -60,19 +60,25 @@ export default function Login() {
               )}
             </Field>
 
-            <Field label="Password" required>
-              {(props) => (
-                <Input
-                  {...props}
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={form.password}
-                  onChange={set('password')}
-                  placeholder="••••••••"
-                />
-              )}
-            </Field>
+            <div>
+              <div className="mb-1.5 flex items-baseline justify-between">
+                <label htmlFor="login-password" className="label mb-0">
+                  Password <span className="text-fail-600" aria-hidden="true">*</span>
+                </label>
+                <Link to="/forgot-password" className="text-sm font-medium text-cobalt-700 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
+              <Input
+                id="login-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={form.password}
+                onChange={set('password')}
+                placeholder="••••••••"
+              />
+            </div>
 
             <Button type="submit" loading={loading} className="w-full py-3">
               {loading ? 'Signing in' : 'Sign in'} {!loading && <ArrowRightIcon />}

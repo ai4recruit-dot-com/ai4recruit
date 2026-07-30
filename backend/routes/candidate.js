@@ -95,11 +95,9 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
     });
 
     // Without an email provider the code is otherwise unrecoverable, which makes
-    // the whole candidate flow untestable locally. In development only, print it
-    // to the server log AND return it so the browser can auto-fill it. This is
-    // strictly gated by NODE_ENV — it is never logged or returned in production.
-    const devFallback = !result.sent && !isProd;
-    if (devFallback) {
+    // the whole candidate flow untestable locally. Print it to the server log —
+    // never to the HTTP response, and never in production.
+    if (!result.sent && !isProd) {
       console.log(`\n[otp] Email is not configured. Verification code for ${email}: ${code}\n`);
     }
 
@@ -107,9 +105,6 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
       sent: result.sent,
       channel: result.sent ? 'email' : 'server-log',
       devMode: !mailerConfigured,
-      // Development-only convenience so the candidate flow is testable without
-      // an email provider. Never present when NODE_ENV=production.
-      ...(devFallback ? { devCode: code } : {}),
       expiresInSeconds: OTP_TTL_SECONDS,
     });
   } catch (err) {

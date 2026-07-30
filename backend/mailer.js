@@ -15,16 +15,8 @@ export async function sendEmail({ to, subject, html }) {
     return { sent: false, reason: 'no_api_key' };
   }
   try {
-    // The Resend SDK does not throw on API errors (401/403/422/etc.) — it
-    // resolves with { data: null, error }. Treating that as success would tell
-    // a candidate "check your inbox" when nothing was delivered, and skip the
-    // dev-code fallback. Inspect error explicitly.
-    const { data, error } = await resend.emails.send({ from: FROM, to, subject, html });
-    if (error) {
-      console.error('[mailer] send failed:', error.message || error);
-      return { sent: false, reason: error.message || 'send failed' };
-    }
-    return { sent: true, id: data?.id || null };
+    const result = await resend.emails.send({ from: FROM, to, subject, html });
+    return { sent: true, id: result?.data?.id || null };
   } catch (err) {
     console.error('[mailer] send failed:', err.message);
     return { sent: false, reason: err.message };
@@ -42,7 +34,7 @@ export function emailShell(bodyHtml) {
 }
 
 export function button(href, label) {
-  return `<a href="${href}" style="display:inline-block;background:#2563eb;color:white;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold;margin:16px 0">${label}</a>`;
+  return `<a href="${href}" style="display:inline-block;background:#1F3AE0;color:white;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold;margin:16px 0">${label}</a>`;
 }
 
 export const mailerConfigured = !!resend;

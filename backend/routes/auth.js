@@ -1,13 +1,25 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { store } from '../store.js';
 import { signRecruiterToken, requireAuth } from '../middleware/auth.js';
-import { authLimiter, signupLimiter } from '../middleware/rateLimit.js';
-import { asyncRoute, requireEmail, requireString, badRequest } from '../lib/validate.js';
+import { authLimiter, signupLimiter, rateLimit } from '../middleware/rateLimit.js';
+import { asyncRoute, requireEmail, requireString, badRequest, escapeHtml } from '../lib/validate.js';
+import { sendEmail, emailShell, button, mailerConfigured } from '../mailer.js';
+import { env, primaryFrontendUrl, isProd } from '../lib/env.js';
 
 const router = Router();
 
 const MIN_PASSWORD = 8;
+const RESET_TTL_SECONDS = 30 * 60;
+
+const forgotLimiter = rateLimit({ name: 'pw-forgot', max: 5, windowSeconds: 15 * 60 });
+const resetLimiter = rateLimit({ name: 'pw-reset', max: 10, windowSeconds: 15 * 60 });
+
+// The token travels in the URL; only its hash is ever stored, so a leaked
+// database row cannot be turned back into a working reset link.
+const hashResetToken = (token) =>
+  crypto.createHmac('sha256', env.jwtSecret).update(String(token)).digest('hex');
 
 function publicUser(user) {
   return {
@@ -100,6 +112,73 @@ router.post('/change-password', authLimiter, requireAuth, asyncRoute(async (req,
   });
 
   res.json({ message: 'Password changed.' });
+}));
+
+router.post('/forgot-password', forgotLimiter, asyncRoute(async (req, res) => {
+  const email = requireEmail(req.body.email);
+
+  const user = await store.getUser(email);
+
+  // Only do real work when the account exists, but always return the same
+  // response either way. Telling the caller whether an email is registered
+  // would reintroduce the account-enumeration oracle that login avoids.
+  if (user) {
+    const token = crypto.randomBytes(32).toString('hex');
+    await store.savePasswordReset(hashResetToken(token), email, RESET_TTL_SECONDS);
+
+    const link = `${primaryFrontendUrl}/reset-password?token=${token}`;
+    const result = await sendEmail({
+      to: email,
+      subject: 'Reset your AI4RECRUIT password',
+      html: emailShell(`
+        <h2 style="margin-top:0">Reset your password</h2>
+        <p>We received a request to reset the password for this account. This link is valid for 30 minutes and can be used once.</p>
+        ${button(link, 'Choose a new password')}
+        <p style="color:#6b7280;font-size:13px;margin-top:16px">If you didn't request this, you can ignore this email — your password will not change.</p>
+      `),
+    });
+
+    // Without an email provider the link is otherwise unrecoverable, so print
+    // it to the server log in development. Never in the HTTP response, and
+    // never in production.
+    if (!result.sent && !isProd) {
+      console.log(`\n[password-reset] Email is not configured. Reset link for ${email}:\n${link}\n`);
+    }
+  }
+
+  res.json({
+    message: 'If an account exists for that email, a reset link is on its way.',
+    emailConfigured: mailerConfigured,
+  });
+}));
+
+router.post('/reset-password', resetLimiter, asyncRoute(async (req, res) => {
+  const token = requireString(req.body.token, 'Reset token', { max: 200 });
+  const newPassword = requireString(req.body.newPassword, 'New password', { min: MIN_PASSWORD, max: 200 });
+
+  const tokenHash = hashResetToken(token);
+  const record = await store.getPasswordReset(tokenHash);
+  if (!record) {
+    throw badRequest('This reset link is invalid or has expired. Request a new one.');
+  }
+
+  const user = await store.getUser(record.email);
+  if (!user) {
+    await store.clearPasswordReset(tokenHash);
+    throw badRequest('This reset link is no longer valid. Request a new one.');
+  }
+
+  const hash = await bcrypt.hash(newPassword, 12);
+  await store.updateUser(user.email, (u) => {
+    u.passwordHash = hash;
+    u.passwordChangedAt = new Date().toISOString();
+  });
+
+  // Single use: the token is destroyed the moment it succeeds.
+  await store.clearPasswordReset(tokenHash);
+
+  // Sign the user straight in so they don't bounce back to a login form.
+  res.json({ token: signRecruiterToken(user), user: publicUser(user) });
 }));
 
 export default router;
