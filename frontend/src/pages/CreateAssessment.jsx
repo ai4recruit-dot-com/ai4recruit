@@ -297,17 +297,6 @@ export default function CreateAssessment() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-8">
-        <div className="card mb-6">
-          <div className="flex items-start gap-3 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg p-4">
-            <span className="text-lg">🤖</span>
-            <div>
-              <strong>AI-powered question generation.</strong> For each skill you add, the AI generates the exact
-              number of multiple-choice questions you set, split across your easy / medium / hard mix. Code-challenge
-              skills draw from a curated bank. Generation takes roughly 10–30 seconds per skill.
-            </div>
-          </div>
-        </div>
-
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Position */}
           <div className="card">
