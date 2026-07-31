@@ -129,6 +129,27 @@ export const store = {
     });
   },
 
+  /**
+   * Adds a session only if no session for this email exists yet, atomically
+   * under the assessment lock. Enforces the one-attempt-per-email rule even if
+   * two starts arrive at the same instant (the pre-check in the route can race;
+   * this cannot). Returns { session } on success, or { conflict } describing the
+   * existing attempt when the email has already started.
+   */
+  async addSessionUnique(assessmentId, session) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      const target = String(session.candidateEmail || '').trim().toLowerCase();
+      const existing = (assessment.sessions || []).find(
+        s => String(s.candidateEmail || '').trim().toLowerCase() === target
+      );
+      if (existing) {
+        return { conflict: { completed: existing.status === 'completed' } };
+      }
+      assessment.sessions = [...(assessment.sessions || []), session];
+      return { session };
+    });
+  },
+
   async updateSession(assessmentId, sessionId, updater) {
     return this.updateAssessment(assessmentId, (assessment) => {
       const session = (assessment.sessions || []).find(s => s.id === sessionId);
