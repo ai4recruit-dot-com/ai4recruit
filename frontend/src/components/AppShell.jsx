@@ -125,7 +125,7 @@ export default function AppShell({ title, description, actions, children, wide =
 
       {/* ── Content ── */}
       <div className="lg:pl-60">
-        <header className="sticky top-12 z-20 border-b border-ink-100 bg-paper/85 backdrop-blur">
+        <header className="sticky top-0 z-20 border-b border-ink-100 bg-paper/85 backdrop-blur">
           <div className={`mx-auto flex min-h-16 items-center gap-3 px-4 py-3 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
             <button
               onClick={() => setMenuOpen(true)}
