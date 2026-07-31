@@ -231,7 +231,6 @@ export default function Landing() {
           <Logo />
           <nav className="flex items-center gap-1 sm:gap-2">
             <Link to="/pricing" className="btn-ghost">Plans</Link>
-            <Link to="/transparency" className="btn-ghost hidden sm:inline-flex">Transparency</Link>
             {signedIn ? (
               <Link to="/recruiter" className="btn-primary btn-sm sm:px-5 sm:py-2.5 sm:text-sm">
                 Open dashboard
@@ -346,44 +345,6 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* ── Transparency band ── */}
-        <section className="border-b border-ink-100">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-            <div className="rounded-card border border-ink-100 bg-white p-8 sm:p-10">
-              <div className="grid items-center gap-8 lg:grid-cols-[1.4fr_1fr]">
-                <div>
-                  <p className="eyebrow">Transparency</p>
-                  <h2 className="mt-3 font-display text-2xl font-semibold tracking-[-0.02em] text-ink-900 text-balance">
-                    We publish the method, including where it falls short
-                  </h2>
-                  <p className="mt-4 text-ink-600 text-pretty">
-                    Automated hiring tools sit under the EU AI Act as high-risk systems. Ours documents
-                    what the model sees, how the bias audit works, the sample size it needs before it
-                    will report anything, and the cases where a flag means nothing at all.
-                  </p>
-                  <Link to="/transparency" className="btn-secondary mt-6">
-                    Read the method <ArrowRightIcon />
-                  </Link>
-                </div>
-
-                <ul className="space-y-3 text-sm">
-                  {[
-                    'No candidate name or email reaches the model during scoring',
-                    'Identical questions and rubric for every candidate on an assessment',
-                    'Per-assessment AI disclosure document, exportable as PDF',
-                    'Scores are advisory — a person makes the decision',
-                  ].map(item => (
-                    <li key={item} className="flex gap-2.5 rounded-lg bg-ink-50 px-3.5 py-3 text-ink-700">
-                      <CheckIcon className="mt-0.5 flex-shrink-0 text-pass-600" />
-                      <span className="text-pretty">{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-        </section>
-
         {/* ── Closing CTA ── */}
         <section className="mx-auto max-w-6xl px-4 py-20 text-center sm:px-6">
           <h2 className="mx-auto max-w-2xl font-display text-3xl font-semibold tracking-[-0.02em] text-ink-900 text-balance sm:text-4xl">
@@ -408,7 +369,6 @@ export default function Landing() {
           <Logo size="sm" />
           <nav className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink-500">
             <Link to="/pricing" className="hover:text-ink-900">Plans</Link>
-            <Link to="/transparency" className="hover:text-ink-900">AI transparency</Link>
             <Link to="/login" className="hover:text-ink-900">Sign in</Link>
             <a href={`mailto:${brand.supportEmail}`} className="hover:text-ink-900">Contact</a>
           </nav>

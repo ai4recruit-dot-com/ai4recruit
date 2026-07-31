@@ -197,7 +197,6 @@ export default function Pricing() {
       <footer className="border-t border-gray-200 py-8 text-center text-sm text-gray-400 space-x-4">
         <span>© 2026 AI4RECRUIT</span>
         <Link to="/pricing" className="hover:underline">Pricing</Link>
-        <Link to="/transparency" className="hover:underline">AI Transparency</Link>
       </footer>
     </div>
   );

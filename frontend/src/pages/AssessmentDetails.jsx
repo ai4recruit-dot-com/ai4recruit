@@ -440,7 +440,6 @@ export default function AssessmentDetails() {
                   <p><strong>Methodology:</strong> {audit.methodology?.genderInference}</p>
                   <p><strong>Threshold:</strong> {audit.methodology && `${(audit.methodology.threshold * 100).toFixed(0)}% deviation · min ${audit.methodology.minSample} samples`}</p>
                   <p><strong>Disclaimer:</strong> {audit.methodology?.disclaimer}</p>
-                  <Link to="/transparency" className="text-blue-600 hover:underline">Full methodology →</Link>
                 </div>
               </>
             )}
