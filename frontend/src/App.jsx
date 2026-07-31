@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import PrivateRoute from './components/PrivateRoute.jsx';
+import TopNav from './components/TopNav.jsx';
 import { ToastProvider } from './lib/toast.jsx';
 import { LoadingScreen } from './components/ui.jsx';
 
@@ -38,6 +39,7 @@ export default function App() {
     <ErrorBoundary>
       <ToastProvider>
         <BrowserRouter>
+          <TopNav />
           <Suspense fallback={<LoadingScreen />}>
             <Routes>
               {/* Public. "/" is now a real landing page — it previously
