@@ -24,7 +24,6 @@ const InterviewRoom = lazy(() => import('./pages/InterviewRoom.jsx'));
 const Offers = lazy(() => import('./pages/Offers.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Pricing = lazy(() => import('./pages/Pricing.jsx'));
-const Transparency = lazy(() => import('./pages/Transparency.jsx'));
 const CandidateHome = lazy(() => import('./pages/CandidateHome.jsx'));
 const TakeAssessment = lazy(() => import('./pages/TakeAssessment.jsx'));
 const TakeCodeChallenge = lazy(() => import('./pages/TakeCodeChallenge.jsx'));
@@ -50,7 +49,6 @@ export default function App() {
               <Route path="/forgot-password" element={<ForgotPassword />} />
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/pricing" element={<Pricing />} />
-              <Route path="/transparency" element={<Transparency />} />
 
               {/* Recruiter */}
               <Route path="/recruiter" element={guarded(<RecruiterDashboard />)} />
