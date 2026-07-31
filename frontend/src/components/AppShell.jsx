@@ -151,7 +151,6 @@ export default function AppShell({ title, description, actions, children, wide =
         <footer className={`mx-auto px-4 pb-8 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-100 pt-5 text-xs text-ink-400">
             <span>© {brand.copyrightYear} {brand.name}</span>
-            <Link to="/transparency" className="hover:text-ink-700">AI transparency</Link>
             <Link to="/pricing" className="hover:text-ink-700">Plans</Link>
           </div>
         </footer>
