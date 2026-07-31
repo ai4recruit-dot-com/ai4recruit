@@ -34,6 +34,19 @@ function hashesMatch(a, b) {
   return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 }
 
+/**
+ * Each email may attempt an assessment only once. A session is created the
+ * moment a candidate starts, so the presence of *any* session for this email —
+ * whether still in progress or already completed — means the attempt is used
+ * up. Returns the matching session, or null if this email has not started.
+ */
+function findAttempt(assessment, email) {
+  const target = String(email || '').trim().toLowerCase();
+  return (assessment.sessions || []).find(
+    s => String(s.candidateEmail || '').trim().toLowerCase() === target
+  ) || null;
+}
+
 router.get('/:id', async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -76,6 +89,19 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
     const email = String(candidateEmail).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) {
       return res.status(400).json({ error: 'Enter a valid email address' });
+    }
+
+    // One attempt per email — tell a returning candidate up front, before they
+    // spend a code verifying. Session start enforces this authoritatively too.
+    const prior = findAttempt(assessment, email);
+    if (prior) {
+      return res.status(409).json({
+        error: prior.status === 'completed'
+          ? 'You have already completed this assessment.'
+          : 'You have already started this assessment. It can only be attempted once.',
+        alreadyAttempted: true,
+        completed: prior.status === 'completed',
+      });
     }
 
     // crypto.randomInt, not Math.random. Math.random is a predictable PRNG and
@@ -190,6 +216,21 @@ router.post('/:id/sessions', async (req, res) => {
       });
     }
 
+    // One attempt per email. As soon as a candidate starts, a session exists —
+    // so any existing session (in progress or completed) means this email has
+    // already used its single attempt. This is the authoritative check; the
+    // frontend and OTP step only surface it earlier for a better message.
+    const prior = findAttempt(assessment, email);
+    if (prior) {
+      return res.status(409).json({
+        error: prior.status === 'completed'
+          ? 'You have already completed this assessment.'
+          : 'You have already started this assessment. It can only be attempted once.',
+        alreadyAttempted: true,
+        completed: prior.status === 'completed',
+      });
+    }
+
     const session = {
       id: uuidv4(),
       candidateName: name,
@@ -209,7 +250,19 @@ router.post('/:id/sessions', async (req, res) => {
       },
     };
 
-    await store.addSession(assessment.id, session);
+    // Atomic insert: closes the race where two simultaneous starts both pass
+    // the pre-check above. If a session for this email already slipped in, this
+    // returns a conflict instead of adding a second attempt.
+    const result = await store.addSessionUnique(assessment.id, session);
+    if (result?.conflict) {
+      return res.status(409).json({
+        error: result.conflict.completed
+          ? 'You have already completed this assessment.'
+          : 'You have already started this assessment. It can only be attempted once.',
+        alreadyAttempted: true,
+        completed: result.conflict.completed,
+      });
+    }
 
     // Scoped to this assessment and this session, so it cannot be replayed
     // against another candidate's attempt.
