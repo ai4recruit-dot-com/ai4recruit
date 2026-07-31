@@ -20,6 +20,9 @@ export default function CandidateHome() {
   const [devMode, setDevMode] = useState(false);
   const [camReady, setCamReady] = useState(false);
   const [camError, setCamError] = useState('');
+  // Set when this email has already used its single attempt; drives a dedicated
+  // "already completed / already attempted" screen instead of the start form.
+  const [attempted, setAttempted] = useState(null); // { completed: boolean } | null
 
   useEffect(() => {
     candidateAPI.getAssessment(id)
@@ -46,6 +49,10 @@ export default function CandidateHome() {
       );
       setStep('otp');
     } catch (err) {
+      if (err.response?.data?.alreadyAttempted) {
+        setAttempted({ completed: !!err.response.data.completed });
+        return;
+      }
       setOtpError(err.response?.data?.error || 'Failed to send verification code');
     } finally {
       setSubmitting(false);
@@ -92,6 +99,11 @@ export default function CandidateHome() {
         state: { sessionId: data.sessionId, assessment, proctored: true },
       });
     } catch (err) {
+      if (err.response?.data?.alreadyAttempted) {
+        setAttempted({ completed: !!err.response.data.completed });
+        setSubmitting(false);
+        return;
+      }
       setError(err.response?.data?.error || 'Failed to start assessment');
       setSubmitting(false);
     }
@@ -101,6 +113,27 @@ export default function CandidateHome() {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full" />
+      </div>
+    );
+  }
+
+  if (attempted) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="card max-w-md w-full mx-4 text-center">
+          <div className="text-5xl mb-4">{attempted.completed ? '✅' : '📝'}</div>
+          <h2 className="text-xl font-semibold text-gray-800 mb-2">
+            {attempted.completed ? 'Assessment Already Completed' : 'Assessment Already Attempted'}
+          </h2>
+          <p className="text-gray-500">
+            {attempted.completed
+              ? 'Our records show this email has already completed this assessment. Each candidate may attempt it only once.'
+              : 'This email has already started this assessment. It can only be attempted once.'}
+          </p>
+          <p className="text-sm text-gray-400 mt-2">
+            If you believe this is a mistake, please contact the recruiter.
+          </p>
+        </div>
       </div>
     );
   }
