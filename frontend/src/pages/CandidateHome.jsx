@@ -12,8 +12,10 @@ export default function CandidateHome() {
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // OTP + proctoring flow: 'details' -> 'otp' -> 'consent'
-  const [step, setStep] = useState('details');
+  // Flow: 'instructions' -> 'details' -> 'otp' -> 'consent'
+  const [step, setStep] = useState('instructions');
+  const [agreed, setAgreed] = useState(false);
+  const [agreeError, setAgreeError] = useState(false);
   const [otp, setOtp] = useState('');
   const [otpMsg, setOtpMsg] = useState('');
   const [otpError, setOtpError] = useState('');
@@ -30,6 +32,15 @@ export default function CandidateHome() {
       .catch(() => setError('Assessment not found or link is invalid.'))
       .finally(() => setLoading(false));
   }, [id]);
+
+  function handleAgreeContinue() {
+    if (!agreed) {
+      setAgreeError(true); // shows the modal popup
+      return;
+    }
+    setAgreeError(false);
+    setStep('details');
+  }
 
   async function handleRequestOtp(e) {
     e.preventDefault();
@@ -202,6 +213,69 @@ export default function CandidateHome() {
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700 mb-5">
             <strong>Proctored assessment:</strong> This test verifies your email with a one-time code and requires webcam access. Your camera will capture periodic snapshots and tab-switching is monitored for integrity. Each question is timed and auto-submits when time runs out.
           </div>
+
+          {/* Step 0: instructions + required agreement */}
+          {step === 'instructions' && (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                <h3 className="font-semibold text-gray-900 mb-2">Instructions — please read carefully</h3>
+                <ul className="list-disc pl-5 space-y-2 text-sm text-gray-700">
+                  <li><strong>This assessment can be taken only once.</strong> Once you begin, you cannot restart or re-attempt it, so make sure you are ready before starting.</li>
+                  <li>You will verify your email with a one-time code before you can begin.</li>
+                  <li>This is a <strong>proctored</strong> assessment: your webcam will capture periodic snapshots and tab-switching is monitored for integrity.</li>
+                  <li>Each question is <strong>timed</strong> and auto-submits when time runs out. You cannot return to a previous question.</li>
+                  <li>Ensure a stable internet connection and a quiet environment before you start.</li>
+                  <li>Do not refresh, close, or navigate away from the page during the assessment.</li>
+                </ul>
+              </div>
+
+              <label className="flex items-start gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={e => { setAgreed(e.target.checked); if (e.target.checked) setAgreeError(false); }}
+                  className="mt-1 h-4 w-4 flex-shrink-0"
+                />
+                <span className="text-sm text-gray-700">
+                  I have read and understood the instructions above, and I understand this assessment can be attempted only once.
+                </span>
+              </label>
+
+              <button
+                type="button"
+                onClick={handleAgreeContinue}
+                className="btn-primary w-full py-3 text-base"
+              >
+                Agree &amp; Continue →
+              </button>
+            </div>
+          )}
+
+          {/* Popup shown if the candidate tries to continue without agreeing */}
+          {agreeError && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+              onClick={() => setAgreeError(false)}
+            >
+              <div
+                className="bg-white rounded-xl shadow-xl max-w-sm w-full p-6 text-center"
+                onClick={e => e.stopPropagation()}
+              >
+                <div className="text-4xl mb-3">⚠️</div>
+                <h3 className="text-lg font-semibold text-gray-900 mb-2">Please agree to continue</h3>
+                <p className="text-sm text-gray-600 mb-5">
+                  Kindly read the instructions and tick the box confirming you agree before starting the assessment.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setAgreeError(false)}
+                  className="btn-primary w-full py-2.5"
+                >
+                  Got it
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Step 1: details */}
           {step === 'details' && (

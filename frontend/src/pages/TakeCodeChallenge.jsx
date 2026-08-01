@@ -27,46 +27,6 @@ function CountdownTimer({ totalSeconds, onExpire }) {
   );
 }
 
-function AiScoreCard({ aiScore }) {
-  if (!aiScore) return null;
-  const dims = [
-    { key: 'correctness', label: 'Correctness' },
-    { key: 'codeQuality', label: 'Code Quality' },
-    { key: 'efficiency', label: 'Efficiency' },
-  ];
-  return (
-    <div className="bg-purple-50 border border-purple-200 rounded-xl p-4 mt-4">
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-purple-600 font-semibold text-sm">AI Code Review</span>
-        <span className="text-xs text-purple-500">powered by AI</span>
-      </div>
-      <div className="grid grid-cols-3 gap-3 mb-3">
-        {dims.map(d => (
-          <div key={d.key} className="text-center">
-            <div className="text-2xl font-bold text-purple-700">{aiScore[d.key]}<span className="text-sm text-purple-400">/10</span></div>
-            <div className="text-xs text-purple-600">{d.label}</div>
-          </div>
-        ))}
-      </div>
-      {aiScore.feedback && <p className="text-sm text-purple-800 mb-2">{aiScore.feedback}</p>}
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        {aiScore.strengths && (
-          <div className="bg-green-50 border border-green-200 rounded p-2">
-            <span className="text-green-700 font-medium">Strengths: </span>
-            <span className="text-green-600">{aiScore.strengths}</span>
-          </div>
-        )}
-        {aiScore.improvements && (
-          <div className="bg-amber-50 border border-amber-200 rounded p-2">
-            <span className="text-amber-700 font-medium">Improve: </span>
-            <span className="text-amber-600">{aiScore.improvements}</span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export default function TakeCodeChallenge() {
   const { id } = useParams();
   const { state } = useLocation();
@@ -85,8 +45,6 @@ export default function TakeCodeChallenge() {
   const [running, setRunning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [runResult, setRunResult] = useState(null);
-  const [topicResult, setTopicResult] = useState(null);
-  const [allResults, setAllResults] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -148,10 +106,9 @@ export default function TakeCodeChallenge() {
   async function handleSubmitAll() {
     setSubmitting(true);
     try {
-      const result = await candidateAPI.submitCodeChallenge(id, sessionId, topicIndex, submissions);
-      setTopicResult(result);
-      setAllResults(prev => [...prev, { topicName: topicData.topicName, ...result }]);
-      setPhase(PHASE.REVIEW);
+      await candidateAPI.submitCodeChallenge(id, sessionId, topicIndex, submissions);
+      // Move straight on — candidates never see scores.
+      handleContinue();
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to submit');
       setPhase(PHASE.ERROR);
@@ -206,66 +163,21 @@ export default function TakeCodeChallenge() {
     );
   }
 
-  // ── Review ──
-  if (phase === PHASE.REVIEW && topicResult) {
-    const isLast = topicIndex + 1 >= assessment.topics.length;
-    return (
-      <div className="min-h-screen bg-gray-50 py-10 px-4">
-        <div className="max-w-2xl mx-auto space-y-5">
-          <div className="card text-center">
-            <h2 className="text-xl font-bold text-gray-900 mb-1">{topicData?.topicName} — Complete</h2>
-            <div className="text-5xl font-extrabold text-blue-600 my-4">
-              {topicResult.score}<span className="text-2xl text-gray-400">/{topicResult.total}</span>
-            </div>
-            <p className="text-gray-500 text-sm">test cases passed</p>
-            {topicResult.aiScore > 0 && (
-              <p className="text-purple-600 font-semibold mt-1">AI Score: {topicResult.aiScore}/10</p>
-            )}
-          </div>
-
-          {topicResult.challengeResults?.map((cr, i) => (
-            <div key={i} className="card">
-              <h3 className="font-semibold text-gray-900 mb-2">{cr.title}</h3>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="text-sm text-gray-600">{cr.passedTests}/{cr.totalTests} tests passed</span>
-                <span className="text-xs text-gray-400">({cr.language})</span>
-              </div>
-              <div className="flex gap-1.5 flex-wrap mb-3">
-                {cr.testResults.map((t, j) => (
-                  <span key={j} className={`text-xs px-2 py-1 rounded font-mono ${t.passed ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>
-                    {t.passed ? '✓' : '✗'} Case {j + 1}
-                  </span>
-                ))}
-              </div>
-              <AiScoreCard aiScore={cr.aiScore} />
-            </div>
-          ))}
-
-          <button onClick={handleContinue} className="btn-primary w-full py-3">
-            {isLast ? 'View Final Results →' : 'Continue →'}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Final ──
+  // ── Final: submission confirmation (no scores shown to candidates) ──
   if (phase === PHASE.FINAL) {
-    const total = allResults.reduce((s, r) => s + r.score, 0);
-    const possible = allResults.reduce((s, r) => s + r.total, 0);
     return (
-      <div className="min-h-screen bg-gray-50 py-10 px-4">
-        <div className="max-w-2xl mx-auto space-y-6">
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center py-10 px-4">
+        <div className="max-w-md w-full">
           <div className="card text-center">
             <div className="text-5xl mb-3">🎉</div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-4">Assessment Complete!</h1>
-            <div className="text-6xl font-extrabold text-blue-600 mb-2">
-              {total}<span className="text-3xl text-gray-400">/{possible}</span>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">Assessment Submitted!</h1>
+            <p className="text-gray-600 mb-4">
+              Thank you for completing the assessment. Your responses have been recorded successfully.
+            </p>
+            <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-700">
+              The recruiter will review your submission and follow up with your results.
+              You may now close this page.
             </div>
-            <p className="text-gray-500">test cases passed overall</p>
-          </div>
-          <div className="card bg-blue-50 border border-blue-200 text-center text-sm text-blue-700">
-            Your results have been recorded and will be reviewed by the recruiter.
           </div>
         </div>
       </div>

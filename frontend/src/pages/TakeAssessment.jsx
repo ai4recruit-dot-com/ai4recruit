@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { candidateAPI } from '../api.js';
 import QuestionCard from '../components/QuestionCard.jsx';
 import Timer from '../components/Timer.jsx';
-import ScoreCard from '../components/ScoreCard.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
 import ProctorCam from '../components/ProctorCam.jsx';
 
@@ -28,8 +27,6 @@ export default function TakeAssessment() {
   const [answers, setAnswers] = useState([]);
   const [selected, setSelected] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
-  const [topicResult, setTopicResult] = useState(null);
-  const [allResults, setAllResults] = useState([]);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -86,14 +83,19 @@ export default function TakeAssessment() {
       return;
     }
 
-    // Submit topic
+    // Submit topic, then move straight on — candidates never see scores.
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const result = await candidateAPI.submitAnswers(id, sessionId, topicIndex, finalAnswers.map(a => a ?? -1));
-      setTopicResult(result);
-      setAllResults(prev => [...prev, { topicName, ...result }]);
-      setPhase(PHASE.REVIEW);
+      await candidateAPI.submitAnswers(id, sessionId, topicIndex, finalAnswers.map(a => a ?? -1));
+      const nextIdx = topicIndex + 1;
+      if (nextIdx < assessment.topics.length) {
+        await loadTopic(nextIdx);
+      } else {
+        sessionStorage.removeItem(`session_${id}`);
+        sessionStorage.removeItem(`assessment_${id}`);
+        setPhase(PHASE.FINAL);
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to submit answers');
       setPhase(PHASE.ERROR);
@@ -109,17 +111,6 @@ export default function TakeAssessment() {
 
   function handleNext() {
     advanceOrSubmit(answersRef.current);
-  }
-
-  function handleContinueAfterReview() {
-    const nextIdx = topicIndex + 1;
-    if (nextIdx < assessment.topics.length) {
-      loadTopic(nextIdx);
-    } else {
-      sessionStorage.removeItem(`session_${id}`);
-      sessionStorage.removeItem(`assessment_${id}`);
-      setPhase(PHASE.FINAL);
-    }
   }
 
   if (!sessionId || !assessment) return null;
@@ -153,76 +144,22 @@ export default function TakeAssessment() {
     );
   }
 
-  // ── Final results ──
+  // ── Final: submission confirmation (no scores shown to candidates) ──
   if (phase === PHASE.FINAL) {
-    const grandTotal = allResults.reduce((s, r) => s + r.score, 0);
-    const grandPossible = allResults.reduce((s, r) => s + r.total, 0);
-    const pct = Math.round((grandTotal / grandPossible) * 100);
-
     return (
-      <div className="min-h-screen bg-gray-50 py-10 px-4">
-        <div className="max-w-2xl mx-auto space-y-6">
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center py-10 px-4">
+        <div className="max-w-md w-full">
           <div className="card text-center">
             <div className="text-5xl mb-3">🎉</div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-1">Assessment Complete!</h1>
-            <p className="text-gray-500 mb-6">Thank you for completing the assessment. Here's your summary.</p>
-            <div className="text-6xl font-extrabold text-blue-600 mb-2">
-              {grandTotal}<span className="text-3xl text-gray-400">/{grandPossible}</span>
-            </div>
-            <p className="text-gray-600 font-medium">{pct}% overall score</p>
-          </div>
-
-          <div className="card">
-            <h2 className="font-semibold text-gray-900 mb-4">Topic Breakdown</h2>
-            <div className="space-y-3">
-              {allResults.map((r, i) => {
-                const p = (r.score / r.total) * 100;
-                return (
-                  <div key={i} className="space-y-1">
-                    <div className="flex justify-between text-sm">
-                      <span className="font-medium text-gray-700">{r.topicName}</span>
-                      <span className={`font-semibold ${p >= 80 ? 'text-green-600' : p >= 60 ? 'text-yellow-600' : 'text-red-500'}`}>
-                        {r.score}/{r.total} ({Math.round(p)}%)
-                      </span>
-                    </div>
-                    <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${p >= 80 ? 'bg-green-500' : p >= 60 ? 'bg-yellow-400' : 'bg-red-400'}`}
-                        style={{ width: `${p}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">Assessment Submitted!</h1>
+            <p className="text-gray-600 mb-4">
+              Thank you for completing the assessment. Your responses have been recorded successfully.
+            </p>
+            <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-700">
+              The recruiter will review your submission and follow up with your results.
+              You may now close this page.
             </div>
           </div>
-
-          <div className="card bg-blue-50 border border-blue-200 text-center text-sm text-blue-700">
-            Your results have been recorded and will be reviewed by the recruiter. You may close this page.
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Review after topic ──
-  if (phase === PHASE.REVIEW) {
-    const isLastTopic = topicIndex + 1 >= totalTopics;
-    return (
-      <div className="min-h-screen bg-gray-50 py-8 px-4">
-        <div className="max-w-2xl mx-auto">
-          <div className="mb-6 text-center">
-            <p className="text-sm text-gray-500 mb-1">Topic {topicIndex + 1} of {totalTopics} complete</p>
-            <ProgressBar current={topicIndex + 1} total={totalTopics} />
-          </div>
-          <ScoreCard
-            topicName={topicName}
-            score={topicResult.score}
-            total={topicResult.total}
-            results={topicResult.results}
-            onContinue={handleContinueAfterReview}
-            continueLabel={isLastTopic ? 'View Final Results' : `Continue to: ${assessment.topics[topicIndex + 1]?.name} →`}
-          />
         </div>
       </div>
     );
