@@ -120,7 +120,7 @@ export default function RecruiterDashboard() {
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <Link to={`/recruiter/assessments/${a.id}`} className="btn-primary text-sm py-1.5 px-3">
-                      View Results
+                      View
                     </Link>
                     <button
                       onClick={() => handleDelete(a.id)}

@@ -145,7 +145,7 @@ export default function AssessmentDetails() {
             </div>
           </div>
           <Link to={`/recruiter/assessments/${id}/pipeline`} className="btn-primary text-sm py-2 px-4">
-            View Pipeline →
+            Review →
           </Link>
         </div>
       </header>
