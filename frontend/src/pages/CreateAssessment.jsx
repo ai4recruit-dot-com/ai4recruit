@@ -54,12 +54,18 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
     onChange(index, { ...skill, difficulty: { ...skill.difficulty, [level]: Math.max(0, Number(value) || 0) } });
 
   // Split the count roughly 30% easy / 40% medium / 30% hard so it always sums exactly.
-  function autoBalance() {
-    const c = Math.max(0, Number(skill.count) || 0);
+  function balancedDifficulty(count) {
+    const c = Math.max(0, Number(count) || 0);
     const easy = Math.round(c * 0.3);
     const hard = Math.round(c * 0.3);
     const medium = Math.max(0, c - easy - hard);
-    onChange(index, { ...skill, difficulty: { easy, medium, hard } });
+    return { easy, medium, hard };
+  }
+  // Entering or changing the question count auto-distributes it across the three
+  // difficulty levels. The recruiter can still fine-tune each level afterwards.
+  function setCount(value) {
+    const count = Math.max(0, Number(value) || 0);
+    onChange(index, { ...skill, count, difficulty: balancedDifficulty(count) });
   }
 
   return (
@@ -153,23 +159,14 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
                   min="1"
                   max="60"
                   value={skill.count}
-                  onChange={e => setField('count', Math.max(0, Number(e.target.value) || 0))}
+                  onChange={e => setCount(e.target.value)}
                   className="input"
                 />
               </div>
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="label mb-0">Difficulty breakdown</label>
-                <button
-                  type="button"
-                  onClick={autoBalance}
-                  className="text-[11px] font-medium text-blue-600 hover:text-blue-700 transition-colors"
-                >
-                  Auto-balance
-                </button>
-              </div>
+              <label className="label">Difficulty breakdown</label>
               <div className="grid grid-cols-3 gap-2">
                 {['easy', 'medium', 'hard'].map(level => (
                   <div key={level}>
