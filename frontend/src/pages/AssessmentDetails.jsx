@@ -15,7 +15,6 @@ export default function AssessmentDetails() {
   const justCreated = searchParams.get('created') === '1';
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [copyMsg, setCopyMsg] = useState(false);
   const [addingTopics, setAddingTopics] = useState(false);
   const [newTopics, setNewTopics] = useState([{ name: '', timePerQuestion: 60 }]);
   const [addLoading, setAddLoading] = useState(false);
@@ -54,14 +53,6 @@ export default function AssessmentDetails() {
     } finally {
       setInviteLoading(false);
     }
-  }
-
-  function copyLink() {
-    const url = `${window.location.origin}/assess/${id}`;
-    navigator.clipboard.writeText(url).then(() => {
-      setCopyMsg(true);
-      setTimeout(() => setCopyMsg(false), 2000);
-    });
   }
 
   async function handleAddTopics(e) {
@@ -118,8 +109,6 @@ export default function AssessmentDetails() {
     if (t === 'fairness') loadAudit();
   }
 
-  const candidateUrl = `${window.location.origin}/assess/${id}`;
-
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b border-gray-200">
@@ -171,17 +160,6 @@ export default function AssessmentDetails() {
             </div>
           </div>
         )}
-
-        {/* Candidate link */}
-        <div className="card">
-          <h2 className="font-semibold text-gray-900 mb-3">Candidate Link</h2>
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
-            <span className="flex-1 text-sm text-gray-700 font-mono truncate">{candidateUrl}</span>
-            <button onClick={copyLink} className="btn-secondary text-sm py-1.5 px-3 flex-shrink-0">
-              {copyMsg ? '✓ Copied!' : 'Copy'}
-            </button>
-          </div>
-        </div>
 
         {/* Invite candidates by email */}
         <div className="card">

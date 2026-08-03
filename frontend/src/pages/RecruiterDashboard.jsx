@@ -12,7 +12,6 @@ export default function RecruiterDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(null);
-  const [copyMsg, setCopyMsg] = useState('');
 
   function handleLogout() {
     clearAuth();
@@ -37,14 +36,6 @@ export default function RecruiterDashboard() {
     } finally {
       setDeleting(null);
     }
-  }
-
-  function copyLink(id) {
-    const url = `${window.location.origin}/assess/${id}`;
-    navigator.clipboard.writeText(url).then(() => {
-      setCopyMsg(id);
-      setTimeout(() => setCopyMsg(''), 2000);
-    });
   }
 
   return (
@@ -128,12 +119,6 @@ export default function RecruiterDashboard() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <button
-                      onClick={() => copyLink(a.id)}
-                      className="btn-secondary text-sm py-1.5 px-3"
-                    >
-                      {copyMsg === a.id ? '✓ Copied!' : 'Copy Link'}
-                    </button>
                     <Link to={`/recruiter/assessments/${a.id}`} className="btn-primary text-sm py-1.5 px-3">
                       View Results
                     </Link>

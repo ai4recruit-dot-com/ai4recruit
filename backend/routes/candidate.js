@@ -47,6 +47,20 @@ function findAttempt(assessment, email) {
   ) || null;
 }
 
+/**
+ * Access is invite-only: a candidate may attempt an assessment only if the
+ * recruiter has invited that exact email. There is no public shareable link.
+ */
+function isInvited(assessment, email) {
+  const target = String(email || '').trim().toLowerCase();
+  return (assessment.invites || []).some(
+    i => String(i.candidateEmail || '').trim().toLowerCase() === target
+  );
+}
+
+const NOT_INVITED_MESSAGE =
+  'This email has not been invited to this assessment. Use the address your invitation was sent to, or ask the recruiter to invite you.';
+
 router.get('/:id', async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -89,6 +103,11 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
     const email = String(candidateEmail).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) {
       return res.status(400).json({ error: 'Enter a valid email address' });
+    }
+
+    // Invite-only: never send a code to an address the recruiter didn't invite.
+    if (!isInvited(assessment, email)) {
+      return res.status(403).json({ error: NOT_INVITED_MESSAGE, notInvited: true });
     }
 
     // One attempt per email — tell a returning candidate up front, before they
@@ -206,6 +225,12 @@ router.post('/:id/sessions', async (req, res) => {
     const email = String(candidateEmail).trim().toLowerCase();
     const name = String(candidateName).trim().slice(0, 120);
     if (!name) return res.status(400).json({ error: 'candidateName is required' });
+
+    // Invite-only backstop: the OTP step already blocks non-invited emails, but
+    // enforce it here too so a direct API call can't bypass it.
+    if (!isInvited(assessment, email)) {
+      return res.status(403).json({ error: NOT_INVITED_MESSAGE, notInvited: true });
+    }
 
     // The OTP step was previously advisory: this endpoint was public, so calling
     // it directly started a session with no verification at all.
