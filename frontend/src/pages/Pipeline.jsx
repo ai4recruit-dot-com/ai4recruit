@@ -398,7 +398,7 @@ export default function Pipeline() {
             <Link to={`/recruiter/assessments/${id}`} className="text-gray-400 hover:text-gray-600">← Details</Link>
             <div>
               <h1 className="font-bold text-gray-900">{assessment.position}</h1>
-              <p className="text-xs text-gray-500">Candidate Pipeline</p>
+              <p className="text-xs text-gray-500">Candidates</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
