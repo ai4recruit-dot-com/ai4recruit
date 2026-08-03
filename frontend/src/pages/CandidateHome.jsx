@@ -8,7 +8,6 @@ export default function CandidateHome() {
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -44,7 +43,7 @@ export default function CandidateHome() {
 
   async function handleRequestOtp(e) {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) return;
+    if (!email.trim()) return;
     setSubmitting(true);
     setOtpError('');
     try {
@@ -101,7 +100,7 @@ export default function CandidateHome() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const data = await candidateAPI.startSession(id, name.trim(), email.trim());
+      const data = await candidateAPI.startSession(id, email.trim());
       sessionStorage.setItem(`session_${id}`, data.sessionId);
       sessionStorage.setItem(`assessment_${id}`, JSON.stringify(assessment));
       const firstTopic = assessment.topics[0];
@@ -281,32 +280,21 @@ export default function CandidateHome() {
           {step === 'details' && (
             <form onSubmit={handleRequestOtp} className="space-y-4">
               <div>
-                <label className="label">Full Name *</label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  placeholder="Enter your full name"
-                  className="input"
-                  required
-                  autoFocus
-                />
-              </div>
-              <div>
                 <label className="label">Email Address *</label>
                 <input
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  placeholder="Enter your email"
+                  placeholder="Enter the email your invitation was sent to"
                   className="input"
                   required
+                  autoFocus
                 />
               </div>
               {otpError && <p className="text-sm text-red-600">{otpError}</p>}
               <button
                 type="submit"
-                disabled={submitting || !name.trim() || !email.trim()}
+                disabled={submitting || !email.trim()}
                 className="btn-primary w-full py-3 text-base"
               >
                 {submitting ? 'Sending code...' : 'Send verification code →'}

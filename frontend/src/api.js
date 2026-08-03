@@ -156,8 +156,8 @@ export const candidateAPI = {
     api.post(`/assess/${id}/otp/verify`, { candidateEmail, code }).then(r => r.data),
 
   /** Persists the returned session token so later calls are authenticated. */
-  startSession: async (id, candidateName, candidateEmail) => {
-    const data = await api.post(`/assess/${id}/sessions`, { candidateName, candidateEmail }).then(r => r.data);
+  startSession: async (id, candidateEmail) => {
+    const data = await api.post(`/assess/${id}/sessions`, { candidateEmail }).then(r => r.data);
     if (data.token) saveCandidateAuth(id, data.token, data.sessionId);
     return data;
   },

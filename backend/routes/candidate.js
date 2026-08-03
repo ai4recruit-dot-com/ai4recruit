@@ -256,19 +256,24 @@ router.post('/:id/sessions', async (req, res) => {
       return res.status(410).json({ error: 'This assessment link has expired' });
     }
 
-    const { candidateName, candidateEmail } = req.body;
-    if (!candidateName || !candidateEmail) {
-      return res.status(400).json({ error: 'candidateName and candidateEmail are required' });
+    const { candidateEmail } = req.body;
+    if (!candidateEmail) {
+      return res.status(400).json({ error: 'candidateEmail is required' });
     }
     const email = String(candidateEmail).trim().toLowerCase();
-    const name = String(candidateName).trim().slice(0, 120);
-    if (!name) return res.status(400).json({ error: 'candidateName is required' });
 
     // Invite-only backstop: the OTP step already blocks non-invited emails, but
     // enforce it here too so a direct API call can't bypass it.
     if (!isInvited(assessment, email)) {
       return res.status(403).json({ error: NOT_INVITED_MESSAGE, notInvited: true });
     }
+
+    // The candidate's name comes from the recruiter's invite — they were already
+    // named when invited, so we don't ask the candidate for it again.
+    const invite = (assessment.invites || []).find(
+      i => String(i.candidateEmail || '').trim().toLowerCase() === email
+    );
+    const name = (invite?.candidateName || '').trim().slice(0, 120) || email.split('@')[0];
 
     // The OTP step was previously advisory: this endpoint was public, so calling
     // it directly started a session with no verification at all.
