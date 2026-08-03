@@ -1,8 +1,9 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { store } from '../store.js';
 import { generateQuestions } from '../questionGenerator.js';
-import { selectChallenges } from '../questionBank.js';
+import { selectChallenges, getChallengesForTopic } from '../questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 
@@ -54,27 +55,88 @@ function bucketForYears(years) {
   return 'lead';
 }
 
+// Every assessment is generated as several parallel sets. When a candidate
+// starts, one set is picked at random, so two candidates rarely see the same
+// questions. Rather than generate each set separately (10x the AI calls), we
+// generate one larger pool per skill and sample each set from it — cheaper, and
+// the sets still differ substantially.
+export const NUM_SETS = 10;
+const POOL_MULTIPLIER = 3;   // generate ~3x the questions, then sample sets from them
+const POOL_CAP = 40;         // don't ask the model for an unbounded pile in one go
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1); // crypto, not Math.random — same rule as the OTP
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Build NUM_SETS question sets by sampling `perSet` from the shared pool. Ids are
+// reassigned 1..perSet within each set so serving and scoring stay index-aligned.
+function buildQuestionSets(pool, perSet, numSets) {
+  const size = Math.min(perSet, pool.length);
+  return Array.from({ length: numSets }, () =>
+    shuffle(pool).slice(0, size).map((q, i) => ({ ...q, id: i + 1 }))
+  );
+}
+
+// Vary code challenges per set from the curated bank, as far as the bank allows.
+function buildChallengeSets(topicName, perSet, numSets) {
+  const pool = getChallengesForTopic(topicName) || [];
+  if (!pool.length) {
+    const fallback = selectChallenges(topicName, perSet);
+    return Array.from({ length: numSets }, () => fallback);
+  }
+  const size = Math.min(perSet, pool.length);
+  return Array.from({ length: numSets }, () => shuffle(pool).slice(0, size));
+}
+
 async function buildTopics(topics, position, defaults) {
   return Promise.all(
     topics.map(async (t) => {
       if (t.type === 'code') {
-        const challenges = selectChallenges(t.name, t.challengeCount || 3);
-        return { name: t.name, type: 'code', timeLimit: t.timeLimit || 45 * 60, challenges };
+        const perSet = Math.max(1, Number(t.challengeCount) || 3);
+        return {
+          name: t.name,
+          type: 'code',
+          timeLimit: t.timeLimit || 45 * 60,
+          challengeSets: buildChallengeSets(t.name, perSet, NUM_SETS),
+          setCount: NUM_SETS,
+        };
       }
-      // Each MCQ skill carries its own difficulty mix; its total question count
+      // Each MCQ skill carries its own difficulty mix; its per-set question count
       // is the sum of easy + medium + hard.
       const difficulty = normalizeDifficulty(t.difficulty);
-      const questions = await generateQuestions(t.name, position, {
+      const count = difficulty ? difficulty.easy + difficulty.medium + difficulty.hard : 10;
+
+      // Generate one shared pool (~POOL_MULTIPLIER x count, capped), then sample
+      // each set from it. Difficulty is scaled up by the same factor so the pool
+      // keeps roughly the requested easy/medium/hard proportions.
+      const poolTarget = Math.min(count * POOL_MULTIPLIER, POOL_CAP);
+      const factor = poolTarget / count;
+      const poolDifficulty = difficulty
+        ? {
+            easy: Math.max(0, Math.round(difficulty.easy * factor)),
+            medium: Math.max(0, Math.round(difficulty.medium * factor)),
+            hard: Math.max(0, Math.round(difficulty.hard * factor)),
+          }
+        : undefined;
+
+      const pool = await generateQuestions(t.name, position, {
         experienceLevel: defaults.experienceLevel,
         yearsOfExperience: defaults.yearsOfExperience,
-        difficulty,
+        difficulty: poolDifficulty,
       });
+
       return {
         name: t.name,
         type: 'mcq',
         timePerQuestion: Number(t.timePerQuestion),
         difficulty: difficulty || null,
-        questions,
+        questionSets: buildQuestionSets(pool, count, NUM_SETS),
+        setCount: NUM_SETS,
       };
     })
   );
@@ -137,6 +199,7 @@ router.post('/', async (req, res) => {
           ? null
           : Math.min(100, Math.max(0, Number(passingScore))),
       topics: topicsWithQuestions,
+      setCount: NUM_SETS,
       sessions: [],
       createdAt: new Date().toISOString(),
       expiresAt: expiresAt || null,
@@ -172,7 +235,16 @@ router.get('/:id', async (req, res) => {
         experienceLevel: t.experienceLevel || null,
         focusArea: t.focusArea || null,
         difficulty: t.difficulty || null,
-        questionCount: Array.isArray(t.questions) ? t.questions.length : undefined,
+        questionCount: Array.isArray(t.questionSets)
+          ? (t.questionSets[0]?.length || 0)
+          : Array.isArray(t.challengeSets)
+            ? (t.challengeSets[0]?.length || 0)
+            : Array.isArray(t.questions)
+              ? t.questions.length
+              : Array.isArray(t.challenges)
+                ? t.challenges.length
+                : undefined,
+        setCount: assessment.setCount || t.setCount || 1,
       })),
       invites: assessment.invites || [],
       sessions: (assessment.sessions || []).map(s => ({

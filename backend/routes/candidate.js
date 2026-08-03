@@ -61,6 +61,38 @@ function isInvited(assessment, email) {
 const NOT_INVITED_MESSAGE =
   'This email has not been invited to this assessment. Use the address your invitation was sent to, or ask the recruiter to invite you.';
 
+// ── Question sets ──
+// Assessments are generated as several parallel sets; each session is assigned
+// one at random on creation. These resolve the questions/challenges for a given
+// set, falling back to the legacy single-set shape for older assessments.
+function assessmentSetCount(assessment) {
+  if (Number.isInteger(assessment.setCount) && assessment.setCount > 0) return assessment.setCount;
+  const t = (assessment.topics || [])[0];
+  if (Array.isArray(t?.questionSets)) return t.questionSets.length;
+  if (Array.isArray(t?.challengeSets)) return t.challengeSets.length;
+  return 1;
+}
+
+function setIndexFor(session, assessment) {
+  const n = assessmentSetCount(assessment);
+  const i = Number.isInteger(session?.setIndex) ? session.setIndex : 0;
+  return i >= 0 && i < n ? i : 0;
+}
+
+function topicQuestions(topic, setIndex) {
+  if (Array.isArray(topic.questionSets)) {
+    return topic.questionSets[setIndex] || topic.questionSets[0] || [];
+  }
+  return topic.questions || [];
+}
+
+function topicChallenges(topic, setIndex) {
+  if (Array.isArray(topic.challengeSets)) {
+    return topic.challengeSets[setIndex] || topic.challengeSets[0] || [];
+  }
+  return topic.challenges || [];
+}
+
 router.get('/:id', async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -79,7 +111,13 @@ router.get('/:id', async (req, res) => {
         name: t.name,
         type: t.type || 'mcq',
         timePerQuestion: t.timePerQuestion,
-        questionCount: t.questions ? t.questions.length : (t.challenges ? t.challenges.length : 0),
+        questionCount: Array.isArray(t.questionSets)
+          ? (t.questionSets[0]?.length || 0)
+          : Array.isArray(t.challengeSets)
+            ? (t.challengeSets[0]?.length || 0)
+            : t.questions
+              ? t.questions.length
+              : (t.challenges ? t.challenges.length : 0),
         timeLimit: t.timeLimit || null,
       })),
     });
@@ -261,6 +299,9 @@ router.post('/:id/sessions', async (req, res) => {
       candidateName: name,
       candidateEmail: email,
       status: 'in-progress',
+      // Randomly assign one of the generated question sets. Fixed for the whole
+      // attempt, so serving and scoring stay consistent for this candidate.
+      setIndex: crypto.randomInt(0, assessmentSetCount(assessment)),
       currentTopicIndex: 0,
       topicResults: [],
       startedAt: new Date().toISOString(),
@@ -351,13 +392,15 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
     const alreadyDone = session.topicResults.some(r => r.topicIndex === idx);
     if (alreadyDone) return res.status(400).json({ error: 'This topic has already been submitted' });
 
+    const setIdx = setIndexFor(session, assessment);
+
     if (topic.type === 'code') {
       return res.json({
         topicName: topic.name,
         topicIndex: idx,
         type: 'code',
         timeLimit: topic.timeLimit || 45 * 60,
-        challenges: topic.challenges.map(c => ({
+        challenges: topicChallenges(topic, setIdx).map(c => ({
           id: c.id,
           title: c.title,
           difficulty: c.difficulty,
@@ -375,7 +418,7 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
       topicIndex: idx,
       type: 'mcq',
       timePerQuestion: topic.timePerQuestion,
-      questions: topic.questions.map(q => ({
+      questions: topicQuestions(topic, setIdx).map(q => ({
         id: q.id,
         question: q.question,
         options: q.options,
@@ -406,7 +449,7 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/run', requireCandidate,
       return res.status(400).json({ error: 'code, language, and challengeId are required' });
     }
 
-    const challenge = topic.challenges.find(c => c.id === challengeId);
+    const challenge = topicChallenges(topic, setIndexFor(session, assessment)).find(c => c.id === challengeId);
     if (!challenge) return res.status(404).json({ error: 'Challenge not found' });
 
     const testCase = challenge.testCases[testCaseIndex ?? 0];
@@ -449,18 +492,24 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
     const alreadyDone = session.topicResults.some(r => r.topicIndex === idx);
     if (alreadyDone) return res.status(400).json({ error: 'Already submitted' });
 
+    // Resolve this candidate's assigned set once; scoring must read the exact
+    // questions/challenges they were served.
+    const setIdx = setIndexFor(session, assessment);
+    const setChallenges = topicChallenges(topic, setIdx);
+    const setQuestions = topicQuestions(topic, setIdx);
+
     let topicResult;
 
     // ── Code-challenge submit ──
     if (topic.type === 'code') {
       const { submissions } = req.body; // [{ challengeId, code, language }]
-      if (!Array.isArray(submissions) || submissions.length !== topic.challenges.length) {
+      if (!Array.isArray(submissions) || submissions.length !== setChallenges.length) {
         return res.status(400).json({ error: 'submissions must match number of challenges' });
       }
 
       const challengeResults = await Promise.all(
         submissions.map(async (sub, i) => {
-          const challenge = topic.challenges[i];
+          const challenge = setChallenges[i];
           const runnerTemplate = challenge.runnerCode?.[sub.language];
 
           // Run all test cases
@@ -537,11 +586,11 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
 
     // ── MCQ submit ──
     const { answers } = req.body;
-    if (!Array.isArray(answers) || answers.length !== topic.questions.length) {
+    if (!Array.isArray(answers) || answers.length !== setQuestions.length) {
       return res.status(400).json({ error: 'answers must match number of questions' });
     }
 
-    const results = topic.questions.map((q, i) => ({
+    const results = setQuestions.map((q, i) => ({
       questionId: q.id,
       question: q.question,
       options: q.options,
@@ -558,7 +607,7 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
       topicName: topic.name,
       type: 'mcq',
       score,
-      total: topic.questions.length,
+      total: setQuestions.length,
       results,
       submittedAt: new Date().toISOString(),
     };
@@ -566,14 +615,14 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
     await store.updateSession(id, sessionId, (s) => {
       s.topicResults.push(topicResult);
       s.totalScore += score;
-      s.totalPossible += topic.questions.length;
+      s.totalPossible += setQuestions.length;
       if (s.topicResults.length === assessment.topics.length) {
         s.status = 'completed';
         s.completedAt = new Date().toISOString();
       }
     });
 
-    res.json({ score, total: topic.questions.length, results });
+    res.json({ score, total: setQuestions.length, results });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to submit answers' });
