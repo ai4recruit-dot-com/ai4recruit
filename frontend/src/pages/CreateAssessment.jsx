@@ -28,6 +28,33 @@ function newCodeSkill() {
 
 const diffSum = d => (Number(d?.easy) || 0) + (Number(d?.medium) || 0) + (Number(d?.hard) || 0);
 
+// Split a total into easy/medium/hard ~30/40/30 so it always sums exactly.
+function balanced(count) {
+  const c = Math.max(0, Number(count) || 0);
+  const easy = Math.round(c * 0.3);
+  const hard = Math.round(c * 0.3);
+  return { easy, medium: Math.max(0, c - easy - hard), hard };
+}
+
+const JD_MAX_CHARS = 12000;
+
+// Extract text from a PDF in the browser. pdfjs is loaded lazily so it only
+// weighs on the bundle when a recruiter actually uploads a job description.
+async function extractPdfText(file) {
+  const pdfjsLib = await import('pdfjs-dist');
+  const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+  const data = new Uint8Array(await file.arrayBuffer());
+  const pdf = await pdfjsLib.getDocument({ data }).promise;
+  let out = '';
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    out += content.items.map(it => (typeof it.str === 'string' ? it.str : '')).join(' ') + '\n';
+  }
+  return out;
+}
+
 function yearLabel(y) {
   if (y === 0) return 'Fresher (< 1 year)';
   return `${y} year${y === 1 ? '' : 's'}`;
@@ -221,17 +248,84 @@ export default function CreateAssessment() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const mcqTotal = skills.reduce((s, k) => (k.type === 'code' ? s : s + (Number(k.count) || 0)), 0);
+  // Job description (optional). When a PDF is uploaded, the AI generates a block
+  // of role-based questions from it, and also uses it to steer the skill questions.
+  const [jobDescription, setJobDescription] = useState('');
+  const [jdFileName, setJdFileName] = useState('');
+  const [jdParsing, setJdParsing] = useState(false);
+  const [jdError, setJdError] = useState('');
+  const [jdBlock, setJdBlock] = useState({ count: 10, timePerQuestion: 60, difficulty: { easy: 3, medium: 4, hard: 3 } });
+
+  const hasJd = !!jobDescription;
+  const jdCount = hasJd ? (Number(jdBlock.count) || 0) : 0;
+  const jdSum = diffSum(jdBlock.difficulty);
+  const jdMatches = jdSum === jdCount;
+
+  const mcqTotal =
+    jdCount + skills.reduce((s, k) => (k.type === 'code' ? s : s + (Number(k.count) || 0)), 0);
   const codeTotal = skills.reduce((s, k) => (k.type === 'code' ? s + (Number(k.challengeCount) || 0) : s), 0);
 
   const updateSkill = (idx, next) => setSkills(prev => prev.map((k, i) => (i === idx ? next : k)));
   const addSkill = () => setSkills(prev => [...prev, newMcqSkill()]);
   const removeSkill = idx => setSkills(prev => prev.filter((_, i) => i !== idx));
 
+  async function handleJdFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // let the same file be re-selected after removal
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      return setJdError('Please upload a PDF file.');
+    }
+    if (file.size > 10 * 1024 * 1024) return setJdError('That PDF is over 10 MB — please upload a smaller one.');
+    setJdError('');
+    setJdParsing(true);
+    try {
+      const raw = await extractPdfText(file);
+      const clean = raw.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (clean.length < 30) {
+        setJdError('Could not read text from this PDF. If it is a scan or image, please upload a text-based PDF.');
+      } else {
+        setJobDescription(clean.slice(0, JD_MAX_CHARS));
+        setJdFileName(file.name);
+      }
+    } catch {
+      setJdError('Failed to read that PDF. Please try another file.');
+    } finally {
+      setJdParsing(false);
+    }
+  }
+
+  function clearJd() {
+    setJobDescription('');
+    setJdFileName('');
+    setJdError('');
+  }
+  function setJdCount(v) {
+    const count = Math.max(0, Number(v) || 0);
+    setJdBlock(b => ({ ...b, count, difficulty: balanced(count) }));
+  }
+  function setJdDiff(level, v) {
+    setJdBlock(b => ({ ...b, difficulty: { ...b.difficulty, [level]: Math.max(0, Number(v) || 0) } }));
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
     if (!position.trim()) return setError('Please enter a position title');
+
+    // Need at least one source of questions.
+    if (!hasJd && skills.length === 0) {
+      return setError('Add at least one skill, or upload a job description.');
+    }
+
+    // Validate the job-description question block.
+    if (hasJd) {
+      if (jdCount < 1) return setError('Set at least 1 question for the job description, or remove the PDF.');
+      if (jdSum !== jdCount) {
+        return setError(`Job description: easy + medium + hard (${jdSum}) must equal the question count (${jdCount}).`);
+      }
+    }
+
     if (skills.some(k => !k.name.trim())) return setError('Please name every skill');
 
     // Each MCQ skill's easy + medium + hard must equal its question count.
@@ -251,21 +345,34 @@ export default function CreateAssessment() {
 
     setLoading(true);
     try {
-      const topics = skills.map(k =>
-        k.type === 'code'
-          ? { name: k.name.trim(), type: 'code', timeLimit: k.timeLimit, challengeCount: k.challengeCount }
-          : {
-              name: k.name.trim(),
-              type: 'mcq',
-              timePerQuestion: k.timePerQuestion,
-              difficulty: { ...k.difficulty },
-            }
+      const topics = [];
+      if (hasJd) {
+        topics.push({
+          name: 'Job Description',
+          type: 'mcq',
+          fromJobDescription: true,
+          timePerQuestion: jdBlock.timePerQuestion,
+          difficulty: { ...jdBlock.difficulty },
+        });
+      }
+      topics.push(
+        ...skills.map(k =>
+          k.type === 'code'
+            ? { name: k.name.trim(), type: 'code', timeLimit: k.timeLimit, challengeCount: k.challengeCount }
+            : {
+                name: k.name.trim(),
+                type: 'mcq',
+                timePerQuestion: k.timePerQuestion,
+                difficulty: { ...k.difficulty },
+              }
+        )
       );
       const data = await recruiterAPI.createAssessment({
         position: position.trim(),
         yearsOfExperience: Number(yearsOfExperience),
         instructions: instructions.trim() || undefined,
         passingScore: passingScore === '' ? undefined : Number(passingScore),
+        jobDescription: jobDescription || undefined,
         topics,
         expiresAt: expiresAt || null,
       });
@@ -277,6 +384,7 @@ export default function CreateAssessment() {
   }
 
   const summary = [
+    hasJd ? 'JD' : null,
     `${skills.length} skill${skills.length !== 1 ? 's' : ''}`,
     `${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}`,
     codeTotal ? `${codeTotal} challenge${codeTotal !== 1 ? 's' : ''}` : null,
@@ -368,30 +476,108 @@ export default function CreateAssessment() {
             </div>
           </div>
 
+          {/* Job description */}
+          <div className="card">
+            <h2 className="font-semibold text-gray-900 mb-1">
+              Job Description <span className="text-gray-400 font-normal text-sm">(optional)</span>
+            </h2>
+            <p className="text-xs text-gray-500 mb-3">
+              Upload the role's JD (PDF). The AI reads it, generates a set of role-based questions, and tailors your
+              skill questions to the role. You can use a JD on its own, skills on their own, or both together.
+            </p>
+
+            {!hasJd ? (
+              <label className="flex flex-col items-center justify-center gap-1 border-2 border-dashed border-gray-300 rounded-lg py-6 cursor-pointer text-gray-500 hover:border-blue-400 hover:text-blue-600 transition-colors text-sm font-medium">
+                <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={handleJdFile} disabled={jdParsing} />
+                {jdParsing ? 'Reading PDF…' : '↑ Upload job description PDF'}
+                {!jdParsing && <span className="text-xs font-normal text-gray-400">PDF, up to 10 MB</span>}
+              </label>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-200 text-sm">
+                  <span className="text-gray-700 truncate">
+                    📄 {jdFileName} <span className="text-gray-400">· {jobDescription.length.toLocaleString()} chars read</span>
+                  </span>
+                  <button type="button" onClick={clearJd} className="flex-shrink-0 text-gray-400 hover:text-red-500 transition-colors text-lg" title="Remove PDF">×</button>
+                </div>
+
+                <div className="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="label">Questions from the job description</label>
+                      <input type="number" min="1" max="60" value={jdBlock.count} onChange={e => setJdCount(e.target.value)} className="input" />
+                    </div>
+                    <div>
+                      <label className="label">Time per Question</label>
+                      <select
+                        value={jdBlock.timePerQuestion}
+                        onChange={e => setJdBlock(b => ({ ...b, timePerQuestion: Number(e.target.value) }))}
+                        className="input"
+                      >
+                        {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="label">Difficulty breakdown</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {['easy', 'medium', 'hard'].map(level => (
+                        <div key={level}>
+                          <span className="block text-[11px] text-gray-500 capitalize mb-1">{level}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="60"
+                            value={jdBlock.difficulty[level]}
+                            onChange={e => setJdDiff(level, e.target.value)}
+                            className="input py-1.5"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <p className={`text-xs mt-1.5 ${jdMatches ? 'text-green-600' : jdCount - jdSum > 0 ? 'text-amber-600' : 'text-red-600'}`}>
+                      {jdMatches
+                        ? `✓ ${jdSum} of ${jdCount} question${jdCount !== 1 ? 's' : ''} assigned`
+                        : jdCount - jdSum > 0
+                          ? `${jdSum} of ${jdCount} assigned — ${jdCount - jdSum} left to distribute`
+                          : `${jdSum} assigned — ${jdSum - jdCount} over the ${jdCount} you set`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+            {jdError && <p className="text-sm text-red-600 mt-2">{jdError}</p>}
+          </div>
+
           {/* Skills */}
           <div className="card">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-gray-900">Skills to Assess</h2>
+              <div>
+                <h2 className="font-semibold text-gray-900">Skills to Assess</h2>
+                {hasJd && <p className="text-xs text-gray-500 mt-0.5">Optional — you already have a job description.</p>}
+              </div>
               <span className="text-sm text-gray-500">{summary}</span>
             </div>
-            <div className="space-y-3">
-              {skills.map((k, i) => (
-                <SkillRow
-                  key={i}
-                  skill={k}
-                  index={i}
-                  onChange={updateSkill}
-                  onRemove={removeSkill}
-                  canRemove={skills.length > 1}
-                />
-              ))}
-            </div>
+            {skills.length > 0 && (
+              <div className="space-y-3">
+                {skills.map((k, i) => (
+                  <SkillRow
+                    key={i}
+                    skill={k}
+                    index={i}
+                    onChange={updateSkill}
+                    onRemove={removeSkill}
+                    canRemove={skills.length > 1 || hasJd}
+                  />
+                ))}
+              </div>
+            )}
             <button
               type="button"
               onClick={addSkill}
               className="mt-4 w-full border-2 border-dashed border-gray-300 text-gray-500 hover:border-blue-400 hover:text-blue-600 rounded-lg py-3 text-sm font-medium transition-colors"
             >
-              + Add Another Skill
+              + Add {skills.length > 0 ? 'Another ' : ''}Skill
             </button>
           </div>
 
@@ -419,8 +605,8 @@ export default function CreateAssessment() {
               <div className="animate-spin w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full mx-auto mb-4" />
               <p className="font-medium text-gray-700">Generating questions with AI...</p>
               <p className="text-sm text-gray-500 mt-1">
-                Creating {mcqTotal} question{mcqTotal !== 1 ? 's' : ''} across {skills.length} skill
-                {skills.length !== 1 ? 's' : ''}. This may take a moment.
+                Creating {mcqTotal} question{mcqTotal !== 1 ? 's' : ''}
+                {hasJd ? ' (including from the job description)' : ''}. This may take a moment.
               </p>
             </div>
           )}

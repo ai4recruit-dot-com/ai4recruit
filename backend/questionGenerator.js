@@ -25,7 +25,7 @@ function difficultyPlan(dist) {
   };
 }
 
-function buildPrompt({ topic, position, experienceLevel, yearsOfExperience, focusArea, count, plan, avoid }) {
+function buildPrompt({ topic, position, experienceLevel, yearsOfExperience, focusArea, jobDescription, fromJobDescription, count, plan, avoid }) {
   const experienceBits = [];
   if (Number.isFinite(yearsOfExperience)) {
     experienceBits.push(
@@ -47,8 +47,23 @@ function buildPrompt({ topic, position, experienceLevel, yearsOfExperience, focu
     ? `\n\nDo NOT repeat any of these questions, which have already been generated:\n${avoid.map(q => `- ${q}`).join('\n')}`
     : '';
 
-  return `You are an expert technical interviewer. Generate exactly ${count} multiple choice questions to assess a candidate's knowledge of "${topic}" for a "${position}" role.
-${experienceText}${focusText}
+  const jd = typeof jobDescription === 'string' ? jobDescription.trim().slice(0, 4000) : '';
+
+  // When generating from the job description, the JD is the source of the
+  // questions. For a named skill, the JD (if any) is extra context that steers
+  // the questions toward this specific role.
+  const intro = fromJobDescription
+    ? `You are an expert technical interviewer. Based on the job description below, generate exactly ${count} multiple choice questions that assess whether a candidate is a strong fit for the "${position}" role. Draw the questions from the specific skills, technologies, tools and responsibilities named in the job description.`
+    : `You are an expert technical interviewer. Generate exactly ${count} multiple choice questions to assess a candidate's knowledge of "${topic}" for a "${position}" role.`;
+
+  const jdBlock = jd
+    ? fromJobDescription
+      ? `\n\nJob description:\n"""\n${jd}\n"""`
+      : `\n\nRole context — prefer questions relevant to this job description:\n"""\n${jd}\n"""`
+    : '';
+
+  return `${intro}
+${experienceText}${focusText}${jdBlock}
 
 Requirements:
 ${plan}
@@ -125,7 +140,7 @@ function validateQuestions(raw) {
 export async function generateQuestions(topic, position, opts = {}) {
   if (!isLlmConfigured()) throw new LlmNotConfiguredError();
 
-  const { experienceLevel, yearsOfExperience, focusArea, difficulty } = opts;
+  const { experienceLevel, yearsOfExperience, focusArea, difficulty, jobDescription, fromJobDescription } = opts;
   const { total, text: plan } = difficultyPlan(difficulty);
 
   const collected = [];
@@ -142,6 +157,8 @@ export async function generateQuestions(topic, position, opts = {}) {
       experienceLevel,
       yearsOfExperience,
       focusArea,
+      jobDescription,
+      fromJobDescription,
       count: remaining,
       plan: attempt === 1 ? plan : `- ${remaining} questions spanning easy, medium and hard`,
       avoid: collected.map(q => q.question),

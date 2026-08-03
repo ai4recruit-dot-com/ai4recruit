@@ -63,6 +63,7 @@ function bucketForYears(years) {
 export const NUM_SETS = 10;
 const POOL_MULTIPLIER = 3;   // generate ~3x the questions, then sample sets from them
 const POOL_CAP = 40;         // don't ask the model for an unbounded pile in one go
+const JD_MAX_CHARS = 12000;  // cap on stored/forwarded job-description text
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -128,6 +129,8 @@ async function buildTopics(topics, position, defaults) {
         experienceLevel: defaults.experienceLevel,
         yearsOfExperience: defaults.yearsOfExperience,
         difficulty: poolDifficulty,
+        jobDescription: defaults.jobDescription,
+        fromJobDescription: !!t.fromJobDescription,
       });
 
       return {
@@ -135,6 +138,7 @@ async function buildTopics(topics, position, defaults) {
         type: 'mcq',
         timePerQuestion: Number(t.timePerQuestion),
         difficulty: difficulty || null,
+        fromJobDescription: t.fromJobDescription || undefined,
         questionSets: buildQuestionSets(pool, count, NUM_SETS),
         setCount: NUM_SETS,
       };
@@ -150,6 +154,7 @@ router.post('/', async (req, res) => {
     yearsOfExperience,
     instructions,
     passingScore,
+    jobDescription,
   } = req.body;
 
   if (!position || !Array.isArray(topics) || topics.length === 0) {
@@ -178,9 +183,12 @@ router.post('/', async (req, res) => {
   }
   const bucket = bucketForYears(years);
 
+  const jd = typeof jobDescription === 'string' ? jobDescription.trim().slice(0, JD_MAX_CHARS) : '';
+
   const defaults = {
     experienceLevel: bucket,
     yearsOfExperience: years,
+    jobDescription: jd || undefined,
   };
 
   try {
