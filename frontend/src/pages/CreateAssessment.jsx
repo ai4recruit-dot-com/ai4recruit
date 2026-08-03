@@ -436,46 +436,6 @@ export default function CreateAssessment() {
             </div>
           </div>
 
-          {/* Assessment settings */}
-          <div className="card">
-            <h2 className="font-semibold text-gray-900 mb-4">Assessment Settings</h2>
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="label">
-                    Passing Score <span className="text-gray-400 font-normal">(optional)</span>
-                  </label>
-                  <div className="relative max-w-[8rem]">
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={passingScore}
-                      onChange={e => setPassingScore(e.target.value)}
-                      placeholder="70"
-                      className="input pr-8"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1">Threshold shown on candidate results.</p>
-                </div>
-              </div>
-
-              <div>
-                <label className="label">
-                  Instructions for Candidates <span className="text-gray-400 font-normal">(optional)</span>
-                </label>
-                <textarea
-                  value={instructions}
-                  onChange={e => setInstructions(e.target.value)}
-                  placeholder="e.g., Answer without external help. You cannot go back to previous questions."
-                  rows={3}
-                  className="input resize-none"
-                />
-              </div>
-            </div>
-          </div>
-
           {/* Job description */}
           <div className="card">
             <h2 className="font-semibold text-gray-900 mb-1">
@@ -579,6 +539,46 @@ export default function CreateAssessment() {
             >
               + Add {skills.length > 0 ? 'Another ' : ''}Skill
             </button>
+          </div>
+
+          {/* Assessment settings */}
+          <div className="card">
+            <h2 className="font-semibold text-gray-900 mb-4">Assessment Settings</h2>
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="label">
+                    Passing Score <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  <div className="relative max-w-[8rem]">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={passingScore}
+                      onChange={e => setPassingScore(e.target.value)}
+                      placeholder="70"
+                      className="input pr-8"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">Threshold shown on candidate results.</p>
+                </div>
+              </div>
+
+              <div>
+                <label className="label">
+                  Instructions for Candidates <span className="text-gray-400 font-normal">(optional)</span>
+                </label>
+                <textarea
+                  value={instructions}
+                  onChange={e => setInstructions(e.target.value)}
+                  placeholder="e.g., Answer without external help. You cannot go back to previous questions."
+                  rows={3}
+                  className="input resize-none"
+                />
+              </div>
+            </div>
           </div>
 
           {/* Expiry */}
