@@ -353,7 +353,8 @@ export default function CreateAssessment() {
       const topics = [];
       if (hasJd) {
         topics.push({
-          name: 'Job Description',
+          // Shown to the recruiter in results — use the job title, not a generic label.
+          name: position.trim(),
           type: 'mcq',
           fromJobDescription: true,
           timePerQuestion: jdBlock.timePerQuestion,
