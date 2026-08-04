@@ -125,9 +125,13 @@ async function buildTopics(topics, position, defaults) {
           }
         : undefined;
 
+      const focusArea =
+        typeof t.focusArea === 'string' && t.focusArea.trim() ? t.focusArea.trim().slice(0, 500) : undefined;
+
       const pool = await generateQuestions(t.name, position, {
         experienceLevel: defaults.experienceLevel,
         yearsOfExperience: defaults.yearsOfExperience,
+        focusArea,
         difficulty: poolDifficulty,
         jobDescription: defaults.jobDescription,
         fromJobDescription: !!t.fromJobDescription,
@@ -137,6 +141,7 @@ async function buildTopics(topics, position, defaults) {
         name: t.name,
         type: 'mcq',
         timePerQuestion: Number(t.timePerQuestion),
+        focusArea: focusArea || null,
         difficulty: difficulty || null,
         fromJobDescription: t.fromJobDescription || undefined,
         questionSets: buildQuestionSets(pool, count, NUM_SETS),

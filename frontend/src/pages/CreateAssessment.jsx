@@ -20,7 +20,7 @@ const CODE_TIME_OPTIONS = [
 const MAX_YEARS = 40;
 
 function newMcqSkill() {
-  return { type: 'mcq', name: '', timePerQuestion: 60, count: 10, difficulty: { easy: 3, medium: 4, hard: 3 } };
+  return { type: 'mcq', name: '', focusArea: '', timePerQuestion: 60, count: 10, difficulty: { easy: 3, medium: 4, hard: 3 } };
 }
 function newCodeSkill() {
   return { type: 'code', name: '', timeLimit: 2700, challengeCount: 3 };
@@ -190,6 +190,20 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
                   className="input"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="label">
+                Focus Area <span className="text-gray-400 font-normal">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={skill.focusArea || ''}
+                onChange={e => setField('focusArea', e.target.value)}
+                placeholder="e.g., async/await & decorators — or describe what to emphasise"
+                className="input"
+              />
+              <p className="text-xs text-gray-500 mt-1">Steers the AI toward specific topics within this skill.</p>
             </div>
 
             <div>
@@ -369,6 +383,7 @@ export default function CreateAssessment() {
                 name: k.name.trim(),
                 type: 'mcq',
                 timePerQuestion: k.timePerQuestion,
+                focusArea: k.focusArea?.trim() || undefined,
                 difficulty: { ...k.difficulty },
               }
         )
