@@ -287,6 +287,9 @@ export default function CreateAssessment() {
       } else {
         setJobDescription(clean.slice(0, JD_MAX_CHARS));
         setJdFileName(file.name);
+        // A JD is a valid source on its own — drop any untouched blank skill row
+        // so the recruiter isn't forced to name a skill they don't need.
+        setSkills(prev => prev.filter(k => k.name.trim()));
       }
     } catch {
       setJdError('Failed to read that PDF. Please try another file.');
@@ -299,6 +302,8 @@ export default function CreateAssessment() {
     setJobDescription('');
     setJdFileName('');
     setJdError('');
+    // Without a JD you need at least one skill — put a blank row back if empty.
+    setSkills(prev => (prev.length === 0 ? [newMcqSkill()] : prev));
   }
   function setJdCount(v) {
     const count = Math.max(0, Number(v) || 0);
@@ -313,8 +318,10 @@ export default function CreateAssessment() {
     setError('');
     if (!position.trim()) return setError('Please enter a position title');
 
-    // Need at least one source of questions.
-    if (!hasJd && skills.length === 0) {
+    // Blank skill rows are "not added" — a JD on its own is a valid source.
+    const filledSkills = skills.filter(k => k.name.trim());
+
+    if (!hasJd && filledSkills.length === 0) {
       return setError('Add at least one skill, or upload a job description.');
     }
 
@@ -326,11 +333,9 @@ export default function CreateAssessment() {
       }
     }
 
-    if (skills.some(k => !k.name.trim())) return setError('Please name every skill');
-
-    // Each MCQ skill's easy + medium + hard must equal its question count.
-    for (const [i, k] of skills.entries()) {
-      const who = k.name.trim() || `Skill ${i + 1}`;
+    // Each named MCQ skill's easy + medium + hard must equal its question count.
+    for (const k of filledSkills) {
+      const who = k.name.trim();
       if (k.type === 'code') {
         if (!k.challengeCount || k.challengeCount < 1) return setError(`${who}: choose at least 1 challenge`);
         continue;
@@ -356,7 +361,7 @@ export default function CreateAssessment() {
         });
       }
       topics.push(
-        ...skills.map(k =>
+        ...filledSkills.map(k =>
           k.type === 'code'
             ? { name: k.name.trim(), type: 'code', timeLimit: k.timeLimit, challengeCount: k.challengeCount }
             : {
