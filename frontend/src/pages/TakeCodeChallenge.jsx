@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import CodeEditor from '../components/CodeEditor.jsx';
+import ProctorCam from '../components/ProctorCam.jsx';
 import { candidateAPI } from '../api.js';
 
 const PHASE = { LOADING: 'loading', CHALLENGE: 'challenge', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
@@ -190,6 +191,7 @@ export default function TakeCodeChallenge() {
 
   return (
     <div className="h-screen flex flex-col bg-gray-900 overflow-hidden">
+      {sessionId && <ProctorCam assessmentId={id} sessionId={sessionId} />}
       {/* Header */}
       <header className="bg-gray-800 border-b border-gray-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3">

@@ -25,18 +25,95 @@ function ScoreBar({ score, total }) {
   );
 }
 
+const EVENT_LABELS = {
+  'tab-hidden': 'Tab switch / minimise',
+  'window-blur': 'Left the window',
+  'fullscreen-exit': 'Exited full screen',
+  copy: 'Copied text',
+  paste: 'Pasted text',
+  'right-click': 'Right-click',
+  'no-face': 'No face detected',
+  'multiple-faces': 'Multiple people',
+  'camera-dark': 'Camera dark / covered',
+  'tab-blur': 'Tab switch / blur', // legacy
+};
+
+function proctorSummary(proctoring) {
+  const events = proctoring?.events || [];
+  const counts = {};
+  for (const e of events) counts[e.type] = (counts[e.type] || 0) + 1;
+  const rows = Object.entries(counts)
+    .map(([type, count]) => ({ type, label: EVENT_LABELS[type] || type, count }))
+    .sort((a, b) => b.count - a.count);
+  return {
+    rows,
+    total: proctoring?.tabSwitches ?? events.length,
+    snaps: proctoring?.snapshots || [],
+  };
+}
+
 function IntegrityBadge({ proctoring }) {
   if (!proctoring) return null;
-  const flags = proctoring.tabSwitches || 0;
-  const snaps = proctoring.snapshotCount || 0;
-  if (flags === 0 && snaps === 0) return null;
+  const { rows, total, snaps } = proctorSummary(proctoring);
+  if (total === 0 && snaps.length === 0) return null;
+  const tip = [
+    ...rows.map(r => `${r.label}: ${r.count}`),
+    `${snaps.length} snapshot(s)`,
+  ].join('\n');
   return (
     <span
-      title={`${snaps} snapshot(s), ${flags} tab-switch/blur event(s)`}
-      className={`text-[10px] px-1.5 py-0.5 rounded-full ${flags > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}
+      title={tip}
+      className={`text-[10px] px-1.5 py-0.5 rounded-full ${total > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}
     >
-      {flags > 0 ? `⚠ ${flags} flag${flags !== 1 ? 's' : ''}` : `📷 ${snaps}`}
+      {total > 0 ? `⚠ ${total} flag${total !== 1 ? 's' : ''}` : `📷 ${snaps.length}`}
     </span>
+  );
+}
+
+function ProctoringModal({ session, onClose }) {
+  const { rows, total, snaps } = proctorSummary(session.proctoring);
+  return (
+    <Modal title={`Proctoring — ${session.candidateName}`} onClose={onClose}>
+      {total === 0 && snaps.length === 0 ? (
+        <p className="text-sm text-gray-500">No integrity flags were recorded for this candidate.</p>
+      ) : (
+        <div className="space-y-4">
+          <div>
+            <p className="text-sm font-semibold text-gray-900 mb-2">
+              {total} integrity flag{total !== 1 ? 's' : ''}
+            </p>
+            {rows.length > 0 ? (
+              <div className="space-y-1.5">
+                {rows.map(r => (
+                  <div key={r.type} className="flex items-center justify-between text-sm">
+                    <span className="text-gray-600">{r.label}</span>
+                    <span className="font-medium text-amber-700 bg-amber-50 rounded-full px-2 py-0.5 text-xs">
+                      {r.count}×
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">No categorised events.</p>
+            )}
+          </div>
+
+          {snaps.length > 0 && (
+            <div>
+              <p className="text-sm font-semibold text-gray-900 mb-2">Webcam snapshots ({snaps.length})</p>
+              <div className="grid grid-cols-3 gap-2 max-h-72 overflow-y-auto">
+                {snaps.map((s, i) => (
+                  <a key={i} href={s.image} target="_blank" rel="noreferrer" title={s.at ? new Date(s.at).toLocaleString() : ''}>
+                    <img src={s.image} alt={`snapshot ${i + 1}`} className="w-full h-20 object-cover rounded-md border border-gray-200" />
+                  </a>
+                ))}
+              </div>
+              <p className="text-xs text-gray-400 mt-1">Click a snapshot to open it full size.</p>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }
 
@@ -213,6 +290,9 @@ function CandidateCard({ session, assessmentId, position }) {
   const [downloading, setDownloading] = useState(false);
   const [showInterview, setShowInterview] = useState(false);
   const [showOffer, setShowOffer] = useState(false);
+  const [showProctor, setShowProctor] = useState(false);
+  const proctorTotal = session.proctoring?.tabSwitches ?? (session.proctoring?.events?.length || 0);
+  const proctorSnaps = session.proctoring?.snapshotCount ?? (session.proctoring?.snapshots?.length || 0);
   const p = pct(session.totalScore, session.totalPossible);
   const g = grade(p);
 
@@ -267,6 +347,17 @@ function CandidateCard({ session, assessmentId, position }) {
               >
                 {downloading ? 'Generating...' : 'PDF report'}
               </button>
+              {(proctorTotal > 0 || proctorSnaps > 0) && (
+                <>
+                  <span className="text-gray-300">·</span>
+                  <button
+                    onClick={() => setShowProctor(true)}
+                    className={`text-xs hover:underline ${proctorTotal > 0 ? 'text-amber-700' : 'text-gray-500'}`}
+                  >
+                    Proctoring{proctorTotal > 0 ? ` (${proctorTotal})` : ''}
+                  </button>
+                </>
+              )}
             </div>
 
             {expanded && (
@@ -304,6 +395,9 @@ function CandidateCard({ session, assessmentId, position }) {
             )}
             {showOffer && (
               <OfferModal session={session} assessmentId={assessmentId} position={position} onClose={() => setShowOffer(false)} />
+            )}
+            {showProctor && (
+              <ProctoringModal session={session} onClose={() => setShowProctor(false)} />
             )}
           </>
         )}

@@ -365,10 +365,11 @@ router.post('/:id/sessions/:sessionId/proctor', requireCandidate, async (req, re
         if (s.proctoring.snapshots.length > 30) s.proctoring.snapshots.shift();
       }
       if (event && event.type) {
-        s.proctoring.events.push({ at: now, type: event.type });
-        if (event.type === 'tab-blur' || event.type === 'fullscreen-exit') {
-          s.proctoring.tabSwitches += 1;
-        }
+        s.proctoring.events.push({ at: now, type: String(event.type).slice(0, 40) });
+        // Bound the array so a long or noisy session can't bloat the record.
+        if (s.proctoring.events.length > 300) s.proctoring.events.shift();
+        // tabSwitches is the running total of integrity flags of every kind.
+        s.proctoring.tabSwitches += 1;
       }
     });
 
