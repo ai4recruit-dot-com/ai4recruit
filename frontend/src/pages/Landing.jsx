@@ -251,6 +251,11 @@ export default function Landing() {
         {/* ── Hero ── */}
         <section className="relative overflow-hidden border-b border-ink-100">
           <div className="pointer-events-none absolute inset-0 bg-dots opacity-[0.55]" aria-hidden="true" />
+          {/* Soft cobalt glow anchoring the scorecard side, for depth. */}
+          <div
+            className="pointer-events-none absolute -right-32 top-1/2 hidden h-[34rem] w-[34rem] -translate-y-1/2 rounded-full bg-cobalt-400/10 blur-3xl lg:block"
+            aria-hidden="true"
+          />
           <div
             className="pointer-events-none absolute inset-x-0 top-0 h-full bg-gradient-to-b from-transparent via-paper/60 to-paper"
             aria-hidden="true"
@@ -333,8 +338,8 @@ export default function Landing() {
 
             <div className="mt-10 grid gap-6 md:grid-cols-3">
               {DIFFERENTIATORS.map(({ Icon, title, body }) => (
-                <div key={title} className="rounded-card border border-ink-100 bg-paper p-6">
-                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-cobalt-50 text-cobalt-600">
+                <div key={title} className="group rounded-card border border-ink-100 bg-paper p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-ink-200 hover:shadow-md">
+                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-cobalt-50 text-cobalt-600 transition-colors duration-200 group-hover:bg-cobalt-100">
                     <Icon />
                   </span>
                   <h3 className="mt-4 font-display text-base font-semibold text-ink-900">{title}</h3>
