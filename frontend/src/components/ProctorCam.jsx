@@ -218,18 +218,18 @@ export default function ProctorCam({ assessmentId, sessionId }) {
 
       {/* Live camera widget */}
       <div className="fixed bottom-4 right-4 z-50">
-        <div className="bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden w-40">
+        <div className="bg-white rounded-xl shadow-lg border border-ink-200 overflow-hidden w-40">
           <div className="relative bg-black">
             <video ref={videoRef} muted playsInline className="w-full h-28 object-cover" />
             <canvas ref={canvasRef} className="hidden" />
             <div className="absolute top-1 left-1 flex items-center gap-1">
-              <span className={`w-2 h-2 rounded-full ${status === 'live' ? 'bg-red-500 animate-pulse' : 'bg-gray-400'}`} />
+              <span className={`w-2 h-2 rounded-full ${status === 'live' ? 'bg-red-500 animate-pulse' : 'bg-ink-400'}`} />
               <span className="text-[10px] text-white font-medium drop-shadow">
                 {status === 'live' ? 'REC' : status === 'denied' ? 'No cam' : '...'}
               </span>
             </div>
           </div>
-          <div className="px-2 py-1 text-[10px] text-gray-500 flex items-center justify-between">
+          <div className="px-2 py-1 text-[10px] text-ink-500 flex items-center justify-between">
             <span>Proctoring</span>
             {flags > 0 && <span className="text-amber-600 font-medium">{flags} flag{flags !== 1 ? 's' : ''}</span>}
           </div>

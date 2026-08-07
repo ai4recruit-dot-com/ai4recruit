@@ -44,12 +44,12 @@ export default function Interviews() {
   const statusColor = s => s === 'scheduled' ? 'badge-blue' : s === 'completed' ? 'badge-green' : 'badge-yellow';
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
+    <div className="min-h-screen bg-ink-50">
+      <header className="bg-white border-b border-ink-200 sticky top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Link to="/recruiter" className="text-gray-400 hover:text-gray-600">← Dashboard</Link>
-            <h1 className="font-bold text-lg text-gray-900">Live Interviews</h1>
+            <Link to="/recruiter" className="text-ink-400 hover:text-ink-600">← Dashboard</Link>
+            <h1 className="font-bold text-lg text-ink-900">Live Interviews</h1>
           </div>
           <button onClick={() => setShowForm(s => !s)} className="btn-primary">
             + Schedule Interview
@@ -68,26 +68,26 @@ export default function Interviews() {
                 { label: 'Candidate Link (share this)', url: created.candidateLink },
               ].map(({ label, url }) => (
                 <div key={label} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-green-200">
-                  <span className="text-xs text-gray-500 w-36 flex-shrink-0">{label}</span>
-                  <span className="flex-1 text-xs font-mono text-gray-700 truncate">{url}</span>
+                  <span className="text-xs text-ink-500 w-36 flex-shrink-0">{label}</span>
+                  <span className="flex-1 text-xs font-mono text-ink-700 truncate">{url}</span>
                   <button
                     onClick={() => copy(url, label)}
                     className="text-xs btn-secondary py-1 px-2 flex-shrink-0"
                   >
                     {copyMsg === label ? '✓' : 'Copy'}
                   </button>
-                  <a href={url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline flex-shrink-0">Open →</a>
+                  <a href={url} target="_blank" rel="noreferrer" className="text-xs text-cobalt-600 hover:underline flex-shrink-0">Open →</a>
                 </div>
               ))}
             </div>
-            <button onClick={() => setCreated(null)} className="text-xs text-gray-400 hover:text-gray-600 mt-3">Dismiss</button>
+            <button onClick={() => setCreated(null)} className="text-xs text-ink-400 hover:text-ink-600 mt-3">Dismiss</button>
           </div>
         )}
 
         {/* Create form */}
         {showForm && (
           <div className="card">
-            <h2 className="font-semibold text-gray-900 mb-4">Schedule Live Interview</h2>
+            <h2 className="font-semibold text-ink-900 mb-4">Schedule Live Interview</h2>
             <form onSubmit={handleCreate} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -104,13 +104,13 @@ export default function Interviews() {
                 </div>
               </div>
               <div>
-                <label className="label">Scheduled Date & Time <span className="text-gray-400 font-normal">(optional — triggers email invite)</span></label>
+                <label className="label">Scheduled Date & Time <span className="text-ink-400 font-normal">(optional — triggers email invite)</span></label>
                 <input className="input max-w-xs" type="datetime-local" value={form.scheduledAt}
                   onChange={e => setForm(f => ({ ...f, scheduledAt: e.target.value }))}
                   min={new Date().toISOString().slice(0, 16)} />
               </div>
               <div>
-                <label className="label">Notes <span className="text-gray-400 font-normal">(internal, not sent to candidate)</span></label>
+                <label className="label">Notes <span className="text-ink-400 font-normal">(internal, not sent to candidate)</span></label>
                 <textarea className="input" rows={2} value={form.notes}
                   onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
                   placeholder="Topics to cover, context..." />
@@ -127,22 +127,22 @@ export default function Interviews() {
 
         {/* Interview list */}
         <div className="card">
-          <h2 className="font-semibold text-gray-900 mb-4">Scheduled Interviews ({interviews.length})</h2>
+          <h2 className="font-semibold text-ink-900 mb-4">Scheduled Interviews ({interviews.length})</h2>
           {loading ? (
             <div className="flex justify-center py-8">
-              <div className="animate-spin w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full" />
+              <div className="animate-spin w-8 h-8 border-4 border-cobalt-600 border-t-transparent rounded-full" />
             </div>
           ) : interviews.length === 0 ? (
-            <p className="text-gray-500 text-sm text-center py-8">No interviews scheduled yet.</p>
+            <p className="text-ink-500 text-sm text-center py-8">No interviews scheduled yet.</p>
           ) : (
             <div className="space-y-3">
               {interviews.map(iv => (
-                <div key={iv.id} className="flex items-center justify-between p-4 border border-gray-200 rounded-xl hover:border-blue-200 transition-colors">
+                <div key={iv.id} className="flex items-center justify-between p-4 border border-ink-200 rounded-xl hover:border-cobalt-200 transition-colors">
                   <div>
-                    <p className="font-medium text-gray-900">{iv.candidateName}</p>
-                    <p className="text-sm text-gray-500">{iv.candidateEmail}</p>
+                    <p className="font-medium text-ink-900">{iv.candidateName}</p>
+                    <p className="text-sm text-ink-500">{iv.candidateEmail}</p>
                     {iv.scheduledAt && (
-                      <p className="text-xs text-gray-400 mt-0.5">
+                      <p className="text-xs text-ink-400 mt-0.5">
                         {new Date(iv.scheduledAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </p>
                     )}
@@ -165,9 +165,9 @@ export default function Interviews() {
         </div>
 
         {/* Info box */}
-        <div className="card bg-blue-50 border border-blue-200">
-          <h3 className="font-semibold text-blue-900 mb-2">How Live Interviews Work</h3>
-          <ul className="text-sm text-blue-800 space-y-1.5">
+        <div className="card bg-cobalt-50 border border-cobalt-200">
+          <h3 className="font-semibold text-cobalt-900 mb-2">How Live Interviews Work</h3>
+          <ul className="text-sm text-cobalt-800 space-y-1.5">
             <li>• Create an interview room — you get two unique links (interviewer + candidate)</li>
             <li>• Share the candidate link via email or copy it directly</li>
             <li>• Both join at the same time — code syncs in real-time between both screens</li>

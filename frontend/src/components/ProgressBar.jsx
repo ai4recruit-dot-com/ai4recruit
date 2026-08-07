@@ -3,14 +3,14 @@ export default function ProgressBar({ current, total, label }) {
   return (
     <div className="space-y-1">
       {label && (
-        <div className="flex justify-between text-xs text-gray-500">
+        <div className="flex justify-between text-xs text-ink-500">
           <span>{label}</span>
           <span>{current}/{total}</span>
         </div>
       )}
-      <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
+      <div className="h-2 bg-ink-200 rounded-full overflow-hidden">
         <div
-          className="h-full bg-blue-600 rounded-full transition-all duration-500"
+          className="h-full bg-cobalt-600 rounded-full transition-all duration-500"
           style={{ width: `${pct}%` }}
         />
       </div>

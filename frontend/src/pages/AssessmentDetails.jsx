@@ -76,7 +76,7 @@ export default function AssessmentDetails() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full" />
+        <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full" />
       </div>
     );
   }
@@ -85,7 +85,7 @@ export default function AssessmentDetails() {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <p className="text-gray-500 mb-4">Assessment not found</p>
+          <p className="text-ink-500 mb-4">Assessment not found</p>
           <Link to="/recruiter" className="btn-primary">Back to Dashboard</Link>
         </div>
       </div>
@@ -110,28 +110,28 @@ export default function AssessmentDetails() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200">
+    <div className="min-h-screen bg-ink-50">
+      <header className="bg-white border-b border-ink-200">
         <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link to="/recruiter" className="text-gray-400 hover:text-gray-600">← Dashboard</Link>
+            <Link to="/recruiter" className="text-ink-400 hover:text-ink-600">← Dashboard</Link>
             <div>
-              <h1 className="font-bold text-lg text-gray-900">{assessment.position}</h1>
+              <h1 className="font-bold text-lg text-ink-900">{assessment.position}</h1>
               {(assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
                 <div className="flex flex-wrap items-center gap-2 mt-1">
                   {assessment.yearsOfExperience != null ? (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-ink-100 text-ink-600">
                       {assessment.yearsOfExperience === 0
                         ? 'Fresher'
                         : `${assessment.yearsOfExperience} yr${assessment.yearsOfExperience === 1 ? '' : 's'} experience`}
                     </span>
                   ) : assessment.experienceLevel && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 capitalize">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-ink-100 text-ink-600 capitalize">
                       {assessment.experienceLevel} level
                     </span>
                   )}
                   {assessment.focusArea && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-cobalt-50 text-cobalt-700">
                       Focus: {assessment.focusArea}
                     </span>
                   )}
@@ -164,7 +164,7 @@ export default function AssessmentDetails() {
         {/* Invite candidates by email */}
         <div className="card">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-gray-900">Invite Candidates by Email</h2>
+            <h2 className="font-semibold text-ink-900">Invite Candidates by Email</h2>
             <button onClick={() => setInviteOpen(o => !o)} className="btn-secondary text-sm py-1.5 px-3">
               {inviteOpen ? 'Close' : '+ Invite'}
             </button>
@@ -185,42 +185,42 @@ export default function AssessmentDetails() {
               </button>
             </form>
           )}
-          {inviteMsg && <p className="text-sm text-gray-600 mb-3">{inviteMsg}</p>}
+          {inviteMsg && <p className="text-sm text-ink-600 mb-3">{inviteMsg}</p>}
 
           {assessment.invites && assessment.invites.length > 0 ? (
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Invited ({assessment.invites.length})</p>
+              <p className="text-xs font-medium text-ink-500 uppercase tracking-wide">Invited ({assessment.invites.length})</p>
               {assessment.invites.map((inv, i) => (
-                <div key={i} className="flex items-center justify-between text-sm py-1.5 px-3 bg-gray-50 rounded-lg border border-gray-100">
+                <div key={i} className="flex items-center justify-between text-sm py-1.5 px-3 bg-ink-50 rounded-lg border border-ink-100">
                   <div>
-                    <span className="font-medium text-gray-800">{inv.candidateName}</span>
-                    <span className="text-gray-400"> · {inv.candidateEmail}</span>
+                    <span className="font-medium text-ink-800">{inv.candidateName}</span>
+                    <span className="text-ink-400"> · {inv.candidateEmail}</span>
                   </div>
-                  <span className="text-xs text-gray-400">{new Date(inv.invitedAt).toLocaleDateString()}</span>
+                  <span className="text-xs text-ink-400">{new Date(inv.invitedAt).toLocaleDateString()}</span>
                 </div>
               ))}
             </div>
           ) : (
-            !inviteOpen && <p className="text-sm text-gray-400">No candidates invited yet. They can also self-start via the link above.</p>
+            !inviteOpen && <p className="text-sm text-ink-400">No candidates invited yet. They can also self-start via the link above.</p>
           )}
         </div>
 
         {/* Topics */}
         <div className="card">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-gray-900">Topics ({assessment.topics.length})</h2>
+            <h2 className="font-semibold text-ink-900">Topics ({assessment.topics.length})</h2>
             <button onClick={() => setAddingTopics(!addingTopics)} className="btn-secondary text-sm py-1.5 px-3">
               + Add Topics
             </button>
           </div>
           <div className="flex flex-wrap gap-2">
             {assessment.topics.map((t, i) => (
-              <div key={i} className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-sm">
-                <span className="font-medium text-blue-800">{t.name}</span>
-                <span className="text-blue-500">·</span>
-                <span className="text-blue-600">{t.type === 'code' ? 'code' : `${t.timePerQuestion}s/q`}</span>
+              <div key={i} className="flex items-center gap-2 px-3 py-1.5 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm">
+                <span className="font-medium text-cobalt-800">{t.name}</span>
+                <span className="text-cobalt-500">·</span>
+                <span className="text-cobalt-600">{t.type === 'code' ? 'code' : `${t.timePerQuestion}s/q`}</span>
                 {(t.experienceLevel || t.focusArea) && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white text-blue-600 border border-blue-200" title={[t.experienceLevel && `${t.experienceLevel} level`, t.focusArea && `focus: ${t.focusArea}`].filter(Boolean).join(' · ')}>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white text-cobalt-600 border border-cobalt-200" title={[t.experienceLevel && `${t.experienceLevel} level`, t.focusArea && `focus: ${t.focusArea}`].filter(Boolean).join(' · ')}>
                     custom
                   </span>
                 )}
@@ -229,8 +229,8 @@ export default function AssessmentDetails() {
           </div>
 
           {addingTopics && (
-            <form onSubmit={handleAddTopics} className="mt-4 pt-4 border-t border-gray-200 space-y-3">
-              <p className="text-sm font-medium text-gray-700">Add more topics (new questions will be generated)</p>
+            <form onSubmit={handleAddTopics} className="mt-4 pt-4 border-t border-ink-200 space-y-3">
+              <p className="text-sm font-medium text-ink-700">Add more topics (new questions will be generated)</p>
               {newTopics.map((t, i) => (
                 <div key={i} className="flex gap-2">
                   <input
@@ -256,9 +256,9 @@ export default function AssessmentDetails() {
                   )}
                 </div>
               ))}
-              <button type="button" onClick={() => setNewTopics(p => [...p, { name: '', timePerQuestion: 60 }])} className="text-sm text-blue-600 hover:underline">+ Add another</button>
+              <button type="button" onClick={() => setNewTopics(p => [...p, { name: '', timePerQuestion: 60 }])} className="text-sm text-cobalt-600 hover:underline">+ Add another</button>
               {addError && <p className="text-sm text-red-600">{addError}</p>}
-              {addLoading && <p className="text-sm text-blue-600">Generating questions...</p>}
+              {addLoading && <p className="text-sm text-cobalt-600">Generating questions...</p>}
               <div className="flex gap-2">
                 <button type="submit" disabled={addLoading} className="btn-primary text-sm py-1.5">Save Topics</button>
                 <button type="button" onClick={() => setAddingTopics(false)} className="btn-secondary text-sm py-1.5">Cancel</button>
@@ -268,12 +268,12 @@ export default function AssessmentDetails() {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 border-b border-gray-200">
+        <div className="flex gap-1 border-b border-ink-200">
           {['results', 'fairness'].map(t => (
             <button
               key={t}
               onClick={() => handleTabChange(t)}
-              className={`px-4 py-2 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${tab === t ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+              className={`px-4 py-2 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${tab === t ? 'border-cobalt-600 text-cobalt-600' : 'border-transparent text-ink-500 hover:text-ink-700'}`}
             >
               {t === 'fairness' ? 'Fairness Report' : 'Results'} {t === 'results' && `(${assessment.sessions.length})`}
             </button>
@@ -283,17 +283,17 @@ export default function AssessmentDetails() {
         {/* Results tab */}
         {tab === 'results' && (
           <div className="card">
-            <h2 className="font-semibold text-gray-900 mb-4">Candidate Results ({assessment.sessions.length})</h2>
+            <h2 className="font-semibold text-ink-900 mb-4">Candidate Results ({assessment.sessions.length})</h2>
             {assessment.sessions.length === 0 ? (
-              <p className="text-gray-500 text-sm py-4 text-center">No candidates have taken this assessment yet.</p>
+              <p className="text-ink-500 text-sm py-4 text-center">No candidates have taken this assessment yet.</p>
             ) : (
               <div className="space-y-4">
                 {assessment.sessions.map(s => (
-                  <div key={s.id} className="border border-gray-200 rounded-lg overflow-hidden">
-                    <div className="flex items-center justify-between px-4 py-3 bg-gray-50">
+                  <div key={s.id} className="border border-ink-200 rounded-lg overflow-hidden">
+                    <div className="flex items-center justify-between px-4 py-3 bg-ink-50">
                       <div>
-                        <p className="font-medium text-gray-900">{s.candidateName}</p>
-                        <p className="text-sm text-gray-500">{s.candidateEmail}</p>
+                        <p className="font-medium text-ink-900">{s.candidateName}</p>
+                        <p className="text-sm text-ink-500">{s.candidateEmail}</p>
                       </div>
                       <div className="flex items-center gap-3">
                         {s.status === 'completed' ? (
@@ -307,12 +307,12 @@ export default function AssessmentDetails() {
                       </div>
                     </div>
                     {s.topicResults.length > 0 && (
-                      <div className="divide-y divide-gray-100">
+                      <div className="divide-y divide-ink-100">
                         {s.topicResults.map(r => (
                           <div key={r.topicIndex} className="flex items-center justify-between px-4 py-2 text-sm">
-                            <span className="text-gray-700">{r.topicName}</span>
+                            <span className="text-ink-700">{r.topicName}</span>
                             <div className="flex items-center gap-3">
-                              <div className="w-32 h-2 bg-gray-100 rounded-full overflow-hidden">
+                              <div className="w-32 h-2 bg-ink-100 rounded-full overflow-hidden">
                                 <div
                                   className={`h-full rounded-full ${r.score / r.total >= 0.8 ? 'bg-green-500' : r.score / r.total >= 0.6 ? 'bg-yellow-400' : 'bg-red-400'}`}
                                   style={{ width: `${(r.score / r.total) * 100}%` }}
@@ -335,7 +335,7 @@ export default function AssessmentDetails() {
         {tab === 'fairness' && (
           <div className="card space-y-6">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-gray-900">Fairness Report</h2>
+              <h2 className="font-semibold text-ink-900">Fairness Report</h2>
               <button
                 onClick={() => recruiterAPI.downloadDisclosure(id)}
                 className="btn-secondary btn-sm"
@@ -346,12 +346,12 @@ export default function AssessmentDetails() {
 
             {auditLoading && (
               <div className="flex justify-center py-8">
-                <div className="animate-spin w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full" />
+                <div className="animate-spin w-8 h-8 border-4 border-cobalt-600 border-t-transparent rounded-full" />
               </div>
             )}
 
             {audit && audit.status === 'no_data' && (
-              <p className="text-gray-500 text-sm text-center py-6">No completed sessions to audit yet.</p>
+              <p className="text-ink-500 text-sm text-center py-6">No completed sessions to audit yet.</p>
             )}
 
             {audit && audit.status === 'error' && (
@@ -367,7 +367,7 @@ export default function AssessmentDetails() {
                       <p className={`font-semibold ${audit.status === 'clean' ? 'text-green-900' : 'text-yellow-900'}`}>
                         {audit.status === 'clean' ? 'No significant score disparities detected' : 'Score disparities detected — manual review recommended'}
                       </p>
-                      <p className="text-sm text-gray-600 mt-0.5">
+                      <p className="text-sm text-ink-600 mt-0.5">
                         Overall mean: {audit.overallMean != null ? `${(audit.overallMean * 100).toFixed(1)}%` : 'N/A'} · {audit.totalSessions} completed sessions
                       </p>
                     </div>
@@ -376,21 +376,21 @@ export default function AssessmentDetails() {
 
                 {audit.groups && audit.groups.length > 0 && (
                   <div>
-                    <h3 className="font-medium text-gray-900 mb-3 text-sm">Score by Inferred Demographic Group</h3>
+                    <h3 className="font-medium text-ink-900 mb-3 text-sm">Score by Inferred Demographic Group</h3>
                     <div className="space-y-3">
                       {audit.groups.map(g => (
-                        <div key={g.label} className={`flex items-center justify-between p-3 rounded-lg border ${g.flagged ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-gray-50'}`}>
+                        <div key={g.label} className={`flex items-center justify-between p-3 rounded-lg border ${g.flagged ? 'border-red-200 bg-red-50' : 'border-ink-200 bg-ink-50'}`}>
                           <div>
-                            <p className="text-sm font-medium text-gray-900">{g.label}</p>
-                            <p className="text-xs text-gray-500">{g.count} candidate{g.count !== 1 ? 's' : ''}</p>
+                            <p className="text-sm font-medium text-ink-900">{g.label}</p>
+                            <p className="text-xs text-ink-500">{g.count} candidate{g.count !== 1 ? 's' : ''}</p>
                           </div>
                           <div className="text-right">
                             {g.insufficientData ? (
-                              <span className="text-xs text-gray-400">Insufficient data (n&lt;5)</span>
+                              <span className="text-xs text-ink-400">Insufficient data (n&lt;5)</span>
                             ) : (
                               <>
-                                <p className={`font-semibold ${g.flagged ? 'text-red-700' : 'text-gray-900'}`}>{(g.mean * 100).toFixed(1)}%</p>
-                                <p className="text-xs text-gray-500">{g.deviation > 0 ? '+' : ''}{(g.deviation * 100).toFixed(1)}% vs avg</p>
+                                <p className={`font-semibold ${g.flagged ? 'text-red-700' : 'text-ink-900'}`}>{(g.mean * 100).toFixed(1)}%</p>
+                                <p className="text-xs text-ink-500">{g.deviation > 0 ? '+' : ''}{(g.deviation * 100).toFixed(1)}% vs avg</p>
                               </>
                             )}
                           </div>
@@ -402,7 +402,7 @@ export default function AssessmentDetails() {
 
                 {audit.topicFlags && audit.topicFlags.length > 0 && (
                   <div>
-                    <h3 className="font-medium text-gray-900 mb-3 text-sm">Topic-Level Flags</h3>
+                    <h3 className="font-medium text-ink-900 mb-3 text-sm">Topic-Level Flags</h3>
                     <div className="space-y-2">
                       {audit.topicFlags.map((f, i) => (
                         <div key={i} className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-sm">
@@ -414,7 +414,7 @@ export default function AssessmentDetails() {
                   </div>
                 )}
 
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-xs text-gray-500 space-y-1">
+                <div className="bg-ink-50 border border-ink-200 rounded-xl p-4 text-xs text-ink-500 space-y-1">
                   <p><strong>Methodology:</strong> {audit.methodology?.genderInference}</p>
                   <p><strong>Threshold:</strong> {audit.methodology && `${(audit.methodology.threshold * 100).toFixed(0)}% deviation · min ${audit.methodology.minSample} samples`}</p>
                   <p><strong>Disclaimer:</strong> {audit.methodology?.disclaimer}</p>

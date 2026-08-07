@@ -50,37 +50,37 @@ export default function CodeEditor({
 
   const statusColor = runResult
     ? runResult.accepted ? 'text-green-600' : 'text-red-500'
-    : 'text-gray-400';
+    : 'text-ink-400';
 
   return (
     <div className="flex flex-col h-full">
       {/* Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-gray-900 border-b border-gray-700">
+      <div className="flex items-center justify-between px-4 py-2 bg-ink-900 border-b border-ink-700">
         <div className="flex items-center gap-3">
           <select
             value={language}
             onChange={e => handleLangChange(e.target.value)}
             disabled={disabled}
-            className="bg-gray-800 text-gray-200 text-xs border border-gray-600 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="bg-ink-800 text-ink-200 text-xs border border-ink-600 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-cobalt-500"
           >
             {LANGUAGES.map(l => (
               <option key={l.value} value={l.value}>{l.label}</option>
             ))}
           </select>
-          <span className="text-gray-600 text-xs">{challenge.difficulty}</span>
+          <span className="text-ink-600 text-xs">{challenge.difficulty}</span>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={handleRun}
             disabled={running || submitting || disabled}
-            className="text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 px-3 py-1.5 rounded border border-gray-600 disabled:opacity-40 transition-colors"
+            className="text-xs bg-ink-700 hover:bg-ink-600 text-ink-200 px-3 py-1.5 rounded border border-ink-600 disabled:opacity-40 transition-colors"
           >
             {running ? '▶ Running...' : '▶ Run'}
           </button>
           <button
             onClick={handleSubmit}
             disabled={running || submitting || disabled}
-            className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded disabled:opacity-40 transition-colors font-medium"
+            className="text-xs bg-cobalt-600 hover:bg-cobalt-700 text-white px-3 py-1.5 rounded disabled:opacity-40 transition-colors font-medium"
           >
             {submitting ? 'Submitting...' : 'Submit →'}
           </button>
@@ -111,16 +111,16 @@ export default function CodeEditor({
       </div>
 
       {/* Test cases + output panel */}
-      <div className="border-t border-gray-700 bg-gray-900" style={{ height: '200px' }}>
-        <div className="flex border-b border-gray-700">
+      <div className="border-t border-ink-700 bg-ink-900" style={{ height: '200px' }}>
+        <div className="flex border-b border-ink-700">
           {challenge.testCases.slice(0, 4).map((tc, i) => (
             <button
               key={i}
               onClick={() => setActiveTestCase(i)}
-              className={`text-xs px-3 py-2 border-r border-gray-700 transition-colors ${
+              className={`text-xs px-3 py-2 border-r border-ink-700 transition-colors ${
                 activeTestCase === i
-                  ? 'bg-gray-800 text-white'
-                  : 'text-gray-500 hover:text-gray-300'
+                  ? 'bg-ink-800 text-white'
+                  : 'text-ink-500 hover:text-ink-300'
               }`}
             >
               Case {i + 1}
@@ -137,34 +137,34 @@ export default function CodeEditor({
           {runResult ? (
             <div className="space-y-1.5">
               <div>
-                <span className="text-gray-500">Input: </span>
-                <span className="text-gray-300">{challenge.testCases[activeTestCase]?.input}</span>
+                <span className="text-ink-500">Input: </span>
+                <span className="text-ink-300">{challenge.testCases[activeTestCase]?.input}</span>
               </div>
               <div>
-                <span className="text-gray-500">Expected: </span>
+                <span className="text-ink-500">Expected: </span>
                 <span className="text-green-400">{runResult.expected}</span>
               </div>
               <div>
-                <span className="text-gray-500">Output: </span>
+                <span className="text-ink-500">Output: </span>
                 <span className={runResult.accepted ? 'text-green-400' : 'text-red-400'}>
                   {runResult.stdout || runResult.stderr || '(no output)'}
                 </span>
               </div>
               {runResult.time && (
-                <div className="text-gray-600">{runResult.time}s runtime</div>
+                <div className="text-ink-600">{runResult.time}s runtime</div>
               )}
             </div>
           ) : (
-            <div className="space-y-1.5 text-gray-500">
+            <div className="space-y-1.5 text-ink-500">
               <div>
                 <span>Input: </span>
-                <span className="text-gray-400">{challenge.testCases[activeTestCase]?.input}</span>
+                <span className="text-ink-400">{challenge.testCases[activeTestCase]?.input}</span>
               </div>
               <div>
                 <span>Expected: </span>
-                <span className="text-gray-400">{challenge.testCases[activeTestCase]?.expected}</span>
+                <span className="text-ink-400">{challenge.testCases[activeTestCase]?.expected}</span>
               </div>
-              <div className="text-gray-600 mt-2">Click Run to test your code →</div>
+              <div className="text-ink-600 mt-2">Click Run to test your code →</div>
             </div>
           )}
         </div>

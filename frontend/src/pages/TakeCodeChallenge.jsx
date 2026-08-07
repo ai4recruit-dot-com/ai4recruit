@@ -142,10 +142,10 @@ export default function TakeCodeChallenge() {
   // ── Loading ──
   if (phase === PHASE.LOADING) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-900">
+      <div className="min-h-screen flex items-center justify-center bg-ink-900">
         <div className="text-center">
-          <div className="animate-spin w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full mx-auto mb-4" />
-          <p className="text-gray-400">Loading challenge...</p>
+          <div className="animate-spin w-12 h-12 border-4 border-cobalt-500 border-t-transparent rounded-full mx-auto mb-4" />
+          <p className="text-ink-400">Loading challenge...</p>
         </div>
       </div>
     );
@@ -154,11 +154,11 @@ export default function TakeCodeChallenge() {
   // ── Error ──
   if (phase === PHASE.ERROR) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-900 px-4">
+      <div className="min-h-screen flex items-center justify-center bg-ink-900 px-4">
         <div className="text-center text-white">
           <div className="text-4xl mb-4">⚠️</div>
           <h2 className="text-lg font-semibold mb-2">Something went wrong</h2>
-          <p className="text-gray-400 text-sm">{error}</p>
+          <p className="text-ink-400 text-sm">{error}</p>
         </div>
       </div>
     );
@@ -167,15 +167,15 @@ export default function TakeCodeChallenge() {
   // ── Final: submission confirmation (no scores shown to candidates) ──
   if (phase === PHASE.FINAL) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center py-10 px-4">
+      <div className="min-h-screen bg-ink-50 flex items-center justify-center py-10 px-4">
         <div className="max-w-md w-full">
           <div className="card text-center">
             <div className="text-5xl mb-3">🎉</div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">Assessment Submitted!</h1>
-            <p className="text-gray-600 mb-4">
+            <h1 className="text-2xl font-bold text-ink-900 mb-2">Assessment Submitted!</h1>
+            <p className="text-ink-600 mb-4">
               Thank you for completing the assessment. Your responses have been recorded successfully.
             </p>
-            <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-700">
+            <div className="p-4 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm text-cobalt-700">
               The recruiter will review your submission and follow up with your results.
               You may now close this page.
             </div>
@@ -190,13 +190,13 @@ export default function TakeCodeChallenge() {
   const totalChallenges = topicData.challenges.length;
 
   return (
-    <div className="h-screen flex flex-col bg-gray-900 overflow-hidden">
+    <div className="h-screen flex flex-col bg-ink-900 overflow-hidden">
       {sessionId && <ProctorCam assessmentId={id} sessionId={sessionId} />}
       {/* Header */}
-      <header className="bg-gray-800 border-b border-gray-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
+      <header className="bg-ink-800 border-b border-ink-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3">
           <span className="text-white font-semibold text-sm">{topicData.topicName}</span>
-          <span className="text-gray-500 text-xs">·</span>
+          <span className="text-ink-500 text-xs">·</span>
           <div className="flex gap-1">
             {topicData.challenges.map((c, i) => (
               <button
@@ -204,10 +204,10 @@ export default function TakeCodeChallenge() {
                 onClick={() => goToChallenge(i)}
                 className={`text-xs px-2.5 py-1 rounded transition-colors ${
                   i === challengeIndex
-                    ? 'bg-blue-600 text-white'
+                    ? 'bg-cobalt-600 text-white'
                     : submissions[i]?.code !== (c.starterCode?.python || '')
-                    ? 'bg-gray-600 text-gray-200'
-                    : 'bg-gray-700 text-gray-400 hover:text-gray-200'
+                    ? 'bg-ink-600 text-ink-200'
+                    : 'bg-ink-700 text-ink-400 hover:text-ink-200'
                 }`}
               >
                 {i + 1}
@@ -233,25 +233,25 @@ export default function TakeCodeChallenge() {
       {/* Body: description left, editor right */}
       <div className="flex-1 flex overflow-hidden">
         {/* Problem description */}
-        <div className="w-80 flex-shrink-0 bg-gray-50 border-r border-gray-200 overflow-y-auto p-5">
+        <div className="w-80 flex-shrink-0 bg-ink-50 border-r border-ink-200 overflow-y-auto p-5">
           <div className="flex items-center gap-2 mb-3">
-            <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">Challenge {challengeIndex + 1}/{totalChallenges}</span>
+            <span className="text-xs font-bold text-ink-500 uppercase tracking-wide">Challenge {challengeIndex + 1}/{totalChallenges}</span>
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
               challenge.difficulty === 'easy' ? 'bg-green-100 text-green-700' :
               challenge.difficulty === 'medium' ? 'bg-yellow-100 text-yellow-700' :
               'bg-red-100 text-red-700'
             }`}>{challenge.difficulty}</span>
           </div>
-          <h2 className="text-lg font-bold text-gray-900 mb-3">{challenge.title}</h2>
-          <div className="prose prose-sm text-gray-700 whitespace-pre-wrap text-sm leading-relaxed">
+          <h2 className="text-lg font-bold text-ink-900 mb-3">{challenge.title}</h2>
+          <div className="prose prose-sm text-ink-700 whitespace-pre-wrap text-sm leading-relaxed">
             {challenge.description}
           </div>
           {challenge.hints?.length > 0 && (
             <details className="mt-4">
-              <summary className="text-xs text-blue-600 cursor-pointer font-medium select-none">Hints ({challenge.hints.length})</summary>
+              <summary className="text-xs text-cobalt-600 cursor-pointer font-medium select-none">Hints ({challenge.hints.length})</summary>
               <ul className="mt-2 space-y-1">
                 {challenge.hints.map((h, i) => (
-                  <li key={i} className="text-xs text-gray-600 pl-2 border-l-2 border-blue-200">{h}</li>
+                  <li key={i} className="text-xs text-ink-600 pl-2 border-l-2 border-cobalt-200">{h}</li>
                 ))}
               </ul>
             </details>

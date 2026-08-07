@@ -122,25 +122,25 @@ export default function CandidateHome() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full" />
+        <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full" />
       </div>
     );
   }
 
   if (attempted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-ink-50">
         <div className="card max-w-md w-full mx-4 text-center">
           <div className="text-5xl mb-4">{attempted.completed ? '✅' : '📝'}</div>
-          <h2 className="text-xl font-semibold text-gray-800 mb-2">
+          <h2 className="text-xl font-semibold text-ink-800 mb-2">
             {attempted.completed ? 'Assessment Already Completed' : 'Assessment Already Attempted'}
           </h2>
-          <p className="text-gray-500">
+          <p className="text-ink-500">
             {attempted.completed
               ? 'Our records show this email has already completed this assessment. Each candidate may attempt it only once.'
               : 'This email has already started this assessment. It can only be attempted once.'}
           </p>
-          <p className="text-sm text-gray-400 mt-2">
+          <p className="text-sm text-ink-400 mt-2">
             If you believe this is a mistake, please contact the recruiter.
           </p>
         </div>
@@ -151,14 +151,14 @@ export default function CandidateHome() {
   if (error) {
     const isExpired = error.toLowerCase().includes('expired');
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-ink-50">
         <div className="card max-w-md w-full mx-4 text-center">
           <div className="text-5xl mb-4">{isExpired ? '⏰' : '❌'}</div>
-          <h2 className="text-xl font-semibold text-gray-800 mb-2">
+          <h2 className="text-xl font-semibold text-ink-800 mb-2">
             {isExpired ? 'Assessment Link Expired' : 'Invalid Link'}
           </h2>
-          <p className="text-gray-500">{error}</p>
-          {isExpired && <p className="text-sm text-gray-400 mt-2">Please contact the recruiter for a new link.</p>}
+          <p className="text-ink-500">{error}</p>
+          {isExpired && <p className="text-sm text-ink-400 mt-2">Please contact the recruiter for a new link.</p>}
         </div>
       </div>
     );
@@ -168,24 +168,24 @@ export default function CandidateHome() {
   const totalTime = assessment.topics.reduce((sum, t) => sum + t.timePerQuestion * 10, 0);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4">
+    <div className="min-h-screen bg-gradient-to-br from-cobalt-50 to-cobalt-100 flex items-center justify-center px-4">
       <div className="max-w-lg w-full space-y-6">
         {/* Header card */}
         <div className="card text-center">
-          <div className="w-14 h-14 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-xl mx-auto mb-4">SA</div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-1">AI4RECRUIT</h1>
-          <p className="text-gray-500 text-sm">Technical Assessment Platform</p>
+          <div className="w-14 h-14 bg-cobalt-600 rounded-xl flex items-center justify-center text-white font-bold text-xl mx-auto mb-4">SA</div>
+          <h1 className="text-2xl font-bold text-ink-900 mb-1">AI4RECRUIT</h1>
+          <p className="text-ink-500 text-sm">Technical Assessment Platform</p>
         </div>
 
         {/* Assessment info */}
         <div className="card">
-          <h2 className="text-xl font-bold text-gray-900 mb-1">{assessment.position}</h2>
-          <p className="text-sm text-gray-500 mb-5">Technical Skills Assessment</p>
+          <h2 className="text-xl font-bold text-ink-900 mb-1">{assessment.position}</h2>
+          <p className="text-sm text-ink-500 mb-5">Technical Skills Assessment</p>
 
           <div className="grid grid-cols-3 gap-3 mb-6">
-            <div className="text-center p-3 bg-blue-50 rounded-lg">
-              <p className="text-2xl font-bold text-blue-700">{assessment.topics.length}</p>
-              <p className="text-xs text-blue-600 mt-0.5">Topics</p>
+            <div className="text-center p-3 bg-cobalt-50 rounded-lg">
+              <p className="text-2xl font-bold text-cobalt-700">{assessment.topics.length}</p>
+              <p className="text-xs text-cobalt-600 mt-0.5">Topics</p>
             </div>
             <div className="text-center p-3 bg-purple-50 rounded-lg">
               <p className="text-2xl font-bold text-purple-700">{totalQuestions}</p>
@@ -198,10 +198,10 @@ export default function CandidateHome() {
           </div>
 
           <div className="mb-5">
-            <p className="text-sm font-medium text-gray-700 mb-2">Topics covered:</p>
+            <p className="text-sm font-medium text-ink-700 mb-2">Topics covered:</p>
             <div className="flex flex-wrap gap-2">
               {assessment.topics.map(t => (
-                <span key={t.name} className={`text-xs px-3 py-1 rounded-full ${t.type === 'code' ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-600'}`}>
+                <span key={t.name} className={`text-xs px-3 py-1 rounded-full ${t.type === 'code' ? 'bg-purple-100 text-purple-700' : 'bg-ink-100 text-ink-600'}`}>
                   {t.name} · {t.type === 'code' ? `${Math.round((t.timeLimit || 2700) / 60)}min` : `${t.timePerQuestion}s/q`}
                   {t.type === 'code' && ' 💻'}
                 </span>
@@ -216,9 +216,9 @@ export default function CandidateHome() {
           {/* Step 0: instructions + required agreement */}
           {step === 'instructions' && (
             <div className="space-y-4">
-              <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-                <h3 className="font-semibold text-gray-900 mb-2">Instructions — please read carefully</h3>
-                <ul className="list-disc pl-5 space-y-2 text-sm text-gray-700">
+              <div className="rounded-lg border border-ink-200 bg-ink-50 p-4">
+                <h3 className="font-semibold text-ink-900 mb-2">Instructions — please read carefully</h3>
+                <ul className="list-disc pl-5 space-y-2 text-sm text-ink-700">
                   <li><strong>This assessment can be taken only once.</strong> Once you begin, you cannot restart or re-attempt it, so make sure you are ready before starting.</li>
                   <li>You will verify your email with a one-time code before you can begin.</li>
                   <li>This is a <strong>proctored</strong> assessment: your webcam will capture periodic snapshots and tab-switching is monitored for integrity.</li>
@@ -235,7 +235,7 @@ export default function CandidateHome() {
                   onChange={e => { setAgreed(e.target.checked); if (e.target.checked) setAgreeError(false); }}
                   className="mt-1 h-4 w-4 flex-shrink-0"
                 />
-                <span className="text-sm text-gray-700">
+                <span className="text-sm text-ink-700">
                   I have read and understood the instructions above, and I understand this assessment can be attempted only once.
                 </span>
               </label>
@@ -261,8 +261,8 @@ export default function CandidateHome() {
                 onClick={e => e.stopPropagation()}
               >
                 <div className="text-4xl mb-3">⚠️</div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">Please agree to continue</h3>
-                <p className="text-sm text-gray-600 mb-5">
+                <h3 className="text-lg font-semibold text-ink-900 mb-2">Please agree to continue</h3>
+                <p className="text-sm text-ink-600 mb-5">
                   Kindly read the instructions and tick the box confirming you agree before starting the assessment.
                 </p>
                 <button
@@ -305,10 +305,10 @@ export default function CandidateHome() {
           {/* Step 2: OTP */}
           {step === 'otp' && (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-700">
+              <div className="p-3 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm text-cobalt-700">
                 {otpMsg}
                 {devMode && (
-                  <p className="mt-1 text-xs text-blue-500">
+                  <p className="mt-1 text-xs text-cobalt-500">
                     (Development mode — no email provider is configured, so the code is filled in for you automatically.)
                   </p>
                 )}
@@ -338,7 +338,7 @@ export default function CandidateHome() {
               <button
                 type="button"
                 onClick={() => { setStep('details'); setOtp(''); setOtpError(''); }}
-                className="text-sm text-gray-500 hover:text-gray-700 w-full"
+                className="text-sm text-ink-500 hover:text-ink-700 w-full"
               >
                 ← Use a different email
               </button>

@@ -64,7 +64,7 @@ export default function Timer({ seconds, onExpire, key: resetKey }) {
           </span>
         </div>
       </div>
-      <span className="text-xs text-gray-500">Time remaining</span>
+      <span className="text-xs text-ink-500">Time remaining</span>
     </div>
   );
 }

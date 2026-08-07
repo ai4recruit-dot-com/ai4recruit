@@ -8,7 +8,7 @@ const TIERS = [
     name: 'Starter',
     price: 'Free',
     sub: 'No credit card required',
-    color: 'border-gray-200',
+    color: 'border-ink-200',
     badge: null,
     features: [
       '3 assessments',
@@ -26,7 +26,7 @@ const TIERS = [
     name: 'Growth',
     price: '$49',
     sub: 'per month',
-    color: 'border-blue-500 ring-2 ring-blue-500',
+    color: 'border-cobalt-500 ring-2 ring-cobalt-500',
     badge: 'Most Popular',
     features: [
       'Unlimited assessments',
@@ -46,7 +46,7 @@ const TIERS = [
     name: 'Scale',
     price: '$149',
     sub: 'per month',
-    color: 'border-gray-200',
+    color: 'border-ink-200',
     badge: null,
     features: [
       'Unlimited everything',
@@ -102,15 +102,15 @@ export default function Pricing() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200">
+    <div className="min-h-screen bg-ink-50">
+      <header className="bg-white border-b border-ink-200">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-sm">A</div>
-            <span className="font-bold text-gray-900">AI4RECRUIT</span>
+            <div className="w-8 h-8 bg-cobalt-600 rounded-lg flex items-center justify-center text-white font-bold text-sm">A</div>
+            <span className="font-bold text-ink-900">AI4RECRUIT</span>
           </Link>
           <div className="flex items-center gap-3">
-            <Link to="/login" className="text-sm text-gray-600 hover:text-gray-900">Sign in</Link>
+            <Link to="/login" className="text-sm text-ink-600 hover:text-ink-900">Sign in</Link>
             <Link to="/signup" className="btn-primary text-sm py-2 px-4">Get Started Free</Link>
           </div>
         </div>
@@ -119,10 +119,10 @@ export default function Pricing() {
       <main className="max-w-5xl mx-auto px-4 py-16">
         {/* Hero */}
         <div className="text-center mb-14">
-          <h1 className="text-4xl font-extrabold text-gray-900 mb-4">
+          <h1 className="text-4xl font-extrabold text-ink-900 mb-4">
             Simple, transparent pricing
           </h1>
-          <p className="text-lg text-gray-500 max-w-2xl mx-auto">
+          <p className="text-lg text-ink-500 max-w-2xl mx-auto">
             No sales calls. No hidden fees. No "contact us for pricing."
             Start free, upgrade when you're ready.
           </p>
@@ -134,21 +134,21 @@ export default function Pricing() {
             <div key={tier.name} className={`bg-white rounded-2xl border-2 ${tier.color} p-7 flex flex-col relative`}>
               {tier.badge && (
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                  <span className="bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full">{tier.badge}</span>
+                  <span className="bg-cobalt-600 text-white text-xs font-bold px-3 py-1 rounded-full">{tier.badge}</span>
                 </div>
               )}
               <div className="mb-6">
-                <h2 className="text-lg font-bold text-gray-900 mb-1">{tier.name}</h2>
+                <h2 className="text-lg font-bold text-ink-900 mb-1">{tier.name}</h2>
                 <div className="flex items-baseline gap-1">
-                  <span className="text-4xl font-extrabold text-gray-900">{tier.price}</span>
-                  {tier.price !== 'Free' && <span className="text-gray-500 text-sm">{tier.sub}</span>}
+                  <span className="text-4xl font-extrabold text-ink-900">{tier.price}</span>
+                  {tier.price !== 'Free' && <span className="text-ink-500 text-sm">{tier.sub}</span>}
                 </div>
-                {tier.price === 'Free' && <p className="text-sm text-gray-500 mt-1">{tier.sub}</p>}
+                {tier.price === 'Free' && <p className="text-sm text-ink-500 mt-1">{tier.sub}</p>}
               </div>
 
               <ul className="space-y-3 flex-1 mb-8">
                 {tier.features.map(f => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm text-gray-700">
+                  <li key={f} className="flex items-start gap-2.5 text-sm text-ink-700">
                     <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
                     {f}
                   </li>
@@ -171,9 +171,9 @@ export default function Pricing() {
         </div>
 
         {/* Comparison callout */}
-        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-8 text-center mb-16">
-          <h3 className="text-xl font-bold text-blue-900 mb-2">How we compare to HackerRank, Codility & Intervue</h3>
-          <p className="text-blue-700 max-w-2xl mx-auto text-sm">
+        <div className="bg-cobalt-50 border border-cobalt-200 rounded-2xl p-8 text-center mb-16">
+          <h3 className="text-xl font-bold text-cobalt-900 mb-2">How we compare to HackerRank, Codility & Intervue</h3>
+          <p className="text-cobalt-700 max-w-2xl mx-auto text-sm">
             Every competitor hides their pricing behind a sales call. We don't.
             HackerRank and Codility use abstract algorithm puzzles that developers hate.
             We generate role-relevant questions tailored to your actual job title.
@@ -182,19 +182,19 @@ export default function Pricing() {
 
         {/* FAQ */}
         <div className="max-w-2xl mx-auto">
-          <h2 className="text-2xl font-bold text-gray-900 text-center mb-8">Frequently asked questions</h2>
+          <h2 className="text-2xl font-bold text-ink-900 text-center mb-8">Frequently asked questions</h2>
           <div className="space-y-5">
             {FAQS.map(({ q, a }) => (
-              <div key={q} className="bg-white rounded-xl border border-gray-200 p-5">
-                <p className="font-semibold text-gray-900 mb-2">{q}</p>
-                <p className="text-sm text-gray-600">{a}</p>
+              <div key={q} className="bg-white rounded-xl border border-ink-200 p-5">
+                <p className="font-semibold text-ink-900 mb-2">{q}</p>
+                <p className="text-sm text-ink-600">{a}</p>
               </div>
             ))}
           </div>
         </div>
       </main>
 
-      <footer className="border-t border-gray-200 py-8 text-center text-sm text-gray-400 space-x-4">
+      <footer className="border-t border-ink-200 py-8 text-center text-sm text-ink-400 space-x-4">
         <span>© 2026 AI4RECRUIT</span>
         <Link to="/pricing" className="hover:underline">Pricing</Link>
       </footer>

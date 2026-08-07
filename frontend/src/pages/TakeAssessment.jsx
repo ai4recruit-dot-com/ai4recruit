@@ -122,10 +122,10 @@ export default function TakeAssessment() {
   // ── Loading ──
   if (phase === PHASE.LOADING) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-ink-50">
         <div className="text-center">
-          <div className="animate-spin w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full mx-auto mb-4" />
-          <p className="text-gray-600 font-medium">Loading questions...</p>
+          <div className="animate-spin w-12 h-12 border-4 border-cobalt-600 border-t-transparent rounded-full mx-auto mb-4" />
+          <p className="text-ink-600 font-medium">Loading questions...</p>
         </div>
       </div>
     );
@@ -134,11 +134,11 @@ export default function TakeAssessment() {
   // ── Error ──
   if (phase === PHASE.ERROR) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+      <div className="min-h-screen flex items-center justify-center bg-ink-50 px-4">
         <div className="card max-w-md w-full text-center">
           <div className="text-4xl mb-3">⚠️</div>
-          <h2 className="text-lg font-semibold text-gray-800 mb-2">Something went wrong</h2>
-          <p className="text-gray-500 text-sm">{error}</p>
+          <h2 className="text-lg font-semibold text-ink-800 mb-2">Something went wrong</h2>
+          <p className="text-ink-500 text-sm">{error}</p>
         </div>
       </div>
     );
@@ -147,15 +147,15 @@ export default function TakeAssessment() {
   // ── Final: submission confirmation (no scores shown to candidates) ──
   if (phase === PHASE.FINAL) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center py-10 px-4">
+      <div className="min-h-screen bg-ink-50 flex items-center justify-center py-10 px-4">
         <div className="max-w-md w-full">
           <div className="card text-center">
             <div className="text-5xl mb-3">🎉</div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">Assessment Submitted!</h1>
-            <p className="text-gray-600 mb-4">
+            <h1 className="text-2xl font-bold text-ink-900 mb-2">Assessment Submitted!</h1>
+            <p className="text-ink-600 mb-4">
               Thank you for completing the assessment. Your responses have been recorded successfully.
             </p>
-            <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-700">
+            <div className="p-4 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm text-cobalt-700">
               The recruiter will review your submission and follow up with your results.
               You may now close this page.
             </div>
@@ -170,21 +170,21 @@ export default function TakeAssessment() {
   const isLast = questionIndex === questions.length - 1;
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-ink-50 flex flex-col">
       {sessionId && <ProctorCam assessmentId={id} sessionId={sessionId} />}
       {/* Top bar */}
-      <header className="bg-white border-b border-gray-200 px-4 py-3">
+      <header className="bg-white border-b border-ink-200 px-4 py-3">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div className="space-y-1 flex-1 mr-6">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-gray-800">{topicName}</span>
-              <span className="text-gray-400">·</span>
-              <span className="text-xs text-gray-500">Topic {topicIndex + 1}/{totalTopics}</span>
+              <span className="text-sm font-semibold text-ink-800">{topicName}</span>
+              <span className="text-ink-400">·</span>
+              <span className="text-xs text-ink-500">Topic {topicIndex + 1}/{totalTopics}</span>
             </div>
             <ProgressBar current={questionsAnswered + 1} total={totalQuestions} />
           </div>
-          <div className="text-xs text-gray-500 text-right">
-            <span className="font-medium text-gray-800">Q{questionIndex + 1}</span>/10
+          <div className="text-xs text-ink-500 text-right">
+            <span className="font-medium text-ink-800">Q{questionIndex + 1}</span>/10
           </div>
         </div>
       </header>
@@ -196,7 +196,7 @@ export default function TakeAssessment() {
             {/* Timer + question number */}
             <div className="flex items-start justify-between mb-6 gap-4">
               <div className="flex-1">
-                <span className="inline-block text-xs font-semibold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full mb-3">
+                <span className="inline-block text-xs font-semibold text-cobalt-600 bg-cobalt-50 px-2.5 py-1 rounded-full mb-3">
                   Question {questionIndex + 1} of {questions.length}
                 </span>
               </div>
@@ -232,10 +232,10 @@ export default function TakeAssessment() {
                 key={i}
                 className={`w-2 h-2 rounded-full transition-colors ${
                   i < questionIndex
-                    ? (answersRef.current[i] !== null ? 'bg-blue-500' : 'bg-gray-300')
+                    ? (answersRef.current[i] !== null ? 'bg-cobalt-500' : 'bg-ink-300')
                     : i === questionIndex
-                    ? 'bg-blue-600 w-4'
-                    : 'bg-gray-200'
+                    ? 'bg-cobalt-600 w-4'
+                    : 'bg-ink-200'
                 }`}
               />
             ))}
