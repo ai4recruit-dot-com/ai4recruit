@@ -285,8 +285,138 @@ function OfferModal({ session, assessmentId, position, onClose }) {
   );
 }
 
+function Stat({ label, value, sub, color }) {
+  return (
+    <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+      <p className="text-[11px] text-gray-500">{label}</p>
+      <p className={`text-lg font-bold ${color || 'text-gray-900'}`}>{value}</p>
+      {sub && <p className="text-[11px] text-gray-400">{sub}</p>}
+    </div>
+  );
+}
+
+// One MCQ question with the candidate's answer vs. the correct answer + why.
+function QuestionReview({ r, index }) {
+  const opts = r.options || [];
+  const answered = Number.isInteger(r.selectedAnswer) && r.selectedAnswer >= 0;
+  return (
+    <div className="rounded-lg border border-gray-200 p-3">
+      <div className="flex items-start gap-2 mb-2">
+        <span className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded-full text-white text-[11px] flex items-center justify-center ${r.isCorrect ? 'bg-green-500' : 'bg-red-500'}`}>
+          {r.isCorrect ? '✓' : '✗'}
+        </span>
+        <p className="text-sm font-medium text-gray-900">{index}. {r.question}</p>
+      </div>
+      <div className="space-y-1.5 ml-7">
+        {opts.map((opt, oi) => {
+          const isCorrect = oi === r.correctAnswer;
+          const isSelected = oi === r.selectedAnswer;
+          const cls = isCorrect
+            ? 'bg-green-50 border-green-300 text-green-800'
+            : isSelected
+              ? 'bg-red-50 border-red-300 text-red-800'
+              : 'bg-white border-gray-200 text-gray-600';
+          return (
+            <div key={oi} className={`flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded border ${cls}`}>
+              <span>{opt}</span>
+              <span className="flex gap-1 flex-shrink-0">
+                {isSelected && <span className="px-1.5 py-0.5 rounded-full border border-current text-[10px]">Their answer</span>}
+                {isCorrect && <span className="px-1.5 py-0.5 rounded-full border border-current text-[10px]">Correct</span>}
+              </span>
+            </div>
+          );
+        })}
+        {!answered && <p className="text-xs text-red-600">No answer submitted (timed out or skipped).</p>}
+        {r.explanation && <p className="text-xs text-gray-500 mt-1"><span className="font-medium text-gray-600">Why:</span> {r.explanation}</p>}
+      </div>
+    </div>
+  );
+}
+
+// Full, in-depth breakdown of one candidate's attempt.
+function CandidateAnalysisModal({ session, position, onClose }) {
+  const p = pct(session.totalScore, session.totalPossible);
+  const g = grade(p);
+  const topics = session.topicResults || [];
+  const mcqTopics = topics.filter(t => t.type !== 'code');
+  const codeTopics = topics.filter(t => t.type === 'code');
+  let totalQ = 0, correctQ = 0;
+  for (const t of mcqTopics) for (const r of (t.results || [])) { totalQ++; if (r.isCorrect) correctQ++; }
+  const mins = session.startedAt && session.completedAt
+    ? Math.max(1, Math.round((new Date(session.completedAt) - new Date(session.startedAt)) / 60000))
+    : null;
+  const { rows: proctorRows, total: proctorTotal } = proctorSummary(session.proctoring);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-xl shadow-xl max-w-3xl w-full my-6" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 sticky top-0 bg-white rounded-t-xl z-10">
+          <div>
+            <h3 className="font-semibold text-gray-900">{session.candidateName}</h3>
+            <p className="text-xs text-gray-500">{session.candidateEmail} · {position}</p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+        </div>
+
+        <div className="p-5 space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Stat label="Overall score" value={`${p}%`} sub={`${session.totalScore}/${session.totalPossible} pts`} color={g.color} />
+            <Stat label="Result" value={g.label} color={g.color} />
+            <Stat label="MCQ accuracy" value={totalQ ? `${Math.round(correctQ / totalQ * 100)}%` : '—'} sub={`${correctQ}/${totalQ} correct`} />
+            <Stat label="Time taken" value={mins ? `${mins} min` : '—'} sub={session.completedAt ? new Date(session.completedAt).toLocaleDateString() : ''} />
+          </div>
+
+          <div className="rounded-lg border border-gray-200 p-3">
+            <p className="text-sm font-semibold text-gray-900 mb-1.5">Integrity</p>
+            {proctorTotal === 0 ? (
+              <p className="text-xs text-gray-500">No integrity flags recorded.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {proctorRows.map(r => (
+                  <span key={r.type} className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">{r.label}: {r.count}</span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {mcqTopics.map((t, ti) => (
+            <div key={ti}>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="font-semibold text-gray-900 text-sm">{t.topicName}</h4>
+                <span className="text-xs text-gray-500">{t.score}/{t.total} correct</span>
+              </div>
+              <div className="space-y-2">
+                {(t.results || []).map((r, ri) => <QuestionReview key={ri} r={r} index={ri + 1} />)}
+                {(!t.results || t.results.length === 0) && <p className="text-xs text-gray-400">No per-question detail stored for this topic.</p>}
+              </div>
+            </div>
+          ))}
+
+          {codeTopics.map((t, ti) => (
+            <div key={`c${ti}`}>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="font-semibold text-gray-900 text-sm">{t.topicName} <span className="text-purple-600 text-xs">· code</span></h4>
+                <span className="text-xs text-gray-500">{t.score}/{t.total} tests{typeof t.aiScore === 'number' ? ` · AI ${t.aiScore}%` : ''}</span>
+              </div>
+              <div className="space-y-2">
+                {(t.challengeResults || []).map((c, ci) => (
+                  <div key={ci} className="rounded-lg border border-gray-200 p-3 text-xs flex items-center justify-between">
+                    <span className="font-medium text-gray-800">{c.title}</span>
+                    <span className="text-gray-500">{c.passedTests}/{c.totalTests} tests{c.aiScore ? ` · AI ${c.aiScore.overall ?? c.aiScore}%` : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CandidateCard({ session, assessmentId, position }) {
   const [expanded, setExpanded] = useState(false);
+  const [showAnalysis, setShowAnalysis] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [showInterview, setShowInterview] = useState(false);
   const [showOffer, setShowOffer] = useState(false);
@@ -311,10 +441,10 @@ function CandidateCard({ session, assessmentId, position }) {
     <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
       <div className="p-4">
         <div className="flex items-start justify-between mb-3">
-          <div>
-            <p className="font-semibold text-gray-900 text-sm">{session.candidateName}</p>
+          <button type="button" onClick={() => setShowAnalysis(true)} className="text-left group" title="View full analysis">
+            <p className="font-semibold text-gray-900 text-sm group-hover:text-blue-600 transition-colors">{session.candidateName}</p>
             <p className="text-xs text-gray-500">{session.candidateEmail}</p>
-          </div>
+          </button>
           {session.status === 'completed' && (
             <div className="flex items-center gap-1.5">
               <IntegrityBadge proctoring={session.proctoring} />
@@ -332,7 +462,14 @@ function CandidateCard({ session, assessmentId, position }) {
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setShowAnalysis(true)}
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                Full analysis →
+              </button>
+              <span className="text-gray-300">·</span>
               <button
                 onClick={() => setExpanded(e => !e)}
                 className="text-xs text-blue-600 hover:underline"
@@ -398,6 +535,9 @@ function CandidateCard({ session, assessmentId, position }) {
             )}
             {showProctor && (
               <ProctoringModal session={session} onClose={() => setShowProctor(false)} />
+            )}
+            {showAnalysis && (
+              <CandidateAnalysisModal session={session} position={position} onClose={() => setShowAnalysis(false)} />
             )}
           </>
         )}
@@ -510,19 +650,25 @@ export default function Pipeline() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-8">
-        <div className="flex gap-5 items-start">
-          <Column title="Invited" color="bg-gray-400" count={invited.length}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+          <Column title="Invited" color="bg-gray-400" count={invited.length + inProgress.length}>
             {invited.map((inv, i) => (
-              <div key={i} className="bg-white border border-gray-200 rounded-xl shadow-sm p-4">
+              <div key={`inv-${i}`} className="bg-white border border-gray-200 rounded-xl shadow-sm p-4">
                 <p className="font-semibold text-gray-900 text-sm">{inv.candidateName}</p>
                 <p className="text-xs text-gray-500">{inv.candidateEmail}</p>
                 <p className="text-xs text-gray-400 mt-2">Invited {new Date(inv.invitedAt).toLocaleDateString()} · awaiting start</p>
               </div>
             ))}
-          </Column>
-
-          <Column title="In Progress" color="bg-yellow-400" count={inProgress.length}>
-            {inProgress.map(s => <CandidateCard key={s.id} session={s} assessmentId={id} position={assessment.position} />)}
+            {inProgress.map(s => (
+              <div key={s.id} className="bg-white border border-gray-200 rounded-xl shadow-sm p-4">
+                <p className="font-semibold text-gray-900 text-sm">{s.candidateName}</p>
+                <p className="text-xs text-gray-500">{s.candidateEmail}</p>
+                <p className="text-xs text-amber-600 mt-2 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  In progress · started {new Date(s.startedAt).toLocaleDateString()}
+                </p>
+              </div>
+            ))}
           </Column>
 
           <Column title="Completed" color="bg-green-500" count={completed.length}>
