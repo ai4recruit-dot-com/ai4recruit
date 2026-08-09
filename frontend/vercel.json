@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://skill-asessment-backend.onrender.com/api/$1"
+      "destination": "https://ai4recruit-backend-student.onrender.com/api/$1"
     },
     {
       "source": "/(.*)",
