@@ -15,8 +15,16 @@ export async function sendEmail({ to, subject, html }) {
     return { sent: false, reason: 'no_api_key' };
   }
   try {
-    const result = await resend.emails.send({ from: FROM, to, subject, html });
-    return { sent: true, id: result?.data?.id || null };
+    // The Resend SDK returns { data, error } and does NOT throw on API errors
+    // (unverified domain, restricted recipient, bad key). We must check `error`
+    // ourselves — otherwise a rejected send is reported as a success.
+    const { data, error } = await resend.emails.send({ from: FROM, to, subject, html });
+    if (error) {
+      const reason = error.message || error.name || 'Email provider rejected the send';
+      console.error(`[mailer] send to ${to} rejected:`, reason);
+      return { sent: false, reason };
+    }
+    return { sent: true, id: data?.id || null };
   } catch (err) {
     console.error('[mailer] send failed:', err.message);
     return { sent: false, reason: err.message };
