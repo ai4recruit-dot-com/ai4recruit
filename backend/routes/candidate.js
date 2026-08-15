@@ -106,6 +106,7 @@ router.get('/:id', async (req, res) => {
       id: assessment.id,
       position: assessment.position,
       expiresAt: assessment.expiresAt || null,
+      cameraEnabled: assessment.cameraEnabled !== false,
       topics: assessment.topics.map((t, i) => ({
         index: i,
         name: t.name,
@@ -314,7 +315,7 @@ router.post('/:id/sessions', async (req, res) => {
       totalScore: 0,
       totalPossible: 0,
       proctoring: {
-        enabled: true,
+        enabled: assessment.cameraEnabled !== false,
         snapshots: [],       // { at, image } data URLs (throttled)
         events: [],          // { at, type } e.g. tab-blur, fullscreen-exit
         tabSwitches: 0,

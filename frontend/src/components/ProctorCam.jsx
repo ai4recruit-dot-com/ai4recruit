@@ -7,8 +7,14 @@ import { candidateAPI } from '../api.js';
  *   - leaving the assessment: tab switch, window blur/minimise, fullscreen exit
  *   - copy / paste / right-click
  *   - camera issues: covered/dark camera, no person, more than one person
+ *   - head position: a bounding box is drawn over the detected head and a
+ *     rough estimate of where they're looking flags sustained deviation
  * Every event is sent to the backend so the recruiter sees what happened and how
  * often. It never blocks the candidate — it only warns and records.
+ *
+ * When `cameraEnabled` is false (recruiter turned camera proctoring off for this
+ * assessment), the camera is never requested and nothing camera-related runs —
+ * only the behavioural checks (tab switch, copy/paste, fullscreen) stay active.
  */
 
 const MESSAGES = {
@@ -21,21 +27,46 @@ const MESSAGES = {
   'no-face': 'No face detected — please stay visible to the camera.',
   'multiple-faces': 'More than one person is visible to the camera.',
   'camera-dark': 'Your camera is dark or covered.',
+  'head-deviation': 'Please face the camera directly — you are looking away too much.',
 };
 
 // Face-detection model weights, served from a CDN. If this fails to load the
 // face checks are simply skipped — the rest of proctoring still works.
 const FACE_MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
 
-export default function ProctorCam({ assessmentId, sessionId }) {
+// Maps a face-api detection box (in the video's native pixel space) onto the
+// canvas overlaid on the displayed video. The video uses object-cover, so the
+// two don't share a simple scale — this replicates cover's crop math.
+function drawFaceBox(canvas, video, box, color) {
+  const dw = video.clientWidth, dh = video.clientHeight;
+  if (!canvas || !dw || !dh) return;
+  if (canvas.width !== dw) canvas.width = dw;
+  if (canvas.height !== dh) canvas.height = dh;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, dw, dh);
+  if (!box) return;
+  const vw = video.videoWidth || 320, vh = video.videoHeight || 240;
+  const scale = Math.max(dw / vw, dh / vh);
+  const rw = vw * scale, rh = vh * scale;
+  const ox = (dw - rw) / 2, oy = (dh - rh) / 2;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(box.x * scale + ox, box.y * scale + oy, box.width * scale, box.height * scale);
+}
+
+export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = true }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const overlayCanvasRef = useRef(null);
   const streamRef = useRef(null);
   const faceapiRef = useRef(null);
   const faceReadyRef = useRef(false);
+  const landmarksReadyRef = useRef(false);
 
   const [status, setStatus] = useState('starting'); // starting | live | denied
   const [flags, setFlags] = useState(0);
+  const [headTurns, setHeadTurns] = useState(0);
+  const [headDeviating, setHeadDeviating] = useState(false);
   const [warning, setWarning] = useState(null); // { type, message, ts }
 
   // Report a violation: warn the candidate, send the event, and attach an
@@ -63,8 +94,9 @@ export default function ProctorCam({ assessmentId, sessionId }) {
     return () => clearTimeout(t);
   }, [warning]);
 
-  // Acquire the camera.
+  // Acquire the camera (skipped entirely when camera proctoring is off).
   useEffect(() => {
+    if (!cameraEnabled) return;
     let cancelled = false;
     (async () => {
       try {
@@ -84,24 +116,27 @@ export default function ProctorCam({ assessmentId, sessionId }) {
       cancelled = true;
       if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
     };
-  }, []);
+  }, [cameraEnabled]);
 
-  // Load the face-detection model once (best effort).
+  // Load the face-detection + landmark models once (best effort).
   useEffect(() => {
+    if (!cameraEnabled) return;
     let cancelled = false;
     (async () => {
       try {
         const faceapi = await import('@vladmandic/face-api');
         await faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_URL);
+        await faceapi.nets.faceLandmark68TinyNet.loadFromUri(FACE_MODEL_URL);
         if (cancelled) return;
         faceapiRef.current = faceapi;
         faceReadyRef.current = true;
+        landmarksReadyRef.current = true;
       } catch {
-        // Face checks unavailable — behavioural + darkness checks still run.
+        // Face + head-pose checks unavailable — behavioural checks still run.
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [cameraEnabled]);
 
   // Baseline snapshots every 20s for a visual record.
   useEffect(() => {
@@ -172,7 +207,64 @@ export default function ProctorCam({ assessmentId, sessionId }) {
     return () => clearInterval(iv);
   }, [status, reportViolation]);
 
-  // Behavioural events.
+  // Head-pose tracking every 1s: draws a bounding box over the head and flags
+  // sustained deviation. This is a lightweight proxy, not a real 3D pose
+  // estimate — it looks at where the nose tip sits inside the face box
+  // (centred when facing the camera, shifted toward an edge when the head
+  // turns or tilts) since a proper pose solve needs camera calibration we
+  // don't have in the browser.
+  useEffect(() => {
+    if (status !== 'live' || !cameraEnabled) return;
+    const state = { deviated: false };
+    let devStreak = 0, okStreak = 0;
+
+    const iv = setInterval(async () => {
+      const video = videoRef.current;
+      const overlay = overlayCanvasRef.current;
+      if (!video || !overlay || video.readyState < 2 || !landmarksReadyRef.current) return;
+
+      try {
+        const faceapi = faceapiRef.current;
+        const result = await faceapi
+          .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+          .withFaceLandmarks(true);
+
+        if (!result) {
+          drawFaceBox(overlay, video, null);
+          return;
+        }
+
+        const { detection, landmarks } = result;
+        const box = detection.box;
+        const nose = landmarks.getNose();
+        const noseTip = nose[Math.floor(nose.length / 2)];
+        const hRatio = (noseTip.x - box.x) / box.width;
+        const vRatio = (noseTip.y - box.y) / box.height;
+        const isDeviated = hRatio < 0.32 || hRatio > 0.68 || vRatio < 0.32 || vRatio > 0.78;
+
+        devStreak = isDeviated ? devStreak + 1 : 0;
+        okStreak = isDeviated ? 0 : okStreak + 1;
+
+        if (devStreak >= 2 && !state.deviated) {
+          state.deviated = true;
+          setHeadDeviating(true);
+          setHeadTurns(n => n + 1);
+          reportViolation('head-deviation');
+        } else if (okStreak >= 2 && state.deviated) {
+          state.deviated = false;
+          setHeadDeviating(false);
+        }
+
+        drawFaceBox(overlay, video, box, state.deviated ? '#ef4444' : '#22c55e');
+      } catch {
+        // ignore a failed frame
+      }
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [status, cameraEnabled, reportViolation]);
+
+  // Behavioural events — these run regardless of camera proctoring, since they
+  // don't need the webcam at all.
   useEffect(() => {
     const onVisibility = () => { if (document.hidden) reportViolation('tab-hidden'); };
     // Only count a window blur that isn't already a tab-hidden (avoids double counting on minimise).
@@ -216,25 +308,36 @@ export default function ProctorCam({ assessmentId, sessionId }) {
         </div>
       )}
 
-      {/* Live camera widget */}
-      <div className="fixed bottom-4 right-4 z-50">
-        <div className="bg-white rounded-xl shadow-lg border border-ink-200 overflow-hidden w-40">
-          <div className="relative bg-black">
-            <video ref={videoRef} muted playsInline className="w-full h-28 object-cover" />
-            <canvas ref={canvasRef} className="hidden" />
-            <div className="absolute top-1 left-1 flex items-center gap-1">
-              <span className={`w-2 h-2 rounded-full ${status === 'live' ? 'bg-red-500 animate-pulse' : 'bg-ink-400'}`} />
-              <span className="text-[10px] text-white font-medium drop-shadow">
-                {status === 'live' ? 'REC' : status === 'denied' ? 'No cam' : '...'}
+      {/* Live camera widget — hidden entirely when camera proctoring is off */}
+      {cameraEnabled && (
+        <div className="fixed bottom-4 right-4 z-50">
+          <div className="bg-white rounded-xl shadow-lg border border-ink-200 overflow-hidden w-40">
+            <div className="relative bg-black">
+              <video ref={videoRef} muted playsInline className="w-full h-28 object-cover" />
+              <canvas ref={canvasRef} className="hidden" />
+              <canvas ref={overlayCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+              {headDeviating && (
+                <div className="absolute inset-0 border-2 border-red-500 animate-pulse pointer-events-none" />
+              )}
+              <div className="absolute top-1 left-1 flex items-center gap-1">
+                <span className={`w-2 h-2 rounded-full ${status === 'live' ? 'bg-red-500 animate-pulse' : 'bg-ink-400'}`} />
+                <span className="text-[10px] text-white font-medium drop-shadow">
+                  {status === 'live' ? 'REC' : status === 'denied' ? 'No cam' : '...'}
+                </span>
+              </div>
+            </div>
+            <div className="px-2 py-1 text-[10px] text-ink-500 flex items-center justify-between">
+              <span>Proctoring</span>
+              <span className="flex items-center gap-1.5">
+                {headTurns > 0 && (
+                  <span className="text-red-600 font-medium">{headTurns} turn{headTurns !== 1 ? 's' : ''}</span>
+                )}
+                {flags > 0 && <span className="text-amber-600 font-medium">{flags} flag{flags !== 1 ? 's' : ''}</span>}
               </span>
             </div>
           </div>
-          <div className="px-2 py-1 text-[10px] text-ink-500 flex items-center justify-between">
-            <span>Proctoring</span>
-            {flags > 0 && <span className="text-amber-600 font-medium">{flags} flag{flags !== 1 ? 's' : ''}</span>}
-          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }

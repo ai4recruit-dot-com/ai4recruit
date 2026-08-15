@@ -160,6 +160,7 @@ router.post('/', async (req, res) => {
     instructions,
     passingScore,
     jobDescription,
+    cameraEnabled,
   } = req.body;
 
   if (!position || !Array.isArray(topics) || topics.length === 0) {
@@ -211,6 +212,7 @@ router.post('/', async (req, res) => {
         passingScore === undefined || passingScore === null || passingScore === ''
           ? null
           : Math.min(100, Math.max(0, Number(passingScore))),
+      cameraEnabled: cameraEnabled !== false,
       topics: topicsWithQuestions,
       setCount: NUM_SETS,
       sessions: [],
@@ -240,6 +242,7 @@ router.get('/:id', async (req, res) => {
       difficulty: assessment.difficulty || null,
       instructions: assessment.instructions || null,
       passingScore: assessment.passingScore ?? null,
+      cameraEnabled: assessment.cameraEnabled !== false,
       createdAt: assessment.createdAt,
       topics: assessment.topics.map(t => ({
         name: t.name,

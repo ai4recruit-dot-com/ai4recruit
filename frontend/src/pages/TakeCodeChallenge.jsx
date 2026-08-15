@@ -191,7 +191,9 @@ export default function TakeCodeChallenge() {
 
   return (
     <div className="h-screen flex flex-col bg-ink-900 overflow-hidden">
-      {sessionId && <ProctorCam assessmentId={id} sessionId={sessionId} />}
+      {sessionId && (
+        <ProctorCam assessmentId={id} sessionId={sessionId} cameraEnabled={assessment.cameraEnabled !== false} />
+      )}
       {/* Header */}
       <header className="bg-ink-800 border-b border-ink-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3">

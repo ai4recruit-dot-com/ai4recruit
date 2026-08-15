@@ -257,6 +257,7 @@ export default function CreateAssessment() {
   const [yearsOfExperience, setYearsOfExperience] = useState(3);
   const [instructions, setInstructions] = useState('');
   const [passingScore, setPassingScore] = useState('');
+  const [cameraEnabled, setCameraEnabled] = useState(true);
   const [skills, setSkills] = useState([newMcqSkill()]);
   const [expiresAt, setExpiresAt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -394,6 +395,7 @@ export default function CreateAssessment() {
         instructions: instructions.trim() || undefined,
         passingScore: passingScore === '' ? undefined : Number(passingScore),
         jobDescription: jobDescription || undefined,
+        cameraEnabled,
         topics,
         expiresAt: expiresAt || null,
       });
@@ -588,6 +590,31 @@ export default function CreateAssessment() {
                   </div>
                   <p className="text-xs text-ink-500 mt-1">Threshold shown on candidate results.</p>
                 </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 p-3 bg-ink-50 rounded-lg border border-ink-200">
+                <div>
+                  <p className="text-sm font-medium text-ink-800">Camera Proctoring</p>
+                  <p className="text-xs text-ink-500 mt-0.5">
+                    When on, candidates must grant webcam access. Their head position is tracked and
+                    flagged if they look away from the screen too much.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={cameraEnabled}
+                  onClick={() => setCameraEnabled(v => !v)}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
+                    cameraEnabled ? 'bg-cobalt-600' : 'bg-ink-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      cameraEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
               </div>
 
               <div>

@@ -35,6 +35,7 @@ const EVENT_LABELS = {
   'no-face': 'No face detected',
   'multiple-faces': 'Multiple people',
   'camera-dark': 'Camera dark / covered',
+  'head-deviation': 'Looked away from camera',
   'tab-blur': 'Tab switch / blur', // legacy
 };
 

@@ -210,7 +210,11 @@ export default function CandidateHome() {
           </div>
 
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700 mb-5">
-            <strong>Proctored assessment:</strong> This test verifies your email with a one-time code and requires webcam access. Your camera will capture periodic snapshots and tab-switching is monitored for integrity. Each question is timed and auto-submits when time runs out.
+            <strong>Proctored assessment:</strong> This test verifies your email with a one-time code
+            {assessment.cameraEnabled !== false
+              ? ' and requires webcam access. Your camera will capture periodic snapshots, track your head position, and tab-switching is monitored for integrity.'
+              : ', and tab-switching is monitored for integrity.'}
+            {' '}Each question is timed and auto-submits when time runs out.
           </div>
 
           {/* Step 0: instructions + required agreement */}
@@ -221,7 +225,11 @@ export default function CandidateHome() {
                 <ul className="list-disc pl-5 space-y-2 text-sm text-ink-700">
                   <li><strong>This assessment can be taken only once.</strong> Once you begin, you cannot restart or re-attempt it, so make sure you are ready before starting.</li>
                   <li>You will verify your email with a one-time code before you can begin.</li>
-                  <li>This is a <strong>proctored</strong> assessment: your webcam will capture periodic snapshots and tab-switching is monitored for integrity.</li>
+                  {assessment.cameraEnabled !== false ? (
+                    <li>This is a <strong>proctored</strong> assessment: your webcam will capture periodic snapshots, track your head position, and tab-switching is monitored for integrity.</li>
+                  ) : (
+                    <li>This is a <strong>proctored</strong> assessment: tab-switching and copy/paste are monitored for integrity. A webcam is not required.</li>
+                  )}
                   <li>Each question is <strong>timed</strong> and auto-submits when time runs out. You cannot return to a previous question.</li>
                   <li>Ensure a stable internet connection and a quiet environment before you start.</li>
                   <li>Do not refresh, close, or navigate away from the page during the assessment.</li>
@@ -345,23 +353,13 @@ export default function CandidateHome() {
             </form>
           )}
 
-          {/* Step 3: camera consent */}
+          {/* Step 3: camera consent (skipped entirely when the recruiter has camera proctoring off) */}
           {step === 'consent' && (
             <div className="space-y-4">
-              <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
-                ✓ Email verified. One last step: enable your webcam to begin.
-              </div>
-              {!camReady ? (
-                <>
-                  <button type="button" onClick={enableCamera} className="btn-primary w-full py-3 text-base">
-                    Enable Camera
-                  </button>
-                  {camError && <p className="text-sm text-red-600">{camError}</p>}
-                </>
-              ) : (
+              {assessment.cameraEnabled === false ? (
                 <>
                   <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
-                    ✓ Camera ready. Snapshots will be captured during the test.
+                    ✓ Email verified. You're ready to begin — no webcam is required for this assessment.
                   </div>
                   <button
                     type="button"
@@ -371,6 +369,34 @@ export default function CandidateHome() {
                   >
                     {submitting ? 'Starting...' : 'Start Assessment →'}
                   </button>
+                </>
+              ) : (
+                <>
+                  <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+                    ✓ Email verified. One last step: enable your webcam to begin.
+                  </div>
+                  {!camReady ? (
+                    <>
+                      <button type="button" onClick={enableCamera} className="btn-primary w-full py-3 text-base">
+                        Enable Camera
+                      </button>
+                      {camError && <p className="text-sm text-red-600">{camError}</p>}
+                    </>
+                  ) : (
+                    <>
+                      <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+                        ✓ Camera ready. Snapshots will be captured during the test.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleStart}
+                        disabled={submitting}
+                        className="btn-primary w-full py-3 text-base"
+                      >
+                        {submitting ? 'Starting...' : 'Start Assessment →'}
+                      </button>
+                    </>
+                  )}
                 </>
               )}
             </div>

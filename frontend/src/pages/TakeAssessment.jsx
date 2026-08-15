@@ -171,7 +171,9 @@ export default function TakeAssessment() {
 
   return (
     <div className="min-h-screen bg-ink-50 flex flex-col">
-      {sessionId && <ProctorCam assessmentId={id} sessionId={sessionId} />}
+      {sessionId && (
+        <ProctorCam assessmentId={id} sessionId={sessionId} cameraEnabled={assessment.cameraEnabled !== false} />
+      )}
       {/* Top bar */}
       <header className="bg-white border-b border-ink-200 px-4 py-3">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
