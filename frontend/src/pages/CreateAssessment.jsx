@@ -270,6 +270,8 @@ export default function CreateAssessment() {
   const [jdParsing, setJdParsing] = useState(false);
   const [jdError, setJdError] = useState('');
   const [jdBlock, setJdBlock] = useState({ count: 10, timePerQuestion: 60, difficulty: { easy: 3, medium: 4, hard: 3 } });
+  const [jdPasteMode, setJdPasteMode] = useState(false);
+  const [jdPasteText, setJdPasteText] = useState('');
 
   const hasJd = !!jobDescription;
   const jdCount = hasJd ? (Number(jdBlock.count) || 0) : 0;
@@ -306,17 +308,37 @@ export default function CreateAssessment() {
         // so the recruiter isn't forced to name a skill they don't need.
         setSkills(prev => prev.filter(k => k.name.trim()));
       }
-    } catch {
+    } catch (err) {
+      // Surfaced only in the console — the recruiter sees the message below —
+      // but without this, a real failure (worker load, corrupt file) was
+      // indistinguishable from "this PDF has no text layer".
+      console.error('[JD PDF] extraction failed:', err);
       setJdError('Failed to read that PDF. Please try another file.');
     } finally {
       setJdParsing(false);
     }
   }
 
+  // Fallback for PDFs with no extractable text layer (scans, or text converted
+  // to outlines by some design tools) — lets the recruiter paste the JD
+  // instead of being blocked entirely.
+  function usePastedJd() {
+    const clean = jdPasteText.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    if (clean.length < 30) return;
+    setJobDescription(clean.slice(0, JD_MAX_CHARS));
+    setJdFileName('Pasted text');
+    setJdPasteMode(false);
+    setJdPasteText('');
+    setJdError('');
+    setSkills(prev => prev.filter(k => k.name.trim()));
+  }
+
   function clearJd() {
     setJobDescription('');
     setJdFileName('');
     setJdError('');
+    setJdPasteMode(false);
+    setJdPasteText('');
     // Without a JD you need at least one skill — put a blank row back if empty.
     setSkills(prev => (prev.length === 0 ? [newMcqSkill()] : prev));
   }
@@ -473,11 +495,41 @@ export default function CreateAssessment() {
             </p>
 
             {!hasJd ? (
-              <label className="flex flex-col items-center justify-center gap-1 border-2 border-dashed border-ink-200 rounded-lg py-6 cursor-pointer text-ink-500 hover:border-cobalt-300 hover:text-cobalt-600 transition-colors text-sm font-medium">
-                <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={handleJdFile} disabled={jdParsing} />
-                {jdParsing ? 'Reading PDF…' : '↑ Upload job description PDF'}
-                {!jdParsing && <span className="text-xs font-normal text-ink-400">PDF, up to 10 MB</span>}
-              </label>
+              <>
+                <label className="flex flex-col items-center justify-center gap-1 border-2 border-dashed border-ink-200 rounded-lg py-6 cursor-pointer text-ink-500 hover:border-cobalt-300 hover:text-cobalt-600 transition-colors text-sm font-medium">
+                  <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={handleJdFile} disabled={jdParsing} />
+                  {jdParsing ? 'Reading PDF…' : '↑ Upload job description PDF'}
+                  {!jdParsing && <span className="text-xs font-normal text-ink-400">PDF, up to 10 MB</span>}
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setJdPasteMode(v => !v)}
+                  className="mt-2 text-xs font-medium text-cobalt-600 hover:underline"
+                >
+                  {jdPasteMode ? '← Upload a PDF instead' : "Can't upload a PDF? Paste the text instead →"}
+                </button>
+
+                {jdPasteMode && (
+                  <div className="mt-3 space-y-2">
+                    <textarea
+                      value={jdPasteText}
+                      onChange={e => setJdPasteText(e.target.value)}
+                      rows={6}
+                      placeholder="Paste the job description text here…"
+                      className="input resize-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={usePastedJd}
+                      disabled={jdPasteText.trim().length < 30}
+                      className="btn-secondary text-sm"
+                    >
+                      Use this text
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between p-3 bg-ink-50 rounded-lg border border-ink-200 text-sm">

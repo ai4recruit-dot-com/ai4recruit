@@ -236,12 +236,7 @@ export default function Landing() {
                 Open dashboard
               </Link>
             ) : (
-              <>
-                <Link to="/login" className="btn-ghost">Sign in</Link>
-                <Link to="/signup" className="btn-primary btn-sm sm:px-5 sm:py-2.5 sm:text-sm">
-                  Start free
-                </Link>
-              </>
+              <Link to="/login" className="btn-ghost">Sign in</Link>
             )}
           </nav>
         </div>
@@ -273,12 +268,13 @@ export default function Landing() {
                 answer attached.
               </p>
 
-              <div className="mt-8 flex flex-wrap items-center gap-3">
-                <Link to={signedIn ? '/recruiter' : '/signup'} className="btn-primary btn-lg">
-                  {signedIn ? 'Open dashboard' : 'Start free'} <ArrowRightIcon />
-                </Link>
-                <Link to="/pricing" className="btn-secondary btn-lg">See plans</Link>
-              </div>
+              {signedIn && (
+                <div className="mt-8 flex flex-wrap items-center gap-3">
+                  <Link to="/recruiter" className="btn-primary btn-lg">
+                    Open dashboard <ArrowRightIcon />
+                  </Link>
+                </div>
+              )}
 
               <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-500">
                 {['No card required', 'Pricing published', 'Candidate data exportable'].map(item => (
@@ -356,15 +352,15 @@ export default function Landing() {
             Run your first assessment this afternoon
           </h2>
           <p className="mx-auto mt-4 max-w-lg text-ink-600 text-pretty">
-            Create an account, add a role and its topics, and send the link. The free plan needs no
-            card and no call.
+            Add a role and its topics, and send the link.
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <Link to={signedIn ? '/recruiter' : '/signup'} className="btn-primary btn-lg">
-              {signedIn ? 'Open dashboard' : 'Start free'} <ArrowRightIcon />
-            </Link>
-            <Link to="/pricing" className="btn-secondary btn-lg">Compare plans</Link>
-          </div>
+          {signedIn && (
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <Link to="/recruiter" className="btn-primary btn-lg">
+                Open dashboard <ArrowRightIcon />
+              </Link>
+            </div>
+          )}
         </section>
       </main>
 

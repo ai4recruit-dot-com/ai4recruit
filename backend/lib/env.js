@@ -25,7 +25,7 @@ export const env = {
   judge0Key: process.env.JUDGE0_API_KEY || '',
 
   resendApiKey: process.env.RESEND_API_KEY || '',
-  emailFrom: process.env.EMAIL_FROM || 'AI4RECRUIT <onboarding@resend.dev>',
+  emailFrom: process.env.EMAIL_FROM || 'AI4RECRUIT <hr@ai4sees.com>',
 
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',

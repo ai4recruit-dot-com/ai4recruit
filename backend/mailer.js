@@ -2,7 +2,7 @@ import { Resend } from 'resend';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
-const FROM = process.env.EMAIL_FROM || 'AI4RECRUIT <onboarding@resend.dev>';
+const FROM = process.env.EMAIL_FROM || 'AI4RECRUIT <hr@ai4sees.com>';
 
 /**
  * Send an email via Resend. If no API key is configured, the send is skipped
