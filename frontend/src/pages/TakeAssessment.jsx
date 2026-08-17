@@ -116,8 +116,11 @@ export default function TakeAssessment() {
   if (!sessionId || !assessment) return null;
 
   const totalTopics = assessment.topics.length;
-  const totalQuestions = totalTopics * 10;
-  const questionsAnswered = topicIndex * 10 + questionIndex;
+  // Real per-topic counts, not an assumed fixed size — recruiters can set any
+  // question count per skill.
+  const totalQuestions = assessment.topics.reduce((sum, t) => sum + (t.questionCount || 0), 0);
+  const questionsAnswered =
+    assessment.topics.slice(0, topicIndex).reduce((sum, t) => sum + (t.questionCount || 0), 0) + questionIndex;
 
   // ── Loading ──
   if (phase === PHASE.LOADING) {
@@ -186,7 +189,7 @@ export default function TakeAssessment() {
             <ProgressBar current={questionsAnswered + 1} total={totalQuestions} />
           </div>
           <div className="text-xs text-ink-500 text-right">
-            <span className="font-medium text-ink-800">Q{questionIndex + 1}</span>/10
+            <span className="font-medium text-ink-800">Q{questionIndex + 1}</span>/{questions.length}
           </div>
         </div>
       </header>

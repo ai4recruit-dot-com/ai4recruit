@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { candidateAPI } from '../api.js';
+import { Logo } from '../components/ui.jsx';
+import { brand } from '../config/brand.js';
 
 export default function CandidateHome() {
   const { id } = useParams();
@@ -164,16 +166,21 @@ export default function CandidateHome() {
     );
   }
 
-  const totalQuestions = assessment.topics.length * 10;
-  const totalTime = assessment.topics.reduce((sum, t) => sum + t.timePerQuestion * 10, 0);
+  // Each topic's real question/challenge count, not an assumed fixed size —
+  // recruiters can set any count per skill.
+  const totalQuestions = assessment.topics.reduce((sum, t) => sum + (t.questionCount || 0), 0);
+  const totalTime = assessment.topics.reduce(
+    (sum, t) => sum + (t.type === 'code' ? (t.timeLimit || 0) : t.timePerQuestion * (t.questionCount || 0)),
+    0
+  );
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-cobalt-50 to-cobalt-100 flex items-center justify-center px-4">
       <div className="max-w-lg w-full space-y-6">
         {/* Header card */}
         <div className="card text-center">
-          <div className="w-14 h-14 bg-cobalt-600 rounded-xl flex items-center justify-center text-white font-bold text-xl mx-auto mb-4">SA</div>
-          <h1 className="text-2xl font-bold text-ink-900 mb-1">AI4RECRUIT</h1>
+          <Logo to={null} size="lg" showName={false} className="mx-auto mb-4 justify-center" />
+          <h1 className="text-2xl font-bold text-ink-900 mb-1">{brand.name}</h1>
           <p className="text-ink-500 text-sm">Technical Assessment Platform</p>
         </div>
 
