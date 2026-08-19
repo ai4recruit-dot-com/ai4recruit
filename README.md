@@ -51,7 +51,7 @@ npm run dev:backend    # :5000
 npm run dev:frontend   # :3000  (proxies /api to :5000)
 ```
 
-## How it works
+## How it works ?
 
 **Recruiter.** Sign up, create an assessment (role, seniority, focus area, difficulty mix,
 topics), share the link or invite by email, then read results per candidate with a fairness
