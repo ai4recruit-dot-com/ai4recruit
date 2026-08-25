@@ -5,6 +5,7 @@ import { store } from '../store.js';
 import { generateQuestions } from '../questionGenerator.js';
 import { selectChallenges, getChallengesForTopic } from '../questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
+import { enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures } from '../middleware/plan.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
@@ -151,7 +152,10 @@ async function buildTopics(topics, position, defaults) {
   );
 }
 
-router.post('/', async (req, res) => {
+// Quota is checked and reserved before the route body runs. Generation makes
+// several AI calls and takes tens of seconds, so counting afterwards would
+// leave the whole window open for a second request to slip through.
+router.post('/', requireTopicFeatures, enforceAssessmentQuota, async (req, res) => {
   const {
     position,
     topics,
@@ -318,7 +322,7 @@ router.post('/:id/topics', async (req, res) => {
   }
 });
 
-router.post('/:id/invite', async (req, res) => {
+router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });

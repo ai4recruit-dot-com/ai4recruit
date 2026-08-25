@@ -23,6 +23,11 @@ api.interceptors.request.use((config) => {
     if (token) config.headers.Authorization = `Bearer ${token}`;
     return config;
   }
+  // An explicit Authorization wins. The interview room passes its own
+  // link-scoped token, and overwriting it with whatever recruiter session
+  // happens to be in localStorage would send the wrong credential.
+  if (config.headers?.Authorization) return config;
+
   const token = getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
@@ -33,10 +38,13 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const isCandidate = error.config?._candidate;
+    const isInterview = error.config?._interview;
 
     // Only a recruiter 401 should force a sign-in. Previously any 401 issued a
-    // hard redirect to /login, which threw candidates out of a live assessment.
-    if (status === 401 && !isCandidate) {
+    // hard redirect to /login, which threw candidates out of a live assessment
+    // — and would now do the same to an interview participant who has no
+    // account to sign in with.
+    if (status === 401 && !isCandidate && !isInterview) {
       clearAuth();
       const onAuthPage = ['/login', '/signup', '/'].includes(window.location.pathname);
       if (!onAuthPage) {
@@ -133,8 +141,31 @@ export const candidateOfferAPI = {
 
 // ── Billing ─────────────────────────────────────────────────────────────
 export const billingAPI = {
+  /** Public plan catalogue: amounts, quotas and the Razorpay key id. */
+  getPlans: () => api.get('/billing/plans').then(r => r.data),
+  /** Current plan plus live usage and which plan changes are permitted. */
   getPlan: () => api.get('/billing/plan').then(r => r.data),
+  getUsage: () => api.get('/billing/usage').then(r => r.data),
+  createOrder: (plan) => api.post('/billing/razorpay/order', { plan }).then(r => r.data),
+  verifyPayment: (payload) => api.post('/billing/razorpay/verify', payload).then(r => r.data),
+  /** Downgrade. Refused server-side if the free allowance is already spent. */
+  changePlan: (plan) => api.post('/billing/plan/change', { plan }).then(r => r.data),
+  /** Legacy Stripe checkout, kept for existing subscriptions. */
   createCheckout: (plan) => api.post('/billing/checkout', { plan }).then(r => r.data),
+};
+
+// ── Interview room (link-authenticated, no login) ────────────────────────
+// The token comes from the emailed link and is verified once here; the room
+// then holds a short-lived socket token for the live connection.
+export const interviewRoomAPI = {
+  requestAccess: (roomId, token) =>
+    api.post('/interview/access', { roomId, token }, { _interview: true }).then(r => r.data),
+
+  getIceServers: (socketToken) =>
+    api.get('/interview/ice', {
+      headers: { Authorization: `Bearer ${socketToken}` },
+      _interview: true,
+    }).then(r => r.data),
 };
 
 // ── Interviews ──────────────────────────────────────────────────────────

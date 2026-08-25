@@ -83,17 +83,84 @@ export function requireCandidate(req, res, next) {
   }
 }
 
-/** Verifies a token minted for one interview room + role. */
-export function requireInterviewToken(token) {
-  const payload = jwt.verify(token, env.jwtSecret);
-  if (payload.role !== 'interview') throw new Error('Not an interview token');
+/**
+ * Interview rooms are reached from an emailed link, not from a login. The link
+ * therefore has to carry its own proof: a token scoped to one room and one
+ * participant role, so it grants exactly the access it was minted for.
+ *
+ * Before this existed, /interview/:roomId?role=interviewer took the role from a
+ * query string — anyone holding (or guessing) a room id could walk in as the
+ * interviewer.
+ */
+export function signInterviewToken({ roomId, interviewId, participantRole, name, email, expiresIn = '30d' }) {
+  return jwt.sign(
+    {
+      sub: `${roomId}:${participantRole}`,
+      roomId,
+      interviewId: interviewId || null,
+      participantRole,
+      name: name || participantRole,
+      email: email || null,
+      role: 'interview',
+    },
+    env.jwtSecret,
+    { expiresIn }
+  );
+}
+
+/** Verifies a token minted for one interview room + role. Throws if invalid. */
+export function requireInterviewToken(token, expectedRoomId) {
+  const payload = jwt.verify(String(token || ''), env.jwtSecret);
+  if (payload.role !== 'interview') {
+    throw new Error('Not an interview token');
+  }
+  if (!['interviewer', 'candidate'].includes(payload.participantRole)) {
+    throw new Error('Unknown participant role');
+  }
+  if (expectedRoomId && payload.roomId !== expectedRoomId) {
+    throw new Error('Token is for a different interview room');
+  }
   return payload;
 }
 
-export function signInterviewToken({ roomId, participantRole, name }) {
-  return jwt.sign(
-    { roomId, participantRole, name, role: 'interview' },
-    env.jwtSecret,
-    { expiresIn: '12h' }
-  );
+/**
+ * Express guard for the interview endpoints. Accepts either an interview link
+ * token or a recruiter session token, because the interviewer may open the room
+ * straight from the dashboard rather than from their email.
+ */
+export function requireInterviewAccess(req, res, next) {
+  const token = readToken(req) || req.query.t;
+  if (!token) {
+    return res.status(401).json({ error: 'This interview link is missing its access token.', code: 'NO_TOKEN' });
+  }
+
+  try {
+    const payload = jwt.verify(String(token), env.jwtSecret);
+
+    if (payload.role === 'interview') {
+      const roomId = req.params.roomId || req.body?.roomId;
+      if (roomId && payload.roomId !== roomId) {
+        return res.status(403).json({ error: 'This link is for a different interview room.', code: 'ROOM_MISMATCH' });
+      }
+      req.interview = payload;
+      return next();
+    }
+
+    if (payload.role === 'recruiter') {
+      // Ownership is checked by the route, which has the interview record.
+      req.user = payload;
+      return next();
+    }
+
+    return res.status(403).json({ error: 'This token does not grant interview access.', code: 'WRONG_TOKEN_TYPE' });
+  } catch (err) {
+    const expired = err.name === 'TokenExpiredError';
+    return res.status(401).json({
+      error: expired
+        ? 'This interview link has expired. Ask the interviewer to send a new one.'
+        : 'This interview link is not valid.',
+      code: expired ? 'TOKEN_EXPIRED' : 'TOKEN_INVALID',
+      expired,
+    });
+  }
 }

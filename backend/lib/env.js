@@ -31,6 +31,24 @@ export const env = {
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
   stripePriceGrowth: process.env.STRIPE_PRICE_GROWTH || '',
   stripePriceScale: process.env.STRIPE_PRICE_SCALE || '',
+
+  // Razorpay — the active payment provider. The key id is safe to expose to
+  // the browser (Checkout needs it); the secret signs and verifies orders and
+  // must never leave the server.
+  razorpayKeyId: process.env.RAZORPAY_API_KEY || process.env.RAZORPAY_KEY_ID || '',
+  razorpayKeySecret: process.env.RAZORPAY_API_SECRET || process.env.RAZORPAY_KEY_SECRET || '',
+  razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+
+  // Optional override for the origin handed to the browser for WebSockets.
+  // Set it when the API sits behind a proxy that rewrites Host.
+  publicApiUrl: process.env.PUBLIC_API_URL || '',
+
+  // WebRTC. Google's public STUN is enough for same-network calls, but a
+  // symmetric NAT on either side needs a TURN relay — without one the
+  // interview room connects the socket and then shows two black tiles.
+  turnUrls: (process.env.TURN_URLS || '').split(',').map(s => s.trim()).filter(Boolean),
+  turnUsername: process.env.TURN_USERNAME || '',
+  turnCredential: process.env.TURN_CREDENTIAL || '',
 };
 
 // Comma-separated list so staging + production + local can all be allowed.
@@ -73,6 +91,14 @@ export function envWarnings() {
   }
   if (!env.judge0Key) warn.push('JUDGE0_API_KEY is not set — code challenges cannot be executed.');
   if (!env.resendApiKey) warn.push('RESEND_API_KEY is not set — no email will be delivered (candidate verification codes, invites, offers).');
-  if (!env.stripeSecretKey) warn.push('STRIPE_SECRET_KEY is not set — billing checkout is disabled.');
+  if (!env.razorpayKeyId || !env.razorpayKeySecret) {
+    warn.push('RAZORPAY_API_KEY / RAZORPAY_API_SECRET are not set — plan upgrades are disabled.');
+  } else if (!env.razorpayWebhookSecret) {
+    warn.push('RAZORPAY_WEBHOOK_SECRET is not set — webhook events will be rejected; upgrades still work via client-side verification.');
+  }
+  if (!env.turnUrls.length) {
+    warn.push('TURN_URLS is not set — interview video falls back to STUN only and will fail behind strict NATs.');
+  }
+  if (!env.stripeSecretKey) warn.push('STRIPE_SECRET_KEY is not set — the legacy Stripe checkout is disabled.');
   return warn;
 }

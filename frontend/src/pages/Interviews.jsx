@@ -168,11 +168,11 @@ export default function Interviews() {
         <div className="card bg-cobalt-50 border border-cobalt-200">
           <h3 className="font-semibold text-cobalt-900 mb-2">How Live Interviews Work</h3>
           <ul className="text-sm text-cobalt-800 space-y-1.5">
-            <li>• Create an interview room — you get two unique links (interviewer + candidate)</li>
-            <li>• Share the candidate link via email or copy it directly</li>
-            <li>• Both join at the same time — code syncs in real-time between both screens</li>
-            <li>• Enable video to start peer-to-peer WebRTC audio/video — no third party servers</li>
-            <li>• Chat and interviewer notes available in the sidebar</li>
+            <li>• Create an interview room — both links are emailed automatically, and each one carries its own access token</li>
+            <li>• Nobody signs in: the link is the credential, and it only opens that room in that role</li>
+            <li>• The room asks for camera and microphone on arrival — allow it, or the other side sees nothing</li>
+            <li>• Video connects peer-to-peer once <em>both</em> participants have a camera running</li>
+            <li>• Code, chat and language selection sync live; interviewer notes stay private</li>
             <li>• Interviewer ends the session with the "End Interview" button</li>
           </ul>
         </div>

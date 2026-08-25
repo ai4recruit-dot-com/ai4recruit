@@ -1,36 +1,55 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { billingAPI, errorMessage } from '../api.js';
-import { getToken } from '../lib/auth.js';
+import { getToken, saveUser, getUser } from '../lib/auth.js';
+import { useToast } from '../lib/toast.jsx';
 
-const TIERS = [
-  {
-    name: 'Starter',
-    price: 'Free',
+const RAZORPAY_SDK = 'https://checkout.razorpay.com/v1/checkout.js';
+
+/**
+ * Loads Razorpay Checkout once, on demand.
+ *
+ * Kept out of index.html deliberately: a payment script on every page load is
+ * a third-party request every visitor pays for, and the pricing page is the
+ * only place that needs it.
+ */
+function loadRazorpay() {
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const existing = document.querySelector(`script[src="${RAZORPAY_SDK}"]`);
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = RAZORPAY_SDK;
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
+// Feature copy lives here; the prices and quotas come from the API so the page
+// and the actual charge cannot drift apart.
+const TIER_COPY = {
+  free: {
+    order: 0,
     sub: 'No credit card required',
-    color: 'border-ink-200',
-    badge: null,
     features: [
-      '3 assessments',
-      '10 candidates / month',
       'AI-generated MCQ questions',
       'Timed assessments with auto-submit',
       'Candidate score & explanation review',
-      'Email sharing link',
+      'Proctoring with webcam snapshots',
+      'Email invitations',
     ],
-    cta: 'Get Started Free',
-    ctaLink: '/signup',
-    ctaStyle: 'btn-secondary w-full py-3 text-center block',
+    highlight: false,
   },
-  {
-    name: 'Growth',
-    price: '$49',
+  growth: {
+    order: 1,
     sub: 'per month',
-    color: 'border-cobalt-500 ring-2 ring-cobalt-500',
-    badge: 'Most Popular',
     features: [
-      'Unlimited assessments',
-      '100 candidates / month',
       'Everything in Starter',
       'Candidate pipeline (Kanban view)',
       'PDF candidate reports',
@@ -38,68 +57,219 @@ const TIERS = [
       'Assessment link expiry',
       'Priority support',
     ],
-    cta: 'Upgrade to Growth',
-    plan: 'growth',
-    ctaStyle: 'btn-primary w-full py-3 text-center block',
+    highlight: true,
+    badge: 'Most Popular',
   },
-  {
-    name: 'Scale',
-    price: '$149',
+  scale: {
+    order: 2,
     sub: 'per month',
-    color: 'border-ink-200',
-    badge: null,
     features: [
-      'Unlimited everything',
       'Everything in Growth',
-      'Code challenge assessments',
-      'AI code scoring & review',
-      'ATS integrations (Greenhouse, Lever)',
-      'AI bias audit reports',
+      'ATS integrations',
       'API access',
       'Dedicated account manager',
     ],
-    cta: 'Upgrade to Scale',
-    plan: 'scale',
-    ctaStyle: 'btn-secondary w-full py-3 text-center block',
+    highlight: false,
   },
-];
+};
 
 const FAQS = [
   {
     q: 'How does AI question generation work?',
-    a: 'We use AI to generate 10 multiple-choice questions per topic — 3 easy, 4 medium, 3 hard. Questions are tailored to the job role you specify.',
+    a: 'We generate multiple-choice questions per topic across easy, medium and hard bands, tailored to the job role and years of experience you specify.',
+  },
+  {
+    q: 'What counts against the free plan’s three assessments?',
+    a: 'Only assessments you create while on the free plan. If you create one on free and then upgrade, everything you build on the paid plan is unlimited — and the two unused free slots are still there if you come back.',
+  },
+  {
+    q: 'Can I move back to the free plan later?',
+    a: 'Yes, as long as you have free assessments left. The three free assessments are a lifetime allowance, so once all three are used there is no free allowance to return to and the downgrade is refused.',
   },
   {
     q: 'Can candidates retake an assessment?',
-    a: 'Not by default — each candidate link creates one session. Recruiters can share the same link again to allow a retake.',
+    a: 'No — each invited email gets exactly one attempt. The limit is enforced server-side, so it holds even against simultaneous starts.',
   },
   {
-    q: 'Is there a free trial for paid plans?',
-    a: 'Yes — Growth comes with a 14-day free trial, no credit card required.',
-  },
-  {
-    q: 'Do you publish your AI scoring methodology?',
-    a: 'Yes. We publish full transparency docs on how questions are generated and scored, including our bias mitigation approach.',
+    q: 'Which payment methods do you accept?',
+    a: 'Payments are processed by Razorpay: UPI, credit and debit cards, net banking and wallets. We never see or store your card details.',
   },
 ];
 
+function formatQuota(value, unit) {
+  return value === null || value === undefined ? `Unlimited ${unit}` : `${value} ${unit}`;
+}
+
+/** "1 of 3 assessments used" / "Unlimited". */
+function UsageBar({ allowance, unit }) {
+  if (!allowance) return null;
+  if (allowance.unlimited) {
+    return <p className="text-xs text-green-700 font-medium">Unlimited {unit}</p>;
+  }
+  const pct = allowance.limit ? Math.min(100, (allowance.used / allowance.limit) * 100) : 0;
+  const spent = allowance.remaining === 0;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between mb-1">
+        <span className={`text-xs font-medium ${spent ? 'text-red-600' : 'text-ink-600'}`}>
+          {allowance.used} of {allowance.limit} {unit} used
+        </span>
+        <span className={`text-xs ${spent ? 'text-red-600 font-semibold' : 'text-ink-500'}`}>
+          {allowance.remaining} left
+        </span>
+      </div>
+      <div className="h-1.5 bg-ink-100 rounded-full overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all ${spent ? 'bg-red-500' : pct > 66 ? 'bg-amber-500' : 'bg-green-500'}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function Pricing() {
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(null);
+  const toast = useToast();
 
-  async function handleUpgrade(plan) {
-    const token = getToken();
-    if (!token) { navigate('/signup'); return; }
-    setLoading(plan);
+  const [catalogue, setCatalogue] = useState(null);
+  const [account, setAccount] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const signedIn = !!getToken();
+
+  const refreshAccount = useCallback(async () => {
+    if (!signedIn) return null;
     try {
-      const data = await billingAPI.createCheckout(plan);
-      window.location.href = data.url;
+      const data = await billingAPI.getPlan();
+      setAccount(data);
+      // Keeps the cached user in step, so the dashboard shows the new plan
+      // without a reload.
+      const cached = getUser();
+      if (cached && cached.plan !== data.plan) saveUser({ ...cached, plan: data.plan });
+      return data;
+    } catch {
+      return null;
+    }
+  }, [signedIn]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [plans] = await Promise.all([
+        billingAPI.getPlans().catch(() => null),
+        refreshAccount(),
+      ]);
+      if (!cancelled) {
+        setCatalogue(plans);
+        setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [refreshAccount]);
+
+  // ── Upgrade ────────────────────────────────────────────────────────────
+  async function handleUpgrade(planId) {
+    if (!signedIn) {
+      navigate('/login?next=%2Fpricing');
+      return;
+    }
+
+    setBusy(planId);
+    try {
+      const ready = await loadRazorpay();
+      if (!ready) {
+        toast.error('Could not load the payment window. Check your connection or any ad blocker, then try again.');
+        return;
+      }
+
+      // The server decides the amount and records the plan against the order.
+      // Nothing about the price is taken from this page.
+      const order = await billingAPI.createOrder(planId);
+
+      await new Promise((resolve) => {
+        const checkout = new window.Razorpay({
+          key: order.keyId,
+          order_id: order.orderId,
+          amount: order.amount,
+          currency: order.currency,
+          name: 'AI4RECRUIT',
+          description: `${order.planName} plan`,
+          prefill: { name: order.customer?.name || '', email: order.customer?.email || '' },
+          theme: { color: '#1F3AE0' },
+          // Verified server-side. The handler payload is only a claim until the
+          // signature, the order and the captured amount all check out.
+          handler: async (response) => {
+            try {
+              const result = await billingAPI.verifyPayment(response);
+              setAccount(prev => ({ ...(prev || {}), ...result }));
+              await refreshAccount();
+              toast.success(
+                result.alreadyApplied
+                  ? 'This payment was already applied — you are on the new plan.'
+                  : `Payment confirmed. You are now on the ${order.planName} plan.`
+              );
+            } catch (err) {
+              toast.error(errorMessage(err, 'Payment went through but we could not confirm it. Contact support with your payment id.'));
+            } finally {
+              resolve();
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              toast.info('Payment cancelled. Nothing was charged.');
+              resolve();
+            },
+          },
+        });
+
+        checkout.on('payment.failed', (resp) => {
+          toast.error(resp?.error?.description || 'The payment failed. Nothing was charged.');
+          resolve();
+        });
+
+        checkout.open();
+      });
     } catch (err) {
-      alert(errorMessage(err, 'Checkout could not be started. Try again.'));
+      toast.error(errorMessage(err, 'Checkout could not be started. Try again.'));
     } finally {
-      setLoading(null);
+      setBusy(null);
     }
   }
+
+  // ── Downgrade ──────────────────────────────────────────────────────────
+  // Refused server-side once the three free assessments are spent, because
+  // there would be no allowance left to come back to.
+  async function handleDowngrade() {
+    if (!signedIn) { navigate('/login?next=%2Fpricing'); return; }
+
+    const remaining = account?.allowedChanges?.free?.remaining;
+    const confirmed = window.confirm(
+      remaining
+        ? `Move back to the free plan? You will have ${remaining} assessment${remaining === 1 ? '' : 's'} remaining and lose the paid features immediately.`
+        : 'Move back to the free plan? You will lose the paid features immediately.'
+    );
+    if (!confirmed) return;
+
+    setBusy('free');
+    try {
+      const result = await billingAPI.changePlan('free');
+      setAccount(prev => ({ ...(prev || {}), ...result }));
+      await refreshAccount();
+      toast.success(result.message || 'You are back on the free plan.');
+    } catch (err) {
+      toast.error(errorMessage(err, 'The plan change could not be completed.'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const currentPlan = account?.plan || null;
+  const tiers = (catalogue?.plans || [])
+    .slice()
+    .sort((a, b) => (TIER_COPY[a.id]?.order ?? 9) - (TIER_COPY[b.id]?.order ?? 9));
+  const paymentsLive = !!catalogue?.keyId;
 
   return (
     <div className="min-h-screen bg-ink-50">
@@ -110,77 +280,183 @@ export default function Pricing() {
             <span className="font-bold text-ink-900">AI4RECRUIT</span>
           </Link>
           <div className="flex items-center gap-3">
-            <Link to="/login" className="text-sm text-ink-600 hover:text-ink-900">Sign in</Link>
-            <Link to="/signup" className="btn-primary text-sm py-2 px-4">Get Started Free</Link>
+            {signedIn ? (
+              <Link to="/recruiter" className="text-sm text-ink-600 hover:text-ink-900">Dashboard</Link>
+            ) : (
+              <Link to="/login" className="text-sm text-ink-600 hover:text-ink-900">Sign in</Link>
+            )}
           </div>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-16">
-        {/* Hero */}
-        <div className="text-center mb-14">
-          <h1 className="text-4xl font-extrabold text-ink-900 mb-4">
-            Simple, transparent pricing
-          </h1>
+        <div className="text-center mb-12">
+          <h1 className="text-4xl font-extrabold text-ink-900 mb-4">Simple, transparent pricing</h1>
           <p className="text-lg text-ink-500 max-w-2xl mx-auto">
-            No sales calls. No hidden fees. No "contact us for pricing."
-            Start free, upgrade when you're ready.
+            No sales calls. No hidden fees. No &ldquo;contact us for pricing.&rdquo;
+            Start free, upgrade when you&rsquo;re ready.
           </p>
         </div>
+
+        {/* Current plan + usage. The numbers are the same ones the API enforces,
+            so what this shows is what will actually be allowed. */}
+        {signedIn && account && (
+          <div className="bg-white border border-ink-200 rounded-2xl p-6 mb-10">
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-5">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-ink-500 font-semibold mb-1">Your plan</p>
+                <p className="text-xl font-bold text-ink-900">
+                  {account.planName || account.plan}
+                  {account.provider === 'razorpay' && (
+                    <span className="ml-2 text-xs font-normal text-ink-400">via Razorpay</span>
+                  )}
+                </p>
+                {account.planActivatedAt && (
+                  <p className="text-xs text-ink-400 mt-0.5">
+                    Active since {new Date(account.planActivatedAt).toLocaleDateString()}
+                  </p>
+                )}
+              </div>
+              {currentPlan !== 'free' && (
+                <button
+                  onClick={handleDowngrade}
+                  disabled={busy === 'free' || account.allowedChanges?.free?.allowed === false}
+                  title={account.allowedChanges?.free?.reason || 'Move back to the free plan'}
+                  className="text-sm px-4 py-2 rounded-lg border border-ink-300 text-ink-700 hover:bg-ink-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {busy === 'free' ? 'Switching…' : 'Move to free plan'}
+                </button>
+              )}
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-6">
+              <div>
+                <p className="text-xs font-semibold text-ink-700 mb-2">Assessments</p>
+                <UsageBar allowance={account.assessments} unit="assessments" />
+                {account.assessments && !account.assessments.unlimited && account.assessments.remaining === 0 && (
+                  <p className="text-xs text-red-600 mt-2">
+                    You cannot create another assessment on the free plan. Upgrade below to continue.
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-ink-700 mb-2">Candidate invitations this month</p>
+                <UsageBar allowance={account.candidates} unit="invitations" />
+              </div>
+            </div>
+
+            {/* Why a downgrade is unavailable, stated plainly rather than as a
+                greyed-out button with no explanation. */}
+            {currentPlan !== 'free' && account.allowedChanges?.free?.allowed === false && (
+              <p className="text-xs text-ink-500 mt-4 pt-4 border-t border-ink-100">
+                {account.allowedChanges.free.reason}
+              </p>
+            )}
+          </div>
+        )}
+
+        {!paymentsLive && !loading && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-8 text-sm text-amber-800">
+            Payments are not configured on this deployment, so upgrades are unavailable. Set
+            <code className="mx-1 px-1 bg-amber-100 rounded">RAZORPAY_API_KEY</code> and
+            <code className="mx-1 px-1 bg-amber-100 rounded">RAZORPAY_API_SECRET</code> on the API.
+          </div>
+        )}
 
         {/* Tiers */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
-          {TIERS.map(tier => (
-            <div key={tier.name} className={`bg-white rounded-2xl border-2 ${tier.color} p-7 flex flex-col relative`}>
-              {tier.badge && (
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                  <span className="bg-cobalt-600 text-white text-xs font-bold px-3 py-1 rounded-full">{tier.badge}</span>
-                </div>
-              )}
-              <div className="mb-6">
-                <h2 className="text-lg font-bold text-ink-900 mb-1">{tier.name}</h2>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-4xl font-extrabold text-ink-900">{tier.price}</span>
-                  {tier.price !== 'Free' && <span className="text-ink-500 text-sm">{tier.sub}</span>}
-                </div>
-                {tier.price === 'Free' && <p className="text-sm text-ink-500 mt-1">{tier.sub}</p>}
-              </div>
-
-              <ul className="space-y-3 flex-1 mb-8">
-                {tier.features.map(f => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm text-ink-700">
-                    <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
-                    {f}
-                  </li>
-                ))}
-              </ul>
-
-              {tier.plan ? (
-                <button
-                  onClick={() => handleUpgrade(tier.plan)}
-                  disabled={loading === tier.plan}
-                  className={tier.ctaStyle}
-                >
-                  {loading === tier.plan ? 'Redirecting...' : tier.cta}
-                </button>
-              ) : (
-                <Link to="/signup" className={tier.ctaStyle}>{tier.cta}</Link>
-              )}
-            </div>
+          {loading && [0, 1, 2].map(i => (
+            <div key={i} className="bg-white rounded-2xl border-2 border-ink-200 p-7 h-96 animate-pulse" />
           ))}
+
+          {!loading && tiers.map((tier) => {
+            const copy = TIER_COPY[tier.id] || { features: [], sub: '' };
+            const isCurrent = currentPlan === tier.id;
+            const isFree = tier.id === 'free';
+            const change = account?.allowedChanges?.[tier.id];
+
+            return (
+              <div
+                key={tier.id}
+                className={`bg-white rounded-2xl border-2 p-7 flex flex-col relative ${
+                  isCurrent ? 'border-green-500 ring-2 ring-green-500'
+                  : copy.highlight ? 'border-cobalt-500 ring-2 ring-cobalt-500'
+                  : 'border-ink-200'
+                }`}
+              >
+                {(isCurrent || copy.badge) && (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2">
+                    <span className={`text-xs font-bold px-3 py-1 rounded-full text-white ${isCurrent ? 'bg-green-600' : 'bg-cobalt-600'}`}>
+                      {isCurrent ? 'Current plan' : copy.badge}
+                    </span>
+                  </div>
+                )}
+
+                <div className="mb-6">
+                  <h2 className="text-lg font-bold text-ink-900 mb-1">{tier.name}</h2>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-4xl font-extrabold text-ink-900">{tier.amountDisplay}</span>
+                    {tier.amount > 0 && <span className="text-ink-500 text-sm">{copy.sub}</span>}
+                  </div>
+                  {tier.amount === 0 && <p className="text-sm text-ink-500 mt-1">{copy.sub}</p>}
+                </div>
+
+                <ul className="space-y-3 flex-1 mb-8">
+                  {/* Quotas come from the API, so the copy cannot claim a limit
+                      the server does not enforce. */}
+                  <li className="flex items-start gap-2.5 text-sm text-ink-900 font-medium">
+                    <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
+                    {formatQuota(tier.assessmentQuota, 'assessments')}
+                  </li>
+                  <li className="flex items-start gap-2.5 text-sm text-ink-900 font-medium">
+                    <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
+                    {formatQuota(tier.candidatesPerMonth, 'candidates / month')}
+                  </li>
+                  {copy.features.map(f => (
+                    <li key={f} className="flex items-start gap-2.5 text-sm text-ink-700">
+                      <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+
+                {isCurrent ? (
+                  <div className="w-full py-3 text-center text-sm font-semibold text-green-700 bg-green-50 rounded-lg border border-green-200">
+                    You are on this plan
+                  </div>
+                ) : isFree ? (
+                  signedIn ? (
+                    <button
+                      onClick={handleDowngrade}
+                      disabled={busy === 'free' || change?.allowed === false}
+                      title={change?.reason || ''}
+                      className="btn-secondary w-full py-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {busy === 'free' ? 'Switching…'
+                        : change?.allowed === false ? 'Free allowance used up'
+                        : 'Move to free plan'}
+                    </button>
+                  ) : (
+                    <Link to="/login?next=%2Fpricing" className="btn-secondary w-full py-3 text-center block">
+                      Sign in to start
+                    </Link>
+                  )
+                ) : (
+                  <button
+                    onClick={() => handleUpgrade(tier.id)}
+                    disabled={busy === tier.id || !paymentsLive}
+                    className={`${copy.highlight ? 'btn-primary' : 'btn-secondary'} w-full py-3 disabled:opacity-60 disabled:cursor-not-allowed`}
+                  >
+                    {busy === tier.id ? 'Opening payment…'
+                      : !signedIn ? `Sign in to get ${tier.name}`
+                      : `Upgrade to ${tier.name}`}
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
 
-        {/* Comparison callout */}
-        <div className="bg-cobalt-50 border border-cobalt-200 rounded-2xl p-8 text-center mb-16">
-          <h3 className="text-xl font-bold text-cobalt-900 mb-2">How we compare to HackerRank, Codility & Intervue</h3>
-          <p className="text-cobalt-700 max-w-2xl mx-auto text-sm">
-            Every competitor hides their pricing behind a sales call. We don't.
-            HackerRank and Codility use abstract algorithm puzzles that developers hate.
-            We generate role-relevant questions tailored to your actual job title.
-          </p>
-        </div>
-
-        {/* FAQ */}
         <div className="max-w-2xl mx-auto">
           <h2 className="text-2xl font-bold text-ink-900 text-center mb-8">Frequently asked questions</h2>
           <div className="space-y-5">
@@ -195,8 +471,9 @@ export default function Pricing() {
       </main>
 
       <footer className="border-t border-ink-200 py-8 text-center text-sm text-ink-400 space-x-4">
-        <span>© 2026 AI4RECRUIT</span>
+        <span>© {new Date().getFullYear()} AI4RECRUIT</span>
         <Link to="/pricing" className="hover:underline">Pricing</Link>
+        {paymentsLive && <span className="text-ink-300">Payments secured by Razorpay</span>}
       </footer>
     </div>
   );

@@ -262,6 +262,9 @@ export default function CreateAssessment() {
   const [expiresAt, setExpiresAt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // A plan limit is not the same kind of failure as a validation slip — it has
+  // a fix the recruiter can act on, so the message carries a link to it.
+  const [upgradeUrl, setUpgradeUrl] = useState(null);
 
   // Job description (optional). When a PDF is uploaded, the AI generates a block
   // of role-based questions from it, and also uses it to steer the skill questions.
@@ -353,6 +356,7 @@ export default function CreateAssessment() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    setUpgradeUrl(null);
     if (!position.trim()) return setError('Please enter a position title');
 
     // Blank skill rows are "not added" — a JD on its own is a valid source.
@@ -423,7 +427,9 @@ export default function CreateAssessment() {
       });
       navigate(`/recruiter/assessments/${data.id}?created=1`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to create assessment. Check your API key.');
+      const data = err.response?.data;
+      setError(data?.error || 'Failed to create assessment. Check your API key.');
+      setUpgradeUrl(data?.upgradeUrl || null);
       setLoading(false);
     }
   }
@@ -712,7 +718,17 @@ export default function CreateAssessment() {
 
           {/* Sticky action bar — the primary action stays reachable on this long form. */}
           <div className="sticky bottom-0 -mx-4 border-t border-ink-100 bg-paper/90 px-4 py-3 backdrop-blur">
-            {error && <p className="mb-2 text-sm font-medium text-fail-600">{error}</p>}
+            {error && (
+              <p className="mb-2 text-sm font-medium text-fail-600">
+                {error}
+                {upgradeUrl && (
+                  <>
+                    {' '}
+                    <Link to={upgradeUrl} className="underline font-semibold">View plans →</Link>
+                  </>
+                )}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm text-ink-500">{summary}</span>
               <div className="flex gap-3">

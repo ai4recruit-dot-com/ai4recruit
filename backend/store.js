@@ -196,12 +196,137 @@ export const store = {
     return redis.sismember(USERS_INDEX, norm(email));
   },
 
+  /**
+   * Spends one unit of a plan quota, under the user lock, and returns the
+   * updated user. Counting has to happen in the same critical section as the
+   * check, or two simultaneous creates both pass a "2 remaining" test and land
+   * a fourth assessment on a three-assessment plan.
+   *
+   * `kind` is 'assessment' or 'candidate'. Free-plan assessment creations spend
+   * the lifetime allowance; paid ones only bump the reporting total.
+   */
+  async spendQuota(email, kind, period) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const usage = user.usage && typeof user.usage === 'object' ? { ...user.usage } : {};
+
+      if (kind === 'assessment') {
+        usage.assessmentsCreated = (Number(usage.assessmentsCreated) || 0) + 1;
+        if ((user.plan || 'free') === 'free') {
+          usage.freeAssessmentsUsed = (Number(usage.freeAssessmentsUsed) || 0) + 1;
+        }
+      } else if (kind === 'candidate') {
+        // A counter from an earlier month is reset rather than carried forward.
+        if (usage.candidatePeriod !== period) {
+          usage.candidatePeriod = period;
+          usage.candidatesInPeriod = 0;
+        }
+        usage.candidatesInPeriod = (Number(usage.candidatesInPeriod) || 0) + 1;
+      }
+
+      user.usage = usage;
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /** Releases a quota unit when the work it was reserved for then failed. */
+  async refundQuota(email, kind, period) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user?.usage) return null;
+
+      const usage = { ...user.usage };
+      if (kind === 'assessment') {
+        usage.assessmentsCreated = Math.max(0, (Number(usage.assessmentsCreated) || 0) - 1);
+        if ((user.plan || 'free') === 'free') {
+          usage.freeAssessmentsUsed = Math.max(0, (Number(usage.freeAssessmentsUsed) || 0) - 1);
+        }
+      } else if (kind === 'candidate' && usage.candidatePeriod === period) {
+        usage.candidatesInPeriod = Math.max(0, (Number(usage.candidatesInPeriod) || 0) - 1);
+      }
+
+      user.usage = usage;
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /** Records a plan change plus its payment reference, for the billing audit trail. */
+  async applyPlanChange(email, { plan, provider, reference, amount, currency }) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const previous = user.plan || 'free';
+      user.plan = plan;
+      user.planActivatedAt = new Date().toISOString();
+      user.planProvider = provider || user.planProvider || null;
+
+      const entry = {
+        at: new Date().toISOString(),
+        from: previous,
+        to: plan,
+        provider: provider || null,
+        reference: reference || null,
+        amount: amount ?? null,
+        currency: currency || null,
+      };
+      // Keep the last 50 changes; the history is for support, not analytics.
+      user.planHistory = [...(user.planHistory || []), entry].slice(-50);
+
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /**
+   * Marks a Razorpay payment id as consumed. Returns false if it was already
+   * claimed, so a replayed verify call — or a webhook arriving after the
+   * client-side verify already ran — cannot upgrade an account twice.
+   */
+  async claimPaymentOnce(paymentId, ttlSeconds = 60 * 60 * 24 * 30) {
+    const ok = await redis.set(`payment:${paymentId}`, Date.now(), { nx: true, ex: ttlSeconds });
+    return !!ok;
+  },
+
+  /**
+   * Stores a pending Razorpay order so verification can check the plan and
+   * amount against what was actually ordered, rather than trusting the client
+   * to say which plan it paid for.
+   */
+  async saveOrder(order, ttlSeconds = 60 * 60 * 24) {
+    await redis.set(`order:${order.id}`, order, { ex: ttlSeconds });
+    return order;
+  },
+
+  async getOrder(orderId) {
+    if (!orderId) return null;
+    return redis.get(`order:${orderId}`);
+  },
+
   async getUserByStripeId(stripeCustomerId) {
     if (!stripeCustomerId) return null;
     const emails = await redis.smembers(USERS_INDEX);
     if (!emails.length) return null;
     const users = await Promise.all(emails.map(e => redis.get(`user:${e}`)));
     return users.filter(Boolean).find(u => u.stripeCustomerId === stripeCustomerId) || null;
+  },
+
+  /** Resolves a Razorpay subscription/customer id back to its account. */
+  async getUserByRazorpayId(razorpayId) {
+    if (!razorpayId) return null;
+    const emails = await redis.smembers(USERS_INDEX);
+    if (!emails.length) return null;
+    const users = await Promise.all(emails.map(e => redis.get(`user:${e}`)));
+    return users.filter(Boolean).find(
+      u => u.razorpayCustomerId === razorpayId || u.razorpaySubscriptionId === razorpayId
+    ) || null;
   },
 
   // ── Interviews ─────────────────────────────────────────────────────────

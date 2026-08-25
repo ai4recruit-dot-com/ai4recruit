@@ -1,0 +1,1149 @@
+{
+  "info": {
+    "_postman_id": "a4r-0001-4d2f-8b7a-ai4recruit0001",
+    "name": "AI4RECRUIT API",
+    "description": "Complete API surface for AI4RECRUIT (skill-asessment).\n\n## Authorisation model\n\nEvery endpoint falls into exactly one of four buckets. Nothing is anonymous except the four public entries listed last.\n\n| Bucket | Credential | Header | Lifetime |\n|---|---|---|---|\n| Recruiter | JWT from `/api/auth/login` | `Authorization: Bearer {{recruiterToken}}` | 7 days |\n| Candidate | JWT from `POST /api/assess/:id/sessions`, scoped to one assessment **and** one session | `Authorization: Bearer {{candidateToken}}` | 6 hours |\n| Interview | JWT embedded in the emailed link as `?t=`, scoped to one room **and** one role | body `token`, or `Authorization: Bearer {{interviewSocketToken}}` | 30 days (link), 6 hours (socket) |\n| Public | none | — | — |\n\nA candidate token carrying assessment A cannot be replayed against assessment B, and an interview token minted for the `candidate` role cannot be used to join as the interviewer. Both are checked server-side against the URL, not trusted from the request body.\n\n## Running this collection in order\n\nThe requests are ordered so a top-to-bottom run works. Test scripts capture every token and id into collection variables automatically, so you never paste one by hand:\n\n1. **Auth → Sign up** or **Log in** → sets `recruiterToken`\n2. **Assessments → Create** → sets `assessmentId`\n3. **Assessments → Invite candidate** → sets `candidateEmail`\n4. **Candidate → Request OTP**, then read the code from the API server log (or the email) and put it in `otpCode`\n5. **Candidate → Verify OTP**, then **Start session** → sets `sessionId` + `candidateToken`\n6. **Candidate → Get questions / Submit answers**\n7. **Interviews → Create** → sets `roomId` and `interviewLinkToken`\n8. **Interview room → Request access** → sets `interviewSocketToken`\n\n## Environment\n\nSet `baseUrl` to your API origin — `http://localhost:5000` locally, or your deployed API host. Do not point it at the Vercel frontend: `/api/*` is rewritten there, so it works for REST but not for the WebSocket namespace.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000", "type": "string", "description": "API origin. No trailing slash." },
+    { "key": "recruiterName", "value": "Priya Sharma", "type": "string" },
+    { "key": "recruiterEmail", "value": "priya.sharma@acmecorp.com", "type": "string" },
+    { "key": "recruiterPassword", "value": "Str0ngPass!2026", "type": "string", "description": "Minimum 8 characters. Stored as a bcrypt hash, cost 12." },
+    { "key": "recruiterToken", "value": "", "type": "string", "description": "Captured by the Sign up / Log in tests." },
+    { "key": "candidateName", "value": "Rahul Verma", "type": "string" },
+    { "key": "candidateEmail", "value": "rahul.verma@gmail.com", "type": "string" },
+    { "key": "candidateToken", "value": "", "type": "string" },
+    { "key": "assessmentId", "value": "", "type": "string" },
+    { "key": "sessionId", "value": "", "type": "string" },
+    { "key": "topicIndex", "value": "0", "type": "string" },
+    { "key": "otpCode", "value": "123456", "type": "string", "description": "Six digits. Printed to the API log when RESEND_API_KEY is unset." },
+    { "key": "interviewId", "value": "", "type": "string" },
+    { "key": "roomId", "value": "", "type": "string" },
+    { "key": "interviewLinkToken", "value": "", "type": "string", "description": "The ?t= value from the invitation link." },
+    { "key": "interviewSocketToken", "value": "", "type": "string" },
+    { "key": "offerId", "value": "", "type": "string" },
+    { "key": "razorpayOrderId", "value": "", "type": "string" },
+    { "key": "resetToken", "value": "", "type": "string", "description": "From the password-reset email link." }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "description": "Account creation and session management. Signup and login are rate limited (5/hour and 10/15min per IP) and return the same message whether an email exists or the password is wrong, so neither can be used to enumerate accounts.",
+      "item": [
+        {
+          "name": "Sign up",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('recruiterToken', body.token);",
+                  "  pm.test('returns a token and the new account', () => {",
+                  "    pm.expect(body.token).to.be.a('string');",
+                  "    pm.expect(body.user.plan).to.eql('free');",
+                  "  });",
+                  "} else if (pm.response.code === 409) {",
+                  "  pm.test('account already exists — run Log in instead', () => pm.expect(true).to.be.true);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/auth/signup", "host": ["{{baseUrl}}"], "path": ["api", "auth", "signup"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"email\": \"priya.sharma@acmecorp.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
+            },
+            "description": "Creates a recruiter account on the free plan.\n\n- `name` — 2 to 80 characters\n- `email` — must be a valid address; normalised to lowercase\n- `password` — 8 to 200 characters\n\n**201** `{ token, user: { email, name, plan, createdAt } }`\n**409** the email is already registered\n**400** a field failed validation"
+          }
+        },
+        {
+          "name": "Log in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('recruiterToken', body.token);",
+                  "  pm.test('token captured', () => pm.expect(body.token).to.be.a('string'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"email\": \"priya.sharma@acmecorp.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
+            },
+            "description": "**200** `{ token, user }` — the token goes in `Authorization: Bearer <token>` for every recruiter request.\n**401** `That email and password combination is not correct.` — the same message and comparable timing whether the account exists or not.\n**429** too many attempts; `Retry-After` says how long to wait."
+          }
+        },
+        {
+          "name": "Get current account",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] },
+            "description": "Confirms the token is still valid and returns fresh account state, including the current plan. This is the endpoint the frontend route guard calls before rendering anything behind a login.\n\n**200** `{ user: { email, name, plan, createdAt } }`\n**401** the token is missing, malformed, expired, or the account was deleted"
+          }
+        },
+        {
+          "name": "Update profile name",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"name\": \"Priya Sharma-Iyer\"\n}"
+            },
+            "description": "The display name is baked into the token, so a fresh token is returned alongside the updated account. Store it — the old one still works but carries the old name."
+          }
+        },
+        {
+          "name": "Change password",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/auth/change-password", "host": ["{{baseUrl}}"], "path": ["api", "auth", "change-password"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"currentPassword\": \"Str0ngPass!2026\",\n  \"newPassword\": \"EvenStr0nger!2026\"\n}"
+            },
+            "description": "Requires the current password even though the request is already authenticated, so a stolen token alone cannot lock the owner out.\n\n**400** the current password is wrong, or the new one matches the old one"
+          }
+        },
+        {
+          "name": "Forgot password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/auth/forgot-password", "host": ["{{baseUrl}}"], "path": ["api", "auth", "forgot-password"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"email\": \"priya.sharma@acmecorp.com\"\n}"
+            },
+            "description": "Always **200** with the same message, whether or not the account exists — otherwise the response would confirm which addresses are registered.\n\nOnly the HMAC of the reset token is stored, with a 30-minute TTL, so a leaked database row cannot be turned back into a working link. Without an email provider configured, the link is printed to the API log in development only."
+          }
+        },
+        {
+          "name": "Reset password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('recruiterToken', pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/auth/reset-password", "host": ["{{baseUrl}}"], "path": ["api", "auth", "reset-password"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"newPassword\": \"EvenStr0nger!2026\"\n}"
+            },
+            "description": "Single use: the token is destroyed the moment it succeeds. Signs the account straight in and returns a session token so there is no bounce back to a login form."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Assessments (recruiter)",
+      "description": "All of these require `Authorization: Bearer {{recruiterToken}}` and are scoped to the calling recruiter — reading or deleting another account's assessment returns 403, checked against `recruiterId` on the document itself.\n\nCreation is quota-gated: see the plan rules in **5. Billing & plans**.",
+      "item": [
+        {
+          "name": "List my assessments",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/assessments", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "assessments"] },
+            "description": "Summary rows only — question content is never included. Reads from a per-recruiter index, so the cost scales with your own data rather than total platform usage.\n\n**200** `[{ id, position, topics[], sessionCount, completedCount, createdAt, ... }]`"
+          }
+        },
+        {
+          "name": "Create assessment (MCQ)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('assessmentId', pm.response.json().id);",
+                  "  pm.test('assessment created', () => pm.expect(pm.response.json().id).to.be.a('string'));",
+                  "} else if (pm.response.code === 403) {",
+                  "  pm.test('quota or feature gate hit — see the error code', () => {",
+                  "    pm.expect(pm.response.json().code).to.be.oneOf(['ASSESSMENT_QUOTA_EXCEEDED', 'FEATURE_NOT_IN_PLAN']);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/assessments", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "assessments"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"position\": \"Senior Backend Engineer\",\n  \"yearsOfExperience\": 6,\n  \"passingScore\": 65,\n  \"cameraEnabled\": true,\n  \"instructions\": \"Answer every question. The timer runs per question and auto-submits when it expires.\",\n  \"jobDescription\": \"We are hiring a senior backend engineer to own our Node.js services and PostgreSQL data layer. You will design REST APIs, tune slow queries, and mentor two mid-level engineers.\",\n  \"expiresAt\": \"2026-12-31T23:59:59.000Z\",\n  \"topics\": [\n    {\n      \"name\": \"Node.js\",\n      \"type\": \"mcq\",\n      \"timePerQuestion\": 60,\n      \"focusArea\": \"Event loop, streams, error handling in async code\",\n      \"difficulty\": { \"easy\": 3, \"medium\": 4, \"hard\": 3 }\n    },\n    {\n      \"name\": \"PostgreSQL\",\n      \"type\": \"mcq\",\n      \"timePerQuestion\": 90,\n      \"focusArea\": \"Indexes, query planning, transaction isolation\",\n      \"difficulty\": { \"easy\": 2, \"medium\": 4, \"hard\": 2 }\n    }\n  ]\n}"
+            },
+            "description": "Generates the questions with the configured AI provider, so expect this to take tens of seconds.\n\n**Body**\n\n| Field | Required | Notes |\n|---|---|---|\n| `position` | yes | Job title; drives question relevance |\n| `topics[]` | yes | At least one skill |\n| `topics[].name` | yes | Skill name |\n| `topics[].type` | no | `mcq` (default) or `code`. `code` needs the Scale plan |\n| `topics[].timePerQuestion` | yes for `mcq` | Seconds |\n| `topics[].difficulty` | yes for `mcq` | At least one of easy/medium/hard above zero. The sum is the question count per set |\n| `topics[].focusArea` | no | Up to 500 chars, narrows the generated questions |\n| `topics[].challengeCount` | for `code` | Challenges per set, default 3 |\n| `yearsOfExperience` | no | 0–40, bucketed to junior/mid/senior/lead |\n| `passingScore` | no | 0–100 |\n| `jobDescription` | no | Up to 12000 chars |\n| `cameraEnabled` | no | Defaults to true |\n| `expiresAt` | no | ISO date; the link stops accepting attempts after it |\n\nEach assessment is generated as 10 parallel question sets and each candidate is assigned one at random, so two candidates rarely see the same paper.\n\n**201** `{ id, message }`\n**403** `ASSESSMENT_QUOTA_EXCEEDED` — the free plan's three assessments are spent\n**403** `FEATURE_NOT_IN_PLAN` — a `code` topic on a plan below Scale"
+          }
+        },
+        {
+          "name": "Create assessment (code challenge — Scale plan)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/assessments", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "assessments"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"position\": \"Full Stack Developer\",\n  \"yearsOfExperience\": 4,\n  \"passingScore\": 60,\n  \"topics\": [\n    {\n      \"name\": \"Arrays & Strings\",\n      \"type\": \"code\",\n      \"timeLimit\": 2700,\n      \"challengeCount\": 3\n    }\n  ]\n}"
+            },
+            "description": "`timeLimit` is for the whole topic, in seconds (2700 = 45 minutes). Challenges come from the curated bank and are executed by Judge0, so `JUDGE0_API_KEY` must be set for candidates to run code.\n\n**403** `FEATURE_NOT_IN_PLAN` on any plan below Scale."
+          }
+        },
+        {
+          "name": "Get one assessment",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/{{assessmentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "{{assessmentId}}"]
+            },
+            "description": "Full detail including every session, its score breakdown, and the proctoring record (tab switches, integrity events, webcam snapshots).\n\n**403** the assessment belongs to another recruiter\n**404** no such assessment"
+          }
+        },
+        {
+          "name": "Add topics to an assessment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/{{assessmentId}}/topics",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "{{assessmentId}}", "topics"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"topics\": [\n    {\n      \"name\": \"System Design\",\n      \"type\": \"mcq\",\n      \"timePerQuestion\": 120,\n      \"focusArea\": \"Caching strategies, queueing, horizontal scaling\",\n      \"difficulty\": { \"easy\": 2, \"medium\": 3, \"hard\": 3 }\n    }\n  ]\n}"
+            },
+            "description": "Appends generated topics to an existing assessment. Candidates who have already completed the earlier topics are not re-scored."
+          }
+        },
+        {
+          "name": "Invite a candidate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('candidateEmail', pm.response.json().invite.candidateEmail);",
+                  "  pm.test('invite recorded', () => pm.expect(pm.response.json().invite).to.have.property('invitedAt'));",
+                  "} else if (pm.response.code === 403) {",
+                  "  pm.test('monthly candidate quota reached', () => {",
+                  "    pm.expect(pm.response.json().code).to.eql('CANDIDATE_QUOTA_EXCEEDED');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/{{assessmentId}}/invite",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "{{assessmentId}}", "invite"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"candidateName\": \"Rahul Verma\",\n  \"candidateEmail\": \"rahul.verma@gmail.com\"\n}"
+            },
+            "description": "Access is invite-only: there is no public shareable link. Only an email on this list can request a verification code or start a session, and both checks are enforced server-side.\n\nRe-inviting the same address refreshes the timestamp instead of adding a duplicate row.\n\nCounts against the plan's monthly candidate allowance (free 10, Growth 100, Scale unlimited).\n\n**201** `{ invite, emailSent, emailReason }` — `emailSent: false` with a reason when the provider rejected the send\n**403** `CANDIDATE_QUOTA_EXCEEDED`"
+          }
+        },
+        {
+          "name": "Delete an assessment",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/{{assessmentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "{{assessmentId}}"]
+            },
+            "description": "Deletes the assessment and every session inside it.\n\nNote: this does **not** return a free-plan assessment slot. The free allowance is a lifetime consumed-quota counter, not a live count, so deleting and recreating cannot be used to get unlimited free assessments."
+          }
+        },
+        {
+          "name": "Download candidate report (PDF)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/{{assessmentId}}/sessions/{{sessionId}}/report",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "{{assessmentId}}", "sessions", "{{sessionId}}", "report"]
+            },
+            "description": "Returns `application/pdf`. Requires the recruiter token, so a plain `<a href>` will 401 — the frontend fetches it through the API client and turns the blob into a download."
+          }
+        },
+        {
+          "name": "Fairness / bias audit",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/{{assessmentId}}/fairness",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "{{assessmentId}}", "fairness"]
+            },
+            "description": "Score-distribution statistics across all sessions for this assessment, used to evidence that the paper is not systematically advantaging one group."
+          }
+        },
+        {
+          "name": "AI disclosure document (PDF)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/{{assessmentId}}/disclosure.pdf",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "{{assessmentId}}", "disclosure.pdf"]
+            },
+            "description": "The compliance artefact describing how questions were generated and scored — the document you hand a candidate who asks how the AI reached its result."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Candidate flow",
+      "description": "The candidate journey. Only the first four requests are reachable without a token, and each of those is guarded by something other than a session:\n\n- `GET /:id` — public, but returns no question content\n- OTP request — invite-only, rate limited 5 per 15 min per IP\n- OTP verify — rate limited 10 per 15 min, and the issued code is locked after 5 wrong guesses\n- Start session — requires a verified email **and** an invite, and one attempt per email\n\nEverything after that carries the session token returned by **Start session**, which is bound to both the assessment id and the session id in the URL.",
+      "item": [
+        {
+          "name": "Get assessment intro (public)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}"]
+            },
+            "description": "What the candidate sees before starting: position, topic names, question counts and timings. No questions, no answers.\n\n**410** the assessment link has expired"
+          }
+        },
+        {
+          "name": "Request verification code",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/otp/request",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "otp", "request"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"candidateEmail\": \"rahul.verma@gmail.com\"\n}"
+            },
+            "description": "Emails a six-digit code, valid for 10 minutes. Generated with `crypto.randomInt` and stored only as a keyed HMAC, so a database read never exposes a live code.\n\nWithout `RESEND_API_KEY` the code is printed to the API log — never to this response, and never in production.\n\n**403** `notInvited: true` — this email was never invited\n**409** `alreadyAttempted: true` — this email has already used its single attempt\n**429** rate limited"
+          }
+        },
+        {
+          "name": "Verify code",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "otp", "verify"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"candidateEmail\": \"rahul.verma@gmail.com\",\n  \"code\": \"{{otpCode}}\"\n}"
+            },
+            "description": "Compared in constant time so response timing cannot be used to guess a code. Five wrong attempts destroy the code and a new one must be requested.\n\nOn success the email is marked verified for one hour, which is what the next request checks.\n\n**200** `{ verified: true }`\n**401** wrong code, with `attemptsRemaining`"
+          }
+        },
+        {
+          "name": "Start session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('sessionId', body.sessionId);",
+                  "  pm.collectionVariables.set('candidateToken', body.token);",
+                  "  pm.test('session token captured', () => pm.expect(body.token).to.be.a('string'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/sessions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "sessions"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"candidateEmail\": \"rahul.verma@gmail.com\"\n}"
+            },
+            "description": "Creates the attempt and returns the session token every later candidate request needs. The candidate's name comes from the recruiter's invite, not from this body.\n\nOne attempt per email, enforced by an atomic insert under the assessment lock — two simultaneous starts cannot both succeed.\n\n**201** `{ sessionId, token }`\n**403** `needsVerification: true` — no verified email, or `notInvited: true`\n**409** `alreadyAttempted: true`\n**410** the assessment expired"
+          }
+        },
+        {
+          "name": "Get questions for a topic",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{candidateToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/sessions/{{sessionId}}/topics/{{topicIndex}}/questions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "sessions", "{{sessionId}}", "topics", "{{topicIndex}}", "questions"]
+            },
+            "description": "Serves this candidate's assigned question set. Correct answers and explanations are stripped — they only appear in the submit response.\n\nThe token is checked against both the assessment id and the session id in the URL, so a token for one attempt cannot read another's questions.\n\n**400** this topic has already been submitted"
+          }
+        },
+        {
+          "name": "Record proctoring event / snapshot",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{candidateToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/sessions/{{sessionId}}/proctor",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "sessions", "{{sessionId}}", "proctor"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"event\": { \"type\": \"tab-blur\" },\n  \"snapshot\": \"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAQGBgUGBwcGCA==\"\n}"
+            },
+            "description": "Both fields are optional; send either or both. Snapshots are capped at 30 per session and events at 300, so a long or noisy session cannot bloat the record.\n\nThis route accepts up to 2 MB, unlike the 256 KB default elsewhere, because base64 webcam frames are large."
+          }
+        },
+        {
+          "name": "Run code against a test case",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{candidateToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/sessions/{{sessionId}}/topics/{{topicIndex}}/run",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "sessions", "{{sessionId}}", "topics", "{{topicIndex}}", "run"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"challengeId\": \"two-sum\",\n  \"language\": \"python\",\n  \"testCaseIndex\": 0,\n  \"code\": \"def two_sum(nums, target):\\n    seen = {}\\n    for i, n in enumerate(nums):\\n        if target - n in seen:\\n            return [seen[target - n], i]\\n        seen[n] = i\\n    return []\\n\"\n}"
+            },
+            "description": "Executes one test case through Judge0 so the candidate can iterate. Rate limited to 60 runs per 10 minutes per IP, because each run costs external quota.\n\n**200** `{ stdout, stderr, status, accepted, time, expected }`"
+          }
+        },
+        {
+          "name": "Submit MCQ answers",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{candidateToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/sessions/{{sessionId}}/topics/{{topicIndex}}/submit",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "sessions", "{{sessionId}}", "topics", "{{topicIndex}}", "submit"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"answers\": [2, 0, 1, 3, 1, 0, 2, 2, 1, 3]\n}"
+            },
+            "description": "`answers` is the selected option index per question, in order, and its length must equal the number of questions served. Scoring reads the exact set this candidate was given.\n\nSubmitting the last topic marks the session `completed`.\n\n**200** `{ score, total, results[] }` — results include the correct answer and explanation\n**400** already submitted, or the answer count does not match"
+          }
+        },
+        {
+          "name": "Submit code challenge",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{candidateToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/sessions/{{sessionId}}/topics/{{topicIndex}}/submit",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "sessions", "{{sessionId}}", "topics", "{{topicIndex}}", "submit"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"submissions\": [\n    {\n      \"challengeId\": \"two-sum\",\n      \"language\": \"python\",\n      \"code\": \"def two_sum(nums, target):\\n    seen = {}\\n    for i, n in enumerate(nums):\\n        if target - n in seen:\\n            return [seen[target - n], i]\\n        seen[n] = i\\n    return []\\n\"\n    },\n    {\n      \"challengeId\": \"reverse-words\",\n      \"language\": \"python\",\n      \"code\": \"def reverse_words(s):\\n    return ' '.join(reversed(s.split()))\\n\"\n    },\n    {\n      \"challengeId\": \"valid-parentheses\",\n      \"language\": \"python\",\n      \"code\": \"def is_valid(s):\\n    pairs = {')': '(', ']': '[', '}': '{'}\\n    stack = []\\n    for ch in s:\\n        if ch in '([{':\\n            stack.append(ch)\\n        elif not stack or stack.pop() != pairs[ch]:\\n            return False\\n    return not stack\\n\"\n    }\n  ]\n}"
+            },
+            "description": "`submissions` must have one entry per challenge served, in order. Every test case is run and the code is additionally reviewed by the AI scorer.\n\n**200** `{ score, total, aiScore, challengeResults[] }`"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Live interviews",
+      "description": "Two halves.\n\n**Recruiter half** (`/api/recruiter/interviews`) — creates and manages rooms, requires the recruiter token.\n\n**Participant half** (`/api/interview`) — reached from the emailed link, so it cannot require a login. The link carries a JWT scoped to one room and one role; the room verifies it once on arrival and exchanges it for a short-lived socket token. The role comes out of the verified token, never out of `?role=`, so a candidate cannot promote themselves to interviewer by editing the URL.",
+      "item": [
+        {
+          "name": "Create an interview room",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('interviewId', body.id);",
+                  "  pm.collectionVariables.set('roomId', body.roomId);",
+                  "  // The link tokens are what a participant actually authenticates with.",
+                  "  const grab = (url) => { try { return new URL(url).searchParams.get('t') || ''; } catch { return ''; } };",
+                  "  pm.collectionVariables.set('interviewLinkToken', grab(body.candidateLink));",
+                  "  pm.test('both links carry an access token', () => {",
+                  "    pm.expect(grab(body.candidateLink)).to.not.eql('');",
+                  "    pm.expect(grab(body.interviewerLink)).to.not.eql('');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/interviews", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "interviews"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"candidateName\": \"Rahul Verma\",\n  \"candidateEmail\": \"rahul.verma@gmail.com\",\n  \"scheduledAt\": \"2026-09-02T10:30:00.000Z\",\n  \"notes\": \"Focus on service design and how they debug a slow endpoint.\",\n  \"assessmentId\": \"{{assessmentId}}\"\n}"
+            },
+            "description": "Creates the room and emails both participants a link with its own access token embedded as `?t=`.\n\n`scheduledAt`, `notes` and `assessmentId` are all optional — emails go out either way, because an ad-hoc room still needs a link. (Previously nothing was sent unless `scheduledAt` was given, so an unscheduled interview left the candidate with no way in.)\n\n**201** `{ id, roomId, candidateLink, interviewerLink }`"
+          }
+        },
+        {
+          "name": "List interviews",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/interviews", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "interviews"] },
+            "description": "Newest first, scoped to the calling recruiter."
+          }
+        },
+        {
+          "name": "Get one interview (with fresh links)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/interviews/{{interviewId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "interviews", "{{interviewId}}"]
+            },
+            "description": "Links are re-minted on every read rather than stored, so the recruiter always gets a valid one and a token can never outlive the interview record.\n\n**403** the interview belongs to another recruiter"
+          }
+        },
+        {
+          "name": "Update interview status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/interviews/{{interviewId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "interviews", "{{interviewId}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"status\": \"completed\",\n  \"notes\": \"Strong on service design. Explained an N+1 query fix clearly. Recommend an offer.\"\n}"
+            },
+            "description": "`status` must be one of `scheduled`, `in-progress`, `completed`, `cancelled`. A cancelled interview stops accepting participants — the access endpoint returns 410."
+          }
+        },
+        {
+          "name": "Request room access (link token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('interviewSocketToken', body.socketToken);",
+                  "  pm.test('role comes from the token, not the request', () => {",
+                  "    pm.expect(body.role).to.be.oneOf(['interviewer', 'candidate']);",
+                  "  });",
+                  "  pm.test('server reports its own websocket origin', () => {",
+                  "    pm.expect(body.realtime.url).to.be.a('string').and.not.eql('');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/interview/access", "host": ["{{baseUrl}}"], "path": ["api", "interview", "access"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"roomId\": \"{{roomId}}\",\n  \"token\": \"{{interviewLinkToken}}\"\n}"
+            },
+            "description": "The one authorisation step for a participant. No login, no password — holding a token minted for this room is the proof.\n\n`token` accepts either:\n- an **interview link token** (the `?t=` value), or\n- a **recruiter session token**, when the interviewer opens the room from the dashboard rather than from their email. Ownership of the interview is checked in that case.\n\n**200**\n```json\n{\n  \"roomId\": \"...\",\n  \"role\": \"candidate\",\n  \"name\": \"Rahul Verma\",\n  \"socketToken\": \"...\",\n  \"realtime\": { \"url\": \"https://api.example.com\", \"namespace\": \"/interview\" },\n  \"interview\": { \"id\": \"...\", \"status\": \"scheduled\", \"counterpart\": \"Priya Sharma\", ... }\n}\n```\n\n`realtime.url` is the origin the browser must open the WebSocket against. It is reported by the server because the frontend reaches the API through a same-origin rewrite and cannot know the real backend host — and a Vercel rewrite does not proxy WebSockets.\n\n**401** `TOKEN_EXPIRED` / `NO_TOKEN`\n**403** `TOKEN_INVALID` — valid signature, wrong room\n**410** `CANCELLED`"
+          }
+        },
+        {
+          "name": "Get ICE servers",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{interviewSocketToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/interview/ice", "host": ["{{baseUrl}}"], "path": ["api", "interview", "ice"] },
+            "description": "STUN, plus TURN when `TURN_URLS` is configured. Served from the API rather than baked into the bundle so relay credentials are not published to every visitor.\n\n**200** `{ iceServers: [...], hasRelay: true|false }`\n\n`hasRelay: false` means STUN only — the call will connect on ordinary networks but fail behind a symmetric NAT, which is the usual cause of a room where both video tiles stay black.\n\nRequires an interview or recruiter token."
+          }
+        },
+        {
+          "name": "WebSocket namespace (reference only)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/socket.io/?EIO=4&transport=polling",
+              "host": ["{{baseUrl}}"],
+              "path": ["socket.io", ""],
+              "query": [
+                { "key": "EIO", "value": "4" },
+                { "key": "transport", "value": "polling" }
+              ]
+            },
+            "description": "Not callable from Postman — documented here because it is part of the interview API.\n\n**Namespace** `/interview` on the origin from `realtime.url`.\n\n**Handshake** — the token is mandatory; a connection that cannot be attributed to a room and role is rejected before it can emit anything:\n```js\nio(`${realtime.url}/interview`, {\n  transports: ['polling', 'websocket'],\n  auth: { token: socketToken, roomId }\n})\n```\nHandshake errors: `NO_TOKEN`, `NO_ROOM`, `TOKEN_EXPIRED`, `TOKEN_INVALID`.\n\n**Client → server**\n\n| Event | Payload | Notes |\n|---|---|---|\n| `media:ready` | — | This side has a local stream. The server starts negotiation only when **both** sides have sent it |\n| `webrtc:offer` | `{ target, offer }` | Addressed to one socket |\n| `webrtc:answer` | `{ target, answer }` | |\n| `webrtc:ice` | `{ target, candidate }` | |\n| `webrtc:renegotiate` | — | Ask for a fresh offer after a failed connection |\n| `media:state` | `{ audio, video }` | Mute / camera-off, so the other side reads \"muted\" instead of \"broken\" |\n| `code:change` | `{ code, language }` | Max 200 000 chars |\n| `language:change` | `{ language, code }` | |\n| `chat:message` | `{ text }` | Max 2 000 chars. The sender name is stamped from the token, so nobody can post as the other participant |\n| `interviewer:note` | `{ note }` | Interviewer only; echoed back privately, never broadcast |\n| `interviewer:end` | — | Interviewer only |\n\nThere is no `join` event — the room and role come from the handshake token, so there is nothing to announce and no way to claim a role the token does not carry.\n\n**Server → client**\n\n`room:state` `{ selfId, role, name, code, language, participants }` · `participant:joined` · `participant:left` · `media:ready` · `media:state` · `webrtc:initiate` `{ target }` · `webrtc:expect` `{ from }` · `webrtc:offer` · `webrtc:answer` · `webrtc:ice` · `code:update` · `language:update` · `chat:message` · `interview:ended`\n\n**Negotiation order** — this sequence is what fixes a room that connects but shows nothing:\n1. Both sides get a camera and emit `media:ready`\n2. The server sees both are ready and sends `webrtc:initiate` to the **interviewer** and `webrtc:expect` to the candidate\n3. The interviewer creates the offer with its tracks already attached\n4. The candidate answers; ICE candidates that arrive before the description they belong to are queued rather than discarded"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Billing & plans (Razorpay)",
+      "description": "## Plans\n\n| Plan | Price | Assessments | Candidates / month | Code challenges |\n|---|---|---|---|---|\n| Starter (`free`) | ₹0 | 3, lifetime | 10 | no |\n| Growth (`growth`) | ₹4,900 / mo | unlimited | 100 | no |\n| Scale (`scale`) | ₹14,900 / mo | unlimited | unlimited | yes |\n\n## How the free allowance works\n\nThe three free assessments are a **lifetime consumed-quota counter**, and only assessments created *while on the free plan* spend it. So:\n\n- Create 1 on free → 1 spent, **2 remaining**\n- Upgrade to Growth, create 10 more → still **1 spent** (paid creations do not touch the free counter)\n- Downgrade back to free → **allowed**, 2 remaining\n- Use all 3 → creating another on free is **refused**, and downgrading back to free is **refused** too, because there would be no allowance left to return to\n\nDeleting an assessment does not return the slot — otherwise delete-and-recreate would be unlimited free usage.\n\nThe counter is incremented inside the same lock that checks it, so two simultaneous creates cannot both pass a \"1 remaining\" test.\n\n## Payment integrity\n\nThe verify endpoint upgrades an account only when **all** of these hold: the HMAC signature matches, the order was one we created for this account, Razorpay itself reports the payment captured, and the captured amount is at least the ordered amount. The payment id is then claimed exactly once, so a replayed verify or a webhook arriving at the same moment cannot upgrade twice.",
+      "item": [
+        {
+          "name": "Get plan catalogue (public)",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/billing/plans", "host": ["{{baseUrl}}"], "path": ["api", "billing", "plans"] },
+            "description": "Prices, quotas and features, plus the Razorpay key id — which is publishable by design, because Checkout needs it in the browser.\n\nThe pricing page reads amounts from here instead of hard-coding them, so the marketing copy and the actual charge cannot drift apart.\n\n`provider: null` means billing is not configured on this deployment; upgrade endpoints will return 503."
+          }
+        },
+        {
+          "name": "Get my plan + usage",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/billing/plan", "host": ["{{baseUrl}}"], "path": ["api", "billing", "plan"] },
+            "description": "The live numbers the API actually enforces, so what a client shows is what will be allowed.\n\n**200**\n```json\n{\n  \"plan\": \"free\",\n  \"planName\": \"Starter\",\n  \"provider\": null,\n  \"assessments\": { \"allowed\": true, \"used\": 1, \"limit\": 3, \"remaining\": 2, \"unlimited\": false },\n  \"candidates\": { \"allowed\": true, \"used\": 4, \"limit\": 10, \"remaining\": 6, \"period\": \"2026-08\" },\n  \"planHistory\": [ { \"at\": \"...\", \"from\": \"free\", \"to\": \"growth\", \"provider\": \"razorpay\", \"reference\": \"pay_...\" } ],\n  \"allowedChanges\": {\n    \"growth\": { \"allowed\": true },\n    \"scale\": { \"allowed\": true }\n  }\n}\n```\n\n`allowedChanges` is the server's verdict on each possible move, so a client can disable a downgrade that would be refused instead of offering a button that always errors."
+          }
+        },
+        {
+          "name": "Get usage only",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/billing/usage", "host": ["{{baseUrl}}"], "path": ["api", "billing", "usage"] },
+            "description": "The same snapshot without plan history or the change matrix. Cheap enough to poll for a dashboard quota widget."
+          }
+        },
+        {
+          "name": "Create Razorpay order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('razorpayOrderId', body.orderId);",
+                  "  pm.test('amount is decided by the server', () => pm.expect(body.amount).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/billing/razorpay/order", "host": ["{{baseUrl}}"], "path": ["api", "billing", "razorpay", "order"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"plan\": \"growth\"\n}"
+            },
+            "description": "`plan` must be `growth` or `scale`. The amount is taken from the server-side catalogue — nothing about the price comes from the client.\n\nThe plan and amount are recorded against the order id and re-read at verification, so a client claiming \"I paid for scale\" cannot change what was actually charged.\n\n**201** `{ orderId, amount, currency, keyId, plan, planName, customer: { name, email } }`\n**409** `ALREADY_ON_PLAN`\n**503** `BILLING_UNAVAILABLE` — Razorpay keys are not configured\n\nRate limited to 12 per 15 minutes per account."
+          }
+        },
+        {
+          "name": "Verify Razorpay payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/billing/razorpay/verify", "host": ["{{baseUrl}}"], "path": ["api", "billing", "razorpay", "verify"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"razorpay_order_id\": \"{{razorpayOrderId}}\",\n  \"razorpay_payment_id\": \"pay_PxYzAbC123DeF4\",\n  \"razorpay_signature\": \"9ef4dffbfd84f1318f6739a3ce19f9d85851857ae648f114332d8401e0949a3d\"\n}"
+            },
+            "description": "Send the three fields Razorpay Checkout hands back verbatim.\n\nFour checks, in order:\n1. `HMAC-SHA256(order_id|payment_id, key_secret)` equals the signature — compared in constant time\n2. The order exists and belongs to the calling account\n3. Razorpay reports the payment `captured` (or `authorized`) and attached to this order\n4. The captured amount is at least the ordered amount\n\nOnly then is the plan changed, and the payment id is claimed exactly once.\n\n**200** `{ ok: true, plan, ...usage }` — `alreadyApplied: true` when the webhook got there first\n**400** `BAD_SIGNATURE` / `AMOUNT_MISMATCH`\n**402** `PAYMENT_INCOMPLETE`\n**403** the order belongs to another account\n**404** the order expired (24-hour TTL)"
+          }
+        },
+        {
+          "name": "Change plan / downgrade to free",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/billing/plan/change", "host": ["{{baseUrl}}"], "path": ["api", "billing", "plan", "change"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"plan\": \"free\"\n}"
+            },
+            "description": "Only downgrades happen here; moving up a tier has to be paid for.\n\n**200** `{ ok: true, plan: \"free\", message: \"You are back on the free plan with 2 assessments remaining.\", ...usage }`\n\n**409** `PLAN_CHANGE_REFUSED` — all three free assessments are spent, so there is no free allowance to return to. The response carries the full usage snapshot so a client can explain exactly why.\n\n**409** `ALREADY_ON_PLAN`\n\n**402** `PAYMENT_REQUIRED` — target is `growth` or `scale`; use the order endpoint instead."
+          }
+        },
+        {
+          "name": "Razorpay webhook (called by Razorpay)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-razorpay-signature", "value": "<hex hmac of the raw body, keyed with RAZORPAY_WEBHOOK_SECRET>" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/billing/razorpay/webhook", "host": ["{{baseUrl}}"], "path": ["api", "billing", "razorpay", "webhook"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"event\": \"payment.captured\",\n  \"payload\": {\n    \"payment\": {\n      \"entity\": {\n        \"id\": \"pay_PxYzAbC123DeF4\",\n        \"order_id\": \"order_PxYzAbC123DeF4\",\n        \"amount\": 499900,\n        \"currency\": \"INR\",\n        \"status\": \"captured\",\n        \"notes\": {\n          \"recruiterEmail\": \"priya.sharma@acmecorp.com\",\n          \"plan\": \"growth\"\n        }\n      }\n    }\n  }\n}"
+            },
+            "description": "Configure this URL in the Razorpay dashboard for `payment.captured`, `order.paid`, `subscription.cancelled` and `subscription.halted`.\n\nIt exists because a browser that closes before `/verify` runs would otherwise leave a paid account on the free plan. It shares the same single-use payment claim as `/verify`, so whichever arrives first applies the upgrade and the other is a no-op.\n\nMounted with a raw body parser so the signature is checked over the exact bytes Razorpay signed.\n\n**400** invalid signature\n**503** `RAZORPAY_WEBHOOK_SECRET` is not set"
+          }
+        },
+        {
+          "name": "Stripe checkout (legacy)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/billing/checkout", "host": ["{{baseUrl}}"], "path": ["api", "billing", "checkout"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"plan\": \"growth\"\n}"
+            },
+            "description": "Kept so existing Stripe subscriptions keep working. New upgrades go through Razorpay.\n\n**503** when `STRIPE_SECRET_KEY` is unset."
+          }
+        },
+        {
+          "name": "Stripe webhook (legacy)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "stripe-signature", "value": "<Stripe signature header>" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/billing/webhook", "host": ["{{baseUrl}}"], "path": ["api", "billing", "webhook"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"type\": \"checkout.session.completed\",\n  \"data\": {\n    \"object\": {\n      \"id\": \"cs_test_a1B2c3D4e5\",\n      \"customer\": \"cus_QxYzAbC123\",\n      \"metadata\": {\n        \"recruiterId\": \"priya.sharma@acmecorp.com\",\n        \"plan\": \"growth\"\n      }\n    }\n  }\n}"
+            },
+            "description": "Handles `checkout.session.completed` and `customer.subscription.deleted`. Also mounted with a raw body parser for signature verification."
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Offers",
+      "description": "Offer letters. The recruiter half needs a session; the candidate half is reached from an emailed link and is deliberately public, because a candidate has no account — the offer id is the capability.",
+      "item": [
+        {
+          "name": "List offers",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/offers", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "offers"] },
+            "description": "Newest first, scoped to the calling recruiter."
+          }
+        },
+        {
+          "name": "Create and send an offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('offerId', body.id || body.offer?.id || '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{recruiterToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/offers", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "offers"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"candidateName\": \"Rahul Verma\",\n  \"candidateEmail\": \"rahul.verma@gmail.com\",\n  \"position\": \"Senior Backend Engineer\",\n  \"companyName\": \"Acme Corp\",\n  \"salary\": \"₹28,00,000 per annum\",\n  \"startDate\": \"2026-10-01\",\n  \"location\": \"Bengaluru (hybrid, 3 days on-site)\",\n  \"employmentType\": \"Full-time\",\n  \"customMessage\": \"We were impressed by how you reasoned through the service design questions. The team is looking forward to having you.\",\n  \"assessmentId\": \"{{assessmentId}}\"\n}"
+            },
+            "description": "`candidateName`, `candidateEmail` and `position` are required; everything else is optional. Emails the candidate a signing link.\n\n`employmentType` defaults to `Full-time`. `companyName` defaults to the recruiter's name."
+          }
+        },
+        {
+          "name": "Get an offer (recruiter view)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/offers/{{offerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "offers", "{{offerId}}"]
+            },
+            "description": "Includes the full signature record — type, value, timestamp and the IP it was signed from."
+          }
+        },
+        {
+          "name": "Get an offer (candidate view, public)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{offerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "offers", "{{offerId}}"]
+            },
+            "description": "A sanitised projection: the terms and status, but not the recruiter's internal fields or the stored signature value."
+          }
+        },
+        {
+          "name": "Sign an offer (public)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{offerId}}/sign",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "offers", "{{offerId}}", "sign"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"fullName\": \"Rahul Verma\",\n  \"signatureType\": \"type\",\n  \"signatureValue\": \"Rahul Verma\"\n}"
+            },
+            "description": "`signatureType` is `type` (the typed name) or `draw` (a data-URL of the drawn signature, which then goes in `signatureValue`). The signing IP and timestamp are recorded server-side.\n\n**409** already signed or already declined — an offer is a one-shot decision."
+          }
+        },
+        {
+          "name": "Decline an offer (public)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{offerId}}/decline",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "offers", "{{offerId}}", "decline"]
+            },
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{}" },
+            "description": "Marks the offer declined and notifies the recruiter."
+          }
+        },
+        {
+          "name": "Download the offer document (PDF)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{offerId}}/document.pdf",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "offers", "{{offerId}}", "document.pdf"]
+            },
+            "description": "The offer letter as a PDF, including the signature block once signed. Public, like the rest of the candidate half."
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. System",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('dependencies are reachable', () => pm.response.to.have.status(200));",
+                  "pm.test('redis is up', () => pm.expect(pm.response.json().checks.redis).to.eql('ok'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/health", "host": ["{{baseUrl}}"], "path": ["api", "health"] },
+            "description": "Reports whether dependencies are actually reachable, not just that the process is alive.\n\n**200** `{ status: \"ok\", checks: { redis: \"ok\" }, uptime, timestamp }`\n**503** `status: \"degraded\"` — Redis is unreachable, so the check fails rather than lying"
+          }
+        },
+        {
+          "name": "Unknown endpoint (404 shape)",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/does-not-exist", "host": ["{{baseUrl}}"], "path": ["api", "does-not-exist"] },
+            "description": "Any unmatched `/api` path returns `{ error: \"No such endpoint: GET /api/does-not-exist\" }` with status 404, rather than falling through to an HTML error page."
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Authorisation negative tests",
+      "description": "The checks that prove the gates are real. Run these after a full pass — every one of them should fail in the way described.",
+      "item": [
+        {
+          "name": "No token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anonymous requests are rejected', () => pm.response.to.have.status(401));",
+                  "pm.test('and told to sign in', () => pm.expect(pm.response.json().error).to.include('Sign in'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/recruiter/assessments", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "assessments"] },
+            "description": "No `Authorization` header at all. Every recruiter endpoint answers 401."
+          }
+        },
+        {
+          "name": "Forged token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('an unsigned token is rejected', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhdHRhY2tlckBldmlsLmNvbSIsImVtYWlsIjoiYXR0YWNrZXJAZXZpbC5jb20iLCJyb2xlIjoicmVjcnVpdGVyIiwiZXhwIjo0MTAyNDQ0ODAwfQ.not_a_real_signature"
+              }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] },
+            "description": "A well-formed JWT with a recruiter role and an `exp` in 2100, but signed with nothing. The payload is readable by anyone; only the signature makes it a credential.\n\nThis is exactly what the frontend route guard now defends against: decoding `exp` locally is enough to skip a doomed request, but not enough to gate a route, so the guard confirms the token with `GET /api/auth/me` before rendering anything."
+          }
+        },
+        {
+          "name": "Candidate token on a recruiter endpoint → 403",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{candidateToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/recruiter/assessments", "host": ["{{baseUrl}}"], "path": ["api", "recruiter", "assessments"] },
+            "description": "A valid signature is not enough — the `role` claim must match the endpoint.\n\n**403** `This endpoint requires a recruiter account.`"
+          }
+        },
+        {
+          "name": "Candidate token replayed on another assessment → 403",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{candidateToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/00000000-0000-4000-8000-000000000000/sessions/{{sessionId}}/topics/0/questions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "00000000-0000-4000-8000-000000000000", "sessions", "{{sessionId}}", "topics", "0", "questions"]
+            },
+            "description": "The token carries the assessment and session it was minted for, and both are compared against the URL.\n\n**403** `This session belongs to a different assessment.`"
+          }
+        },
+        {
+          "name": "Interview room with no token → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('a room id alone is not access', () => pm.response.to.have.status(401));",
+                  "pm.test('code is NO_TOKEN', () => pm.expect(pm.response.json().code).to.eql('NO_TOKEN'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/interview/access", "host": ["{{baseUrl}}"], "path": ["api", "interview", "access"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"roomId\": \"{{roomId}}\"\n}"
+            },
+            "description": "Knowing a room id used to be enough to walk into a live interview as the interviewer. It no longer is: the room requires a token minted for it, and the role is read from that token rather than from `?role=`."
+          }
+        },
+        {
+          "name": "Interview token used on the wrong room → 403",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/interview/access", "host": ["{{baseUrl}}"], "path": ["api", "interview", "access"] },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"roomId\": \"11111111-1111-4111-8111-111111111111\",\n  \"token\": \"{{interviewLinkToken}}\"\n}"
+            },
+            "description": "A correctly signed token for a different room.\n\n**403** `TOKEN_INVALID` — `This interview link is not valid for this room.`"
+          }
+        },
+        {
+          "name": "Another recruiter's assessment → 403",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/recruiter/assessments/00000000-0000-4000-8000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "recruiter", "assessments", "00000000-0000-4000-8000-000000000000"]
+            },
+            "description": "Ownership is checked against `recruiterId` on the document, not inferred from the fact that you are signed in. Substitute a real id belonging to another account to see the 403 rather than a 404."
+          }
+        },
+        {
+          "name": "Uninvited email cannot request a code → 403",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/assess/{{assessmentId}}/otp/request",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "assess", "{{assessmentId}}", "otp", "request"]
+            },
+            "body": {
+              "mode": "raw",
+              "options": { "raw": { "language": "json" } },
+              "raw": "{\n  \"candidateEmail\": \"random.stranger@example.com\"\n}"
+            },
+            "description": "Assessments are invite-only; there is no public shareable link. An address the recruiter never invited cannot even receive a code.\n\n**403** `notInvited: true`"
+          }
+        }
+      ]
+    }
+  ]
+}
