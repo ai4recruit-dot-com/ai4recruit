@@ -7,6 +7,9 @@ import { authLimiter, signupLimiter, rateLimit } from '../middleware/rateLimit.j
 import { asyncRoute, requireEmail, requireString, badRequest, escapeHtml } from '../lib/validate.js';
 import { sendEmail, emailShell, button, mailerConfigured } from '../mailer.js';
 import { env, primaryFrontendUrl, isProd } from '../lib/env.js';
+import {
+  readCompanyProfile, companyProfileOf, companyLabel, INDUSTRIES, COMPANY_SIZES,
+} from '../lib/customer.js';
 
 const router = Router();
 
@@ -27,6 +30,11 @@ function publicUser(user) {
     name: user.name,
     plan: user.plan || 'free',
     createdAt: user.createdAt,
+    // The company block is what makes a signup a customer record rather than
+    // just a login. All optional, so an account created before these fields
+    // existed reads back with nulls instead of failing.
+    ...companyProfileOf(user),
+    company: companyLabel(user),
   };
 }
 
@@ -39,6 +47,9 @@ router.post('/signup', signupLimiter, asyncRoute(async (req, res) => {
   const name = requireString(req.body.name, 'Name', { min: 2, max: 80 });
   const email = requireEmail(req.body.email, 'work email');
   const password = requireString(req.body.password, 'Password', { min: MIN_PASSWORD, max: 200 });
+  // Optional at signup so the form stays short; the rest is filled in later
+  // from Settings.
+  const company = readCompanyProfile(req.body);
 
   if (await store.userExists(email)) {
     return res.status(409).json({ error: 'An account with this email already exists. Sign in instead.' });
@@ -50,6 +61,7 @@ router.post('/signup', signupLimiter, asyncRoute(async (req, res) => {
     passwordHash: await bcrypt.hash(password, 12),
     plan: 'free',
     createdAt: new Date().toISOString(),
+    ...company,
   });
 
   res.status(201).json({ token: signRecruiterToken(user), user: publicUser(user) });
@@ -85,11 +97,31 @@ router.get('/me', requireAuth, asyncRoute(async (req, res) => {
 }));
 
 router.patch('/me', requireAuth, asyncRoute(async (req, res) => {
-  const name = requireString(req.body.name, 'Name', { min: 2, max: 80 });
-  const updated = await store.updateUser(req.user.email, (u) => { u.name = name; });
+  // The name is the only required field; the company block is patched field by
+  // field, so sending just `industry` does not blank out everything else.
+  const name = req.body.name === undefined
+    ? null
+    : requireString(req.body.name, 'Name', { min: 2, max: 80 });
+  const company = readCompanyProfile(req.body);
+
+  if (name === null && !Object.keys(company).length) {
+    throw badRequest('Send at least one field to update.');
+  }
+
+  const updated = await store.updateUser(req.user.email, (u) => {
+    if (name !== null) u.name = name;
+    Object.assign(u, company);
+  });
   if (!updated) return res.status(404).json({ error: 'This account no longer exists.' });
+
+  // The display name is inside the token, so a rename issues a fresh one.
   res.json({ token: signRecruiterToken(updated), user: publicUser(updated) });
 }));
+
+/** The option lists the profile form renders, so both sides agree on them. */
+router.get('/profile-options', (req, res) => {
+  res.json({ industries: INDUSTRIES, companySizes: COMPANY_SIZES });
+});
 
 router.post('/change-password', authLimiter, requireAuth, asyncRoute(async (req, res) => {
   const currentPassword = requireString(req.body.currentPassword, 'Current password', { max: 200 });

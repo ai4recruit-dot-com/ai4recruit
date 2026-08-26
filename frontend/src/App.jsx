@@ -29,6 +29,13 @@ const TakeAssessment = lazy(() => import('./pages/TakeAssessment.jsx'));
 const TakeCodeChallenge = lazy(() => import('./pages/TakeCodeChallenge.jsx'));
 const CandidateOffer = lazy(() => import('./pages/CandidateOffer.jsx'));
 
+// Admin panel. Its own auth, its own storage keys, its own shell — an operator
+// signing in here does not touch a recruiter session in the same browser.
+const AdminLogin = lazy(() => import('./pages/admin/AdminLogin.jsx'));
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard.jsx'));
+const AdminCustomers = lazy(() => import('./pages/admin/AdminCustomers.jsx'));
+const AdminCustomerDetail = lazy(() => import('./pages/admin/AdminCustomerDetail.jsx'));
+
 function guarded(element) {
   return <PrivateRoute>{element}</PrivateRoute>;
 }
@@ -67,6 +74,16 @@ export default function App() {
 
               {/* Interview room — both participants join by link */}
               <Route path="/interview/:roomId" element={<InterviewRoom />} />
+
+              {/* Admin panel. AdminShell is the guard, so these are declared
+                  without a wrapper — an unauthenticated visit renders the
+                  session check and redirects to /admin/login. There is no
+                  registration route: admins are created through the API with
+                  the server's ADMIN_TOKEN. */}
+              <Route path="/admin/login" element={<AdminLogin />} />
+              <Route path="/admin" element={<AdminDashboard />} />
+              <Route path="/admin/customers" element={<AdminCustomers />} />
+              <Route path="/admin/customers/:email" element={<AdminCustomerDetail />} />
 
               {/* Legacy paths kept alive so old emailed links do not 404 */}
               <Route path="/dashboard" element={<Navigate to="/recruiter" replace />} />

@@ -12,6 +12,7 @@ import interviewRoutes, { publicInterviewRouter } from './routes/interview.js';
 import billingRoutes from './routes/billing.js';
 import complianceRoutes from './routes/compliance.js';
 import offerRoutes, { publicOfferRouter } from './routes/offer.js';
+import adminRoutes from './routes/admin.js';
 
 const app = express();
 
@@ -60,6 +61,9 @@ app.use(express.json({ limit: '256kb' }));
 
 // ── Routes ───────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
+// Operator-facing. Registration is gated on ADMIN_TOKEN from the environment;
+// everything else needs an admin session. See routes/admin.js.
+app.use('/api/admin', adminRoutes);
 app.use('/api/recruiter/assessments', recruiterRoutes);
 app.use('/api/recruiter/assessments', reportRoutes);
 app.use('/api/recruiter/assessments', complianceRoutes);

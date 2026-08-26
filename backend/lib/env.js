@@ -39,6 +39,16 @@ export const env = {
   razorpayKeySecret: process.env.RAZORPAY_API_SECRET || process.env.RAZORPAY_KEY_SECRET || '',
   razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
 
+  // ── Admin panel ────────────────────────────────────────────────────────
+  // A single shared secret that gates admin *registration* only. There is no
+  // self-serve admin signup: creating an admin requires this token in an
+  // Authorization header, so possession of the server's environment is the
+  // prerequisite for minting one. It is never accepted for anything else.
+  adminRegistrationToken: process.env.ADMIN_TOKEN || '',
+  // Admin sessions are shorter than recruiter ones — the blast radius of a
+  // stolen admin token is every customer record.
+  adminSessionTtl: process.env.ADMIN_SESSION_TTL || '8h',
+
   // Optional override for the origin handed to the browser for WebSockets.
   // Set it when the API sits behind a proxy that rewrites Host.
   publicApiUrl: process.env.PUBLIC_API_URL || '',
@@ -95,6 +105,11 @@ export function envWarnings() {
     warn.push('RAZORPAY_API_KEY / RAZORPAY_API_SECRET are not set — plan upgrades are disabled.');
   } else if (!env.razorpayWebhookSecret) {
     warn.push('RAZORPAY_WEBHOOK_SECRET is not set — webhook events will be rejected; upgrades still work via client-side verification.');
+  }
+  if (!env.adminRegistrationToken) {
+    warn.push('ADMIN_TOKEN is not set — no new admin can be registered. Set it to a 32+ char secret to enable POST /api/admin/register.');
+  } else if (env.adminRegistrationToken.length < 32) {
+    warn.push('ADMIN_TOKEN is shorter than 32 characters — it is the only thing standing between the internet and an admin account.');
   }
   if (!env.turnUrls.length) {
     warn.push('TURN_URLS is not set — interview video falls back to STUN only and will fail behind strict NATs.');

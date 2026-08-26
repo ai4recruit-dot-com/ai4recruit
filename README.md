@@ -41,6 +41,7 @@ the feature that needs it:
 | `GROQ_API_KEY` | AI question generation and code review |
 | `JUDGE0_API_KEY` | Running candidate code for code challenges |
 | `RESEND_API_KEY` | Verification codes, invitations, offer letters |
+| `ADMIN_TOKEN` | Registering an admin for the `/admin` panel |
 | `RAZORPAY_API_KEY` + `RAZORPAY_API_SECRET` | Plan upgrades via Razorpay Checkout |
 | `RAZORPAY_WEBHOOK_SECRET` | Upgrades that complete even if the payer closes the tab |
 | `TURN_URLS` (+ `TURN_USERNAME`, `TURN_CREDENTIAL`) | Interview video on restrictive networks |
@@ -68,7 +69,7 @@ bank and executed against test cases).
 
 ## API reference
 
-`api/AI4RECRUIT.postman_collection.json` is the complete API surface — 59 requests with real
+`api/AI4RECRUIT.postman_collection.json` is the complete API surface — 67 requests with real
 request bodies, every response code, and scripts that capture tokens into collection variables so
 a top-to-bottom run works without pasting anything by hand. Import it into Postman or Insomnia and
 set `baseUrl`.
@@ -80,13 +81,83 @@ The last folder, *Authorisation negative tests*, is the one worth running after 
 no token, forged token, wrong role, a candidate token replayed against another assessment, an
 interview link used on another room.
 
+## Admin panel
+
+An internal console at `/admin` for the customer side of the business. The customer of
+AI4RECRUIT is the **recruiter and the company they hire for** — candidates are the recruiter's
+data, so nothing in the panel or its API returns a candidate name, email, answer or score.
+Candidate activity appears only as counts.
+
+| Route | What it shows |
+|---|---|
+| `/admin/login` | Sign in. No registration link, by design |
+| `/admin` | Customers, paying accounts, MRR, plan mix, upgrade-ready accounts |
+| `/admin/customers` | Every customer — searchable, filterable, sortable, paginated |
+| `/admin/customers/:email` | One customer: company, contact, billing, plan history, usage |
+
+### Creating the first admin
+
+There is no admin sign-up screen. Registration is an API call gated on `ADMIN_TOKEN` from the
+server environment, so whoever holds the deployment controls who becomes an operator — a
+registration form would put that behind nothing but a URL.
+
+```bash
+# 1. Put a secret in backend/.env
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+#    ADMIN_TOKEN=<that value>   then restart the API
+
+# 2. Register the admin
+curl -X POST http://localhost:5000/api/admin/register \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Ops Admin","email":"ops@ai4sees.com","password":"AdminStr0ngPass!2026"}'
+
+# 3. Sign in at /admin/login with that email and password
+```
+
+Registration returns no session token — proving you hold the server secret is not the same as
+proving you know the new account's password, so signing in is a separate step. An admin *session*
+cannot register another admin either; only `ADMIN_TOKEN` can. Admin passwords need 10 characters,
+and admin sessions last 8 hours rather than the recruiter 7 days, because an admin token reads
+every customer record.
+
+### Customer records
+
+Company details are stored on the recruiter account and editable from **Settings → Company**:
+company name, website, industry, size, the recruiter's job title, phone and country. All optional,
+all additive — accounts created before these fields existed read back with nulls rather than
+failing.
+
+Where a company name has not been filled in, the panel falls back to the email domain, excluding
+free-mail providers: a gmail address says nothing about which company a recruiter belongs to. The
+dashboard tracks how many records are complete, and `?hasCompany=false` lists the ones that are
+not.
+
+### Pagination
+
+`GET /api/admin/customers` pages, searches, filters and sorts server-side and returns the range it
+actually served:
+
+```json
+"pagination": { "page": 2, "pageSize": 20, "total": 137, "totalPages": 7,
+                "hasPrev": true, "hasNext": true, "from": 21, "to": 40 }
+```
+
+Render `from`/`to` rather than recomputing them from `page`: a page past the end is clamped to the
+last page, so client-side arithmetic would disagree with the rows on screen. Filtering client-side
+has the same problem in a worse form — a match that falls on another page simply disappears.
+
 ## Plans and quotas
 
 | Plan | Price | Assessments | Candidates / month | Code challenges |
 |---|---|---|---|---|
 | Starter (`free`) | ₹0 | 3, lifetime | 10 | no |
-| Growth (`growth`) | ₹4,900 / mo | unlimited | 100 | no |
-| Scale (`scale`) | ₹14,900 / mo | unlimited | unlimited | yes |
+| Growth (`growth`) | ₹4,999 / mo | unlimited | 50 | no |
+| Enterprise (`scale`) | ₹14,999 / mo | unlimited | 500 | yes |
+
+Prices and quotas live in `backend/lib/plans.js` and are the only copy. `/pricing`, the admin
+panel and `GET /api/billing/plan` all read from there, so changing a price or renaming a tier takes
+effect everywhere at once — the marketing copy cannot drift from what is charged or enforced.
 
 The three free assessments are a **lifetime consumed-quota counter**, and only assessments created
 *while on the free plan* spend it:
@@ -152,6 +223,13 @@ Set `FRONTEND_URL` on the backend to every origin that will call it, comma-separ
 ## Security notes
 
 - Recruiter routes require a bearer token; ownership is checked per assessment.
+- The admin panel is a separate role in a separate key space. A recruiter token is refused with
+  `NOT_ADMIN` and an admin token is refused on recruiter routes — both are signed with the same
+  key, so the `role` claim is the only thing separating a customer from an operator.
+- Admin registration is gated on `ADMIN_TOKEN` from the environment, compared in constant time.
+  There is no self-serve admin signup, no registration screen, and no first-run bootstrap that
+  silently creates one. An admin session cannot register another admin.
+- The admin API never returns candidate names, emails, answers or scores — only counts.
 - The frontend route guard confirms the token with `GET /api/auth/me` before rendering anything.
   Reading `exp` out of the stored token is enough to skip a doomed request, but not to gate a
   route — a hand-written token with a distant `exp` would otherwise render the whole dashboard.

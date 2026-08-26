@@ -3,6 +3,7 @@ import {
   getToken, clearAuth, isTokenExpired,
   getCandidateToken, saveCandidateAuth,
 } from './lib/auth.js';
+import { getAdminToken, clearAdminAuth } from './lib/adminAuth.js';
 
 const BASE = import.meta.env.VITE_API_URL || '';
 
@@ -39,12 +40,23 @@ api.interceptors.response.use(
     const status = error.response?.status;
     const isCandidate = error.config?._candidate;
     const isInterview = error.config?._interview;
+    const isAdmin = error.config?._admin;
+
+    // An expired admin session returns to the admin sign-in, never to the
+    // recruiter one — they are different accounts in different key spaces.
+    if (status === 401 && isAdmin) {
+      clearAdminAuth();
+      if (window.location.pathname.startsWith('/admin') && window.location.pathname !== '/admin/login') {
+        window.location.replace('/admin/login');
+      }
+      return Promise.reject(error);
+    }
 
     // Only a recruiter 401 should force a sign-in. Previously any 401 issued a
     // hard redirect to /login, which threw candidates out of a live assessment
     // — and would now do the same to an interview participant who has no
     // account to sign in with.
-    if (status === 401 && !isCandidate && !isInterview) {
+    if (status === 401 && !isCandidate && !isInterview && !isAdmin) {
       clearAuth();
       const onAuthPage = ['/login', '/signup', '/'].includes(window.location.pathname);
       if (!onAuthPage) {
@@ -98,6 +110,8 @@ export const authAPI = {
   login: (data) => api.post('/auth/login', data).then(r => r.data),
   me: () => api.get('/auth/me').then(r => r.data),
   updateProfile: (data) => api.patch('/auth/me', data).then(r => r.data),
+  /** Industry and company-size lists, so the form offers only valid values. */
+  profileOptions: () => api.get('/auth/profile-options').then(r => r.data),
   changePassword: (data) => api.post('/auth/change-password', data).then(r => r.data),
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }).then(r => r.data),
   resetPassword: (token, newPassword) => api.post('/auth/reset-password', { token, newPassword }).then(r => r.data),
@@ -166,6 +180,45 @@ export const interviewRoomAPI = {
       headers: { Authorization: `Bearer ${socketToken}` },
       _interview: true,
     }).then(r => r.data),
+};
+
+/// ── Admin panel ─────────────────────────────────────────────────────────
+// Admin requests carry the admin token explicitly, and are marked so a 401
+// bounces to the admin sign-in rather than the recruiter one.
+function adminConfig(extra = {}) {
+  const token = getAdminToken();
+  return {
+    ...extra,
+    _admin: true,
+    headers: { ...(extra.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  };
+}
+
+export const adminAPI = {
+  /**
+   * Registration is API-only and gated on ADMIN_TOKEN from the server's
+   * environment — there is no screen for it. Included here for completeness and
+   * for scripted setup; the panel never calls it.
+   */
+  register: (adminToken, data) =>
+    api.post('/admin/register', data, { headers: { Authorization: `Bearer ${adminToken}` }, _admin: true })
+      .then(r => r.data),
+
+  login: (data) => api.post('/admin/login', data, { _admin: true }).then(r => r.data),
+  me: () => api.get('/admin/me', adminConfig()).then(r => r.data),
+  stats: () => api.get('/admin/stats', adminConfig()).then(r => r.data),
+  admins: () => api.get('/admin/admins', adminConfig()).then(r => r.data),
+
+  /** Paginated, filtered and sorted server-side — see routes/admin.js. */
+  customers: (params = {}) => {
+    const query = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+    return api.get('/admin/customers', adminConfig({ params: query })).then(r => r.data);
+  },
+
+  customer: (email) =>
+    api.get(`/admin/customers/${encodeURIComponent(email)}`, adminConfig()).then(r => r.data),
 };
 
 // ── Interviews ──────────────────────────────────────────────────────────

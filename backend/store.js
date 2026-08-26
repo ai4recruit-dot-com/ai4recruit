@@ -19,8 +19,23 @@ function withTimeout(promise, ms, label) {
 
 const INDEX_KEY = 'assessments_index';
 const USERS_INDEX = 'users_index';
+const ADMINS_INDEX = 'admins_index';
 
 const norm = (email) => String(email || '').trim().toLowerCase();
+
+/**
+ * Reads many keys in bounded batches. `Promise.all` over an unbounded key list
+ * opens one HTTP request per key simultaneously, which starts failing on a
+ * customer base of any size; 25 at a time keeps the tail latency flat.
+ */
+async function readMany(keys, batchSize = 25) {
+  const out = [];
+  for (let i = 0; i < keys.length; i += batchSize) {
+    const batch = keys.slice(i, i + batchSize);
+    out.push(...await Promise.all(batch.map(k => redis.get(k))));
+  }
+  return out;
+}
 
 // ── Locking ───────────────────────────────────────────────────────────────
 // Upstash's REST API has no WATCH/MULTI, so read-modify-write on a document
@@ -308,6 +323,72 @@ export const store = {
   async getOrder(orderId) {
     if (!orderId) return null;
     return redis.get(`order:${orderId}`);
+  },
+
+  // ── Admins (operators, not customers) ──────────────────────────────────
+  // Kept under a separate key prefix and index from `user:` so an admin can
+  // never be resolved by the recruiter lookups, and a recruiter can never be
+  // resolved by the admin ones, even if the same address is used for both.
+
+  async getAdmin(email) {
+    if (!email) return null;
+    return redis.get(`admin:${norm(email)}`);
+  },
+
+  async saveAdmin(admin) {
+    const email = norm(admin.email);
+    const record = { ...admin, email };
+    await redis.set(`admin:${email}`, record);
+    await redis.sadd(ADMINS_INDEX, email);
+    return record;
+  },
+
+  async adminExists(email) {
+    return redis.sismember(ADMINS_INDEX, norm(email));
+  },
+
+  async updateAdmin(email, updater) {
+    return withLock(`admin:${norm(email)}`, async () => {
+      const key = `admin:${norm(email)}`;
+      const admin = await redis.get(key);
+      if (!admin) return null;
+      updater(admin);
+      await redis.set(key, admin);
+      return admin;
+    });
+  },
+
+  async listAdmins() {
+    const emails = await redis.smembers(ADMINS_INDEX);
+    if (!emails.length) return [];
+    const docs = await readMany(emails.map(e => `admin:${e}`));
+    return docs.filter(Boolean).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  async countAdmins() {
+    return redis.scard(ADMINS_INDEX);
+  },
+
+  // ── Customers (every recruiter account) ────────────────────────────────
+
+  /**
+   * Every customer document.
+   *
+   * Upstash speaks REST, so there is no server-side sort or filter to push
+   * this down to: searching and ordering by anything other than the key means
+   * reading the records. Reads are chunked rather than fired as one
+   * Promise.all over the whole index, so a large customer base does not open
+   * thousands of sockets at once.
+   */
+  async getAllUsers() {
+    const emails = await redis.smembers(USERS_INDEX);
+    if (!emails.length) return [];
+    const docs = await readMany(emails.map(e => `user:${e}`));
+    return docs.filter(Boolean);
+  },
+
+  async countUsers() {
+    return redis.scard(USERS_INDEX);
   },
 
   async getUserByStripeId(stripeCustomerId) {

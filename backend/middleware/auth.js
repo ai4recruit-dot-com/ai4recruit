@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../lib/env.js';
 
@@ -78,6 +79,74 @@ export function requireCandidate(req, res, next) {
     const expired = err.name === 'TokenExpiredError';
     res.status(401).json({
       error: expired ? 'Your assessment session timed out.' : 'Your assessment session is not valid.',
+      expired,
+    });
+  }
+}
+
+/** Signs an admin session token. */
+export function signAdminToken(admin) {
+  return jwt.sign(
+    { sub: admin.email, email: admin.email, name: admin.name, role: 'admin' },
+    env.jwtSecret,
+    { expiresIn: env.adminSessionTtl }
+  );
+}
+
+/**
+ * Gates admin *registration* on the shared secret from the environment.
+ *
+ * There is no self-serve admin signup and no first-run bootstrap that silently
+ * creates one: registering an admin requires a token that only someone with
+ * access to the server's environment can hold. Compared in constant time, and
+ * refused outright when unset — an empty ADMIN_TOKEN must never be satisfiable
+ * by an empty header.
+ */
+export function requireAdminRegistrationToken(req, res, next) {
+  const expected = env.adminRegistrationToken;
+  if (!expected) {
+    return res.status(503).json({
+      error: 'Admin registration is disabled because ADMIN_TOKEN is not set on the server.',
+      code: 'ADMIN_REGISTRATION_DISABLED',
+    });
+  }
+
+  const supplied = readToken(req);
+  if (!supplied) {
+    return res.status(401).json({
+      error: 'Admin registration requires the ADMIN_TOKEN as a bearer token.',
+      code: 'NO_ADMIN_TOKEN',
+    });
+  }
+
+  const a = Buffer.from(supplied, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(403).json({ error: 'That admin token is not valid.', code: 'BAD_ADMIN_TOKEN' });
+  }
+
+  next();
+}
+
+/** Verifies an admin session token. */
+export function requireAdmin(req, res, next) {
+  const token = readToken(req);
+  if (!token) return res.status(401).json({ error: 'Sign in to the admin panel to continue.', code: 'NO_TOKEN' });
+
+  try {
+    const payload = jwt.verify(token, env.jwtSecret);
+    if (payload.role !== 'admin') {
+      // A recruiter token is signed with the same key, so the role claim is
+      // the only thing separating a customer from an operator.
+      return res.status(403).json({ error: 'This endpoint requires an admin account.', code: 'NOT_ADMIN' });
+    }
+    req.admin = payload;
+    next();
+  } catch (err) {
+    const expired = err.name === 'TokenExpiredError';
+    res.status(401).json({
+      error: expired ? 'Your admin session expired. Sign in again.' : 'Your admin session is not valid.',
+      code: expired ? 'TOKEN_EXPIRED' : 'TOKEN_INVALID',
       expired,
     });
   }

@@ -19,6 +19,11 @@ export const brand = {
 export const storageKeys = {
   token: `${brand.storagePrefix}_token`,
   user: `${brand.storagePrefix}_user`,
+  // Admin sessions are kept under their own keys so signing into the panel
+  // never disturbs a recruiter session in the same browser, and signing out of
+  // one does not sign out of the other.
+  adminToken: `${brand.storagePrefix}_admin_token`,
+  admin: `${brand.storagePrefix}_admin`,
   candidateToken: (assessmentId) => `${brand.storagePrefix}_candidate_${assessmentId}`,
   session: (assessmentId) => `${brand.storagePrefix}_session_${assessmentId}`,
 };
