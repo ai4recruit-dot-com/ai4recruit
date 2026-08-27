@@ -7,8 +7,9 @@ import { selectChallenges, getChallengesForTopic } from '../questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
 import { enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures } from '../middleware/plan.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
+import { primaryFrontendUrl } from '../lib/env.js';
 
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const FRONTEND_URL = primaryFrontendUrl;
 
 const router = Router();
 router.use(requireAuth);

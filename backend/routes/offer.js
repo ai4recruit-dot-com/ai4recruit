@@ -4,9 +4,10 @@ import PDFDocument from 'pdfkit';
 import { store } from '../store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
+import { primaryFrontendUrl } from '../lib/env.js';
 
 const router = Router();
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const FRONTEND_URL = primaryFrontendUrl;
 
 // ── Recruiter: list offers ──
 router.get('/', requireAuth, async (req, res) => {
