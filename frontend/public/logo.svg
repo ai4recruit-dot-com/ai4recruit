@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="AI4RECRUIT">
+  <title>AI4RECRUIT</title>
+  <defs>
+    <!-- The lids clip the iris so it reads as an eye rather than a floating disc. -->
+    <clipPath id="ai4-lids">
+      <path d="M5 79 Q60 25 124 59 Q72 123 5 79 Z" />
+    </clipPath>
+    <radialGradient id="ai4-iris" cx="38%" cy="32%" r="78%">
+      <stop offset="0" stop-color="#dceffa" />
+      <stop offset="0.55" stop-color="#9bcde5" />
+      <stop offset="1" stop-color="#4e9bc2" />
+    </radialGradient>
+  </defs>
+
+  <!-- The "A": outer silhouette with the counter cut out (evenodd). -->
+  <path
+    fill="#111111"
+    fill-rule="evenodd"
+    d="M52 6 H68 L118 116 H94 L68 70 H52 L26 116 H2 Z
+       M60 22 L79 56 H41 Z"
+  />
+
+  <!-- The eye sits on top of the A, the way it does in the ai4sees mark. -->
+  <g clip-path="url(#ai4-lids)">
+    <path d="M5 79 Q60 25 124 59 Q72 123 5 79 Z" fill="#ffffff" />
+    <circle cx="61" cy="75" r="26" fill="url(#ai4-iris)" />
+    <circle cx="61" cy="75" r="11.5" fill="#0b0b0b" />
+    <circle cx="54" cy="67" r="3.6" fill="#ffffff" opacity="0.95" />
+  </g>
+  <path
+    d="M5 79 Q60 25 124 59 Q72 123 5 79 Z"
+    fill="none"
+    stroke="#111111"
+    stroke-width="3"
+    stroke-linejoin="round"
+  />
+</svg>

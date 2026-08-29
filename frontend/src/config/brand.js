@@ -2,11 +2,14 @@
 // "HireIQ", the UI said "AI4RECRUIT", storage keys said "hireiq_", the logo
 // said "A" in one place and "SA" in another, and emails said something else
 // again. Everything now reads from here.
+//
+// The logo itself is no longer a text mark: it is the ai4sees "A with an eye"
+// graphic, drawn by <LogoMark> in components/ui.jsx and mirrored as static
+// assets in public/logo.svg and public/favicon.svg. Any change to the mark
+// needs to land in all three.
 
 export const brand = {
   name: 'AI4RECRUIT',
-  // Two-letter mark used in the logo lockup and as the email/PDF wordmark.
-  mark: 'A4',
   tagline: 'Technical hiring assessments you can defend',
   description:
     'Generate role-specific technical assessments, run them proctored in the browser, ' +

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { candidateAPI } from '../api.js';
+import { LogoMark } from '../components/ui.jsx';
 import { brand } from '../config/brand.js';
 
 export default function CandidateHome() {
@@ -178,7 +179,7 @@ export default function CandidateHome() {
       <div className="max-w-lg w-full space-y-6">
         {/* Header card */}
         <div className="card text-center">
-          <div className="w-14 h-14 bg-cobalt-600 rounded-xl flex items-center justify-center text-white font-bold text-xl mx-auto mb-4">A</div>
+          <LogoMark className="w-14 h-14 mx-auto mb-4" title={brand.name} />
           <h1 className="text-2xl font-bold text-ink-900 mb-1">{brand.name}</h1>
           <p className="text-ink-500 text-sm">Technical Assessment Platform</p>
         </div>
