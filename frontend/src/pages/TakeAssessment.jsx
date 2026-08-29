@@ -5,6 +5,8 @@ import QuestionCard from '../components/QuestionCard.jsx';
 import Timer from '../components/Timer.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
 import ProctorCam from '../components/ProctorCam.jsx';
+import { LogoMark } from '../components/ui.jsx';
+import { brand } from '../config/brand.js';
 
 const PHASE = { LOADING: 'loading', QUESTION: 'question', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
 
@@ -180,6 +182,7 @@ export default function TakeAssessment() {
       {/* Top bar */}
       <header className="bg-white border-b border-ink-200 px-4 py-3">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
+          <LogoMark className="h-8 mr-4 flex-shrink-0" alt={brand.name} />
           <div className="space-y-1 flex-1 mr-6">
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-ink-800">{topicName}</span>
