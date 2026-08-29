@@ -4,19 +4,30 @@ import { brand } from '../config/brand.js';
 
 /* ─── Logo ───────────────────────────────────────────────────────────────── */
 
-export function Logo({ to = '/', size = 'md', showName = true, className = '' }) {
-  const dims = size === 'sm' ? 'w-7 h-7 text-[11px]' : size === 'lg' ? 'w-11 h-11 text-base' : 'w-9 h-9 text-xs';
-  const nameSize = size === 'lg' ? 'text-xl' : 'text-base';
+/* The ai4sees mark, served as-is from public/. The source PNG is transparent
+   and slightly wider than tall (308x272), so callers set the height and let
+   the width follow rather than forcing it into a square box. */
+const LOGO_SRC = '/Ai4see-logo-CFFvlTlG.png';
 
-  const mark = (
-    <span className={`${dims} flex-shrink-0 grid place-items-center rounded-[9px] bg-cobalt-600 font-mono font-semibold text-white`}>
-      {brand.mark}
-    </span>
+export function LogoMark({ className = '', alt = '' }) {
+  return (
+    <img
+      src={LOGO_SRC}
+      alt={alt}
+      aria-hidden={alt ? undefined : true}
+      draggable={false}
+      className={`w-auto object-contain ${className}`}
+    />
   );
+}
+
+export function Logo({ to = '/', size = 'md', showName = true, className = '' }) {
+  const dims = size === 'sm' ? 'h-7' : size === 'lg' ? 'h-11' : 'h-9';
+  const nameSize = size === 'lg' ? 'text-xl' : 'text-base';
 
   const content = (
     <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      {mark}
+      <LogoMark className={`${dims} flex-shrink-0`} alt={showName ? '' : brand.name} />
       {showName && (
         <span className={`font-display font-semibold tracking-[-0.02em] text-ink-900 ${nameSize}`}>
           {brand.name}
