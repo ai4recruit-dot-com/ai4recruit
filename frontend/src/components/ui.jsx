@@ -4,64 +4,30 @@ import { brand } from '../config/brand.js';
 
 /* ─── Logo ───────────────────────────────────────────────────────────────── */
 
-/* The ai4sees mark: a black "A" with an eye set into it. Inline rather than an
-   <img> so it inherits sizing, needs no extra request, and stays crisp at the
-   16px favicon end as well as the 44px header end. The gradient and clip ids
-   are namespaced per instance because more than one Logo can be on a page and
-   duplicate ids would make the later ones reference the first one's defs. */
-export function LogoMark({ className = '', title }) {
-  const uid = useId().replace(/:/g, '');
-  const irisId = `ai4-iris-${uid}`;
-  const lidsId = `ai4-lids-${uid}`;
-  const lids = 'M5 79 Q60 25 124 59 Q72 123 5 79 Z';
+/* The ai4sees mark, served as-is from public/. The source PNG is transparent
+   and slightly wider than tall (308x272), so callers set the height and let
+   the width follow rather than forcing it into a square box. */
+const LOGO_SRC = '/Ai4see-logo-CFFvlTlG.png';
 
+export function LogoMark({ className = '', alt = '' }) {
   return (
-    <svg
-      viewBox="0 0 128 128"
-      className={className}
-      role={title ? 'img' : 'presentation'}
-      aria-label={title || undefined}
-      aria-hidden={title ? undefined : true}
-      focusable="false"
-    >
-      {title && <title>{title}</title>}
-      <defs>
-        <clipPath id={lidsId}>
-          <path d={lids} />
-        </clipPath>
-        <radialGradient id={irisId} cx="38%" cy="32%" r="78%">
-          <stop offset="0" stopColor="#dceffa" />
-          <stop offset="0.55" stopColor="#9bcde5" />
-          <stop offset="1" stopColor="#4e9bc2" />
-        </radialGradient>
-      </defs>
-
-      {/* The "A": outer silhouette with the counter cut out. */}
-      <path
-        fill="#111111"
-        fillRule="evenodd"
-        d="M52 6 H68 L118 116 H94 L68 70 H52 L26 116 H2 Z M60 22 L79 56 H41 Z"
-      />
-
-      {/* The eye sits on top of the A, clipped by the lids. */}
-      <g clipPath={`url(#${lidsId})`}>
-        <path d={lids} fill="#ffffff" />
-        <circle cx="61" cy="75" r="26" fill={`url(#${irisId})`} />
-        <circle cx="61" cy="75" r="11.5" fill="#0b0b0b" />
-        <circle cx="54" cy="67" r="3.6" fill="#ffffff" opacity="0.95" />
-      </g>
-      <path d={lids} fill="none" stroke="#111111" strokeWidth="3" strokeLinejoin="round" />
-    </svg>
+    <img
+      src={LOGO_SRC}
+      alt={alt}
+      aria-hidden={alt ? undefined : true}
+      draggable={false}
+      className={`w-auto object-contain ${className}`}
+    />
   );
 }
 
 export function Logo({ to = '/', size = 'md', showName = true, className = '' }) {
-  const dims = size === 'sm' ? 'w-7 h-7' : size === 'lg' ? 'w-11 h-11' : 'w-9 h-9';
+  const dims = size === 'sm' ? 'h-7' : size === 'lg' ? 'h-11' : 'h-9';
   const nameSize = size === 'lg' ? 'text-xl' : 'text-base';
 
   const content = (
     <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <LogoMark className={`${dims} flex-shrink-0`} title={showName ? undefined : brand.name} />
+      <LogoMark className={`${dims} flex-shrink-0`} alt={showName ? '' : brand.name} />
       {showName && (
         <span className={`font-display font-semibold tracking-[-0.02em] text-ink-900 ${nameSize}`}>
           {brand.name}

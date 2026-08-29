@@ -3,10 +3,10 @@
 // said "A" in one place and "SA" in another, and emails said something else
 // again. Everything now reads from here.
 //
-// The logo itself is no longer a text mark: it is the ai4sees "A with an eye"
-// graphic, drawn by <LogoMark> in components/ui.jsx and mirrored as static
-// assets in public/logo.svg and public/favicon.svg. Any change to the mark
-// needs to land in all three.
+// The logo itself is no longer a text mark: it is the supplied ai4sees
+// artwork, public/Ai4see-logo-CFFvlTlG.png, rendered by <LogoMark> in
+// components/ui.jsx and used directly as the favicon. The file is the
+// original as provided and should not be redrawn or re-encoded.
 
 export const brand = {
   name: 'AI4RECRUIT',

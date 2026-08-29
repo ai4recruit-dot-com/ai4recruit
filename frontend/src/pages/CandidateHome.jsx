@@ -179,7 +179,7 @@ export default function CandidateHome() {
       <div className="max-w-lg w-full space-y-6">
         {/* Header card */}
         <div className="card text-center">
-          <LogoMark className="w-14 h-14 mx-auto mb-4" title={brand.name} />
+          <LogoMark className="h-14 mx-auto mb-4" alt={brand.name} />
           <h1 className="text-2xl font-bold text-ink-900 mb-1">{brand.name}</h1>
           <p className="text-ink-500 text-sm">Technical Assessment Platform</p>
         </div>
