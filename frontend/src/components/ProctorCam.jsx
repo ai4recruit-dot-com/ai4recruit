@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { candidateAPI } from '../api.js';
+import { AlertIcon } from './ui.jsx';
 
 /**
  * ProctorCam — live webcam preview + integrity monitoring for a proctored
@@ -255,7 +256,7 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
           setHeadDeviating(false);
         }
 
-        drawFaceBox(overlay, video, box, state.deviated ? '#ef4444' : '#22c55e');
+        drawFaceBox(overlay, video, box, state.deviated ? '#D0342C' : '#12A25E');
       } catch {
         // ignore a failed frame
       }
@@ -297,12 +298,15 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
     <>
       {/* Candidate warning banner */}
       {warning && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[90%] max-w-md">
-          <div className="bg-red-600 text-white rounded-lg shadow-xl px-4 py-3 text-sm flex items-start gap-2.5">
-            <span className="text-lg leading-none">⚠️</span>
-            <div>
-              <p className="font-semibold">Proctoring alert</p>
-              <p className="text-red-50">{warning.message} This has been recorded.</p>
+        <div
+          role="alert"
+          className="fixed left-1/2 top-4 z-[60] w-[90%] max-w-md -translate-x-1/2 animate-fade-up"
+        >
+          <div className="flex items-start gap-2.5 rounded-lg bg-fail-600 px-4 py-3 text-sm text-white shadow-lg">
+            <AlertIcon className="mt-0.5 h-4 w-4" />
+            <div className="min-w-0">
+              <p className="font-medium">Proctoring alert</p>
+              <p className="opacity-90">{warning.message} This has been recorded.</p>
             </div>
           </div>
         </div>
@@ -311,28 +315,33 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
       {/* Live camera widget — hidden entirely when camera proctoring is off */}
       {cameraEnabled && (
         <div className="fixed bottom-4 right-4 z-50">
-          <div className="bg-white rounded-xl shadow-lg border border-ink-200 overflow-hidden w-40">
-            <div className="relative bg-black">
-              <video ref={videoRef} muted playsInline className="w-full h-28 object-cover" />
+          <div className="w-40 overflow-hidden rounded-card border border-ink-200 bg-white shadow-lg">
+            <div className="relative bg-ink-900">
+              <video ref={videoRef} muted playsInline className="h-28 w-full object-cover" />
               <canvas ref={canvasRef} className="hidden" />
-              <canvas ref={overlayCanvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+              <canvas ref={overlayCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
               {headDeviating && (
-                <div className="absolute inset-0 border-2 border-red-500 animate-pulse pointer-events-none" />
+                <div className="pointer-events-none absolute inset-0 border-2 border-fail-500 motion-safe:animate-pulse" />
               )}
-              <div className="absolute top-1 left-1 flex items-center gap-1">
-                <span className={`w-2 h-2 rounded-full ${status === 'live' ? 'bg-red-500 animate-pulse' : 'bg-ink-400'}`} />
-                <span className="text-[10px] text-white font-medium drop-shadow">
-                  {status === 'live' ? 'REC' : status === 'denied' ? 'No cam' : '...'}
+              <div className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-ink-900/50 px-1.5 py-0.5">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    status === 'live' ? 'bg-fail-500 motion-safe:animate-pulse' : 'bg-ink-300'
+                  }`}
+                />
+                <span className="font-mono text-[10px] font-medium tracking-eyebrow text-white">
+                  {status === 'live' ? 'REC' : status === 'denied' ? 'NO CAM' : '···'}
                 </span>
               </div>
             </div>
-            <div className="px-2 py-1 text-[10px] text-ink-500 flex items-center justify-between">
-              <span>Proctoring</span>
-              <span className="flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-1 border-t border-ink-100 px-2 py-1.5 text-[10px]">
+              <span className="font-mono uppercase tracking-eyebrow text-ink-400">Proctoring</span>
+              <span className="flex items-center gap-1.5 font-medium tabular-nums">
                 {headTurns > 0 && (
-                  <span className="text-red-600 font-medium">{headTurns} turn{headTurns !== 1 ? 's' : ''}</span>
+                  <span className="text-warn-600">{headTurns} turn{headTurns !== 1 ? 's' : ''}</span>
                 )}
-                {flags > 0 && <span className="text-amber-600 font-medium">{flags} flag{flags !== 1 ? 's' : ''}</span>}
+                {flags > 0 && <span className="text-fail-600">{flags} flag{flags !== 1 ? 's' : ''}</span>}
+                {headTurns === 0 && flags === 0 && <span className="text-pass-600">OK</span>}
               </span>
             </div>
           </div>

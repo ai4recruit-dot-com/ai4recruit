@@ -5,8 +5,9 @@ import QuestionCard from '../components/QuestionCard.jsx';
 import Timer from '../components/Timer.jsx';
 import ProgressBar from '../components/ProgressBar.jsx';
 import ProctorCam from '../components/ProctorCam.jsx';
-import { LogoMark } from '../components/ui.jsx';
+import { AlertIcon, ArrowRightIcon, CheckIcon, LogoMark, Spinner } from '../components/ui.jsx';
 import { brand } from '../config/brand.js';
+import { formatRole, pluralize, summarizeAssessment } from '../lib/assessmentInfo.js';
 
 const PHASE = { LOADING: 'loading', QUESTION: 'question', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
 
@@ -117,21 +118,23 @@ export default function TakeAssessment() {
 
   if (!sessionId || !assessment) return null;
 
-  const totalTopics = assessment.topics.length;
   // Real per-topic counts, not an assumed fixed size — recruiters can set any
   // question count per skill.
-  const totalQuestions = assessment.topics.reduce((sum, t) => sum + (t.questionCount || 0), 0);
+  const summary = summarizeAssessment(assessment);
+  const totalTopics = summary.topicCount;
+  const totalQuestions = summary.totalItems;
+  const role = formatRole(assessment.position);
   const questionsAnswered =
     assessment.topics.slice(0, topicIndex).reduce((sum, t) => sum + (t.questionCount || 0), 0) + questionIndex;
 
   // ── Loading ──
   if (phase === PHASE.LOADING) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-ink-50">
-        <div className="text-center">
-          <div className="animate-spin w-12 h-12 border-4 border-cobalt-600 border-t-transparent rounded-full mx-auto mb-4" />
-          <p className="text-ink-600 font-medium">Loading questions...</p>
-        </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-paper">
+        <Spinner size="lg" />
+        <p className="text-sm text-ink-500">
+          {topicIndex === 0 ? 'Preparing your questions…' : 'Loading the next topic…'}
+        </p>
       </div>
     );
   }
@@ -139,11 +142,16 @@ export default function TakeAssessment() {
   // ── Error ──
   if (phase === PHASE.ERROR) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-ink-50 px-4">
-        <div className="card max-w-md w-full text-center">
-          <div className="text-4xl mb-3">⚠️</div>
-          <h2 className="text-lg font-semibold text-ink-800 mb-2">Something went wrong</h2>
-          <p className="text-ink-500 text-sm">{error}</p>
+      <div className="flex min-h-screen items-center justify-center bg-paper px-4">
+        <div className="card w-full max-w-md text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-fail-50 text-fail-600">
+            <AlertIcon className="h-7 w-7" />
+          </div>
+          <h2 className="font-display text-xl font-semibold text-ink-900">Something went wrong</h2>
+          <p className="mt-2 text-sm text-ink-500">{error}</p>
+          <p className="mt-2 text-sm text-ink-400">
+            Your answers up to this point were saved. Contact the recruiter with this message so they can help.
+          </p>
         </div>
       </div>
     );
@@ -152,18 +160,24 @@ export default function TakeAssessment() {
   // ── Final: submission confirmation (no scores shown to candidates) ──
   if (phase === PHASE.FINAL) {
     return (
-      <div className="min-h-screen bg-ink-50 flex items-center justify-center py-10 px-4">
-        <div className="max-w-md w-full">
+      <div className="flex min-h-screen items-center justify-center bg-paper px-4 py-10">
+        <div className="w-full max-w-md">
           <div className="card text-center">
-            <div className="text-5xl mb-3">🎉</div>
-            <h1 className="text-2xl font-bold text-ink-900 mb-2">Assessment Submitted!</h1>
-            <p className="text-ink-600 mb-4">
-              Thank you for completing the assessment. Your responses have been recorded successfully.
-            </p>
-            <div className="p-4 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm text-cobalt-700">
-              The recruiter will review your submission and follow up with your results.
-              You may now close this page.
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-pass-50 text-pass-600">
+              <CheckIcon className="h-7 w-7" />
             </div>
+            <h1 className="font-display text-2xl font-semibold text-ink-900">Assessment submitted</h1>
+            <p className="mt-2 text-sm text-ink-600">
+              Thanks for completing the {role} assessment. All {totalQuestions}{' '}
+              {pluralize(totalQuestions, 'answer')} have been recorded.
+            </p>
+            <div className="alert alert-info mt-5 text-left">
+              <span>
+                The recruiter reviews your submission and follows up with the outcome — scores are not
+                shown here. You can close this page now.
+              </span>
+            </div>
+            <p className="mt-4 text-xs text-ink-400">{brand.name}</p>
           </div>
         </div>
       </div>
@@ -174,39 +188,53 @@ export default function TakeAssessment() {
   const question = questions[questionIndex];
   const isLast = questionIndex === questions.length - 1;
 
+  const isLastTopic = topicIndex >= totalTopics - 1;
+
   return (
-    <div className="min-h-screen bg-ink-50 flex flex-col">
+    <div className="flex min-h-screen flex-col bg-paper">
       {sessionId && (
         <ProctorCam assessmentId={id} sessionId={sessionId} cameraEnabled={assessment.cameraEnabled !== false} />
       )}
-      {/* Top bar */}
-      <header className="bg-white border-b border-ink-200 px-4 py-3">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
-          <LogoMark className="h-8 mr-4 flex-shrink-0" alt={brand.name} />
-          <div className="space-y-1 flex-1 mr-6">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-ink-800">{topicName}</span>
-              <span className="text-ink-400">·</span>
-              <span className="text-xs text-ink-500">Topic {topicIndex + 1}/{totalTopics}</span>
+      {/* Top bar. The role is named here too — a candidate landing mid-test
+          should never have to wonder which assessment they are sitting. */}
+      <header className="sticky top-0 z-30 border-b border-ink-100 bg-white/95 px-4 py-3 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 sm:gap-4">
+          <LogoMark className="hidden h-8 flex-shrink-0 sm:block" alt={brand.name} />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="truncate text-sm font-semibold text-ink-900">
+                {topicName}
+                {totalTopics > 1 && (
+                  <span className="ml-2 text-xs font-normal text-ink-400">
+                    Topic {topicIndex + 1} of {totalTopics}
+                  </span>
+                )}
+              </p>
+              <p className="flex-shrink-0 font-mono text-2xs uppercase tracking-eyebrow text-ink-400">
+                {questionsAnswered + 1}/{totalQuestions}
+              </p>
             </div>
             <ProgressBar current={questionsAnswered + 1} total={totalQuestions} />
-          </div>
-          <div className="text-xs text-ink-500 text-right">
-            <span className="font-medium text-ink-800">Q{questionIndex + 1}</span>/{questions.length}
+            {role.toLowerCase() !== topicName.toLowerCase() && (
+              <p className="truncate text-2xs uppercase tracking-eyebrow text-ink-300">{role}</p>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main content */}
-      <main className="flex-1 flex items-start justify-center px-4 py-8">
-        <div className="max-w-3xl w-full">
+      <main className="flex flex-1 items-start justify-center px-4 py-6 sm:py-8">
+        <div className="w-full max-w-3xl">
           <div className="card">
             {/* Timer + question number */}
-            <div className="flex items-start justify-between mb-6 gap-4">
+            <div className="mb-5 flex items-center justify-between gap-4">
               <div className="flex-1">
-                <span className="inline-block text-xs font-semibold text-cobalt-600 bg-cobalt-50 px-2.5 py-1 rounded-full mb-3">
+                <span className="badge badge-blue">
                   Question {questionIndex + 1} of {questions.length}
                 </span>
+                <p className="mt-1.5 text-xs text-ink-400">
+                  {timePerQuestion}s for this question
+                </p>
               </div>
               <Timer
                 key={`${topicIndex}-${questionIndex}`}
@@ -222,28 +250,39 @@ export default function TakeAssessment() {
               disabled={submitting}
             />
 
-            <div className="mt-8 flex justify-end">
+            <div className="mt-7 flex flex-col-reverse items-center gap-3 border-t border-ink-100 pt-5 sm:flex-row sm:justify-between">
+              <p className="text-xs text-ink-400">
+                {selected === null
+                  ? 'No answer selected — moving on will leave this question blank.'
+                  : 'You cannot return to this question once you move on.'}
+              </p>
               <button
                 onClick={handleNext}
                 disabled={submitting}
-                className="btn-primary px-8 py-2.5"
+                className="btn-primary w-full sm:w-auto sm:px-8"
               >
-                {submitting ? 'Submitting...' : isLast ? 'Submit Topic' : 'Next Question →'}
+                {submitting ? (
+                  <><Spinner size="xs" tone="white" /> Submitting…</>
+                ) : isLast ? (
+                  <>{isLastTopic ? 'Finish assessment' : 'Next topic'} <ArrowRightIcon /></>
+                ) : (
+                  <>Next question <ArrowRightIcon /></>
+                )}
               </button>
             </div>
           </div>
 
-          {/* Progress dots */}
-          <div className="flex justify-center gap-1.5 mt-4">
+          {/* Progress dots for the current topic */}
+          <div className="mt-4 flex justify-center gap-1.5" aria-hidden="true">
             {questions.map((_, i) => (
-              <div
+              <span
                 key={i}
-                className={`w-2 h-2 rounded-full transition-colors ${
+                className={`h-1.5 rounded-full transition-all ${
                   i < questionIndex
-                    ? (answersRef.current[i] !== null ? 'bg-cobalt-500' : 'bg-ink-300')
+                    ? (answersRef.current[i] !== null ? 'w-1.5 bg-cobalt-500' : 'w-1.5 bg-ink-300')
                     : i === questionIndex
-                    ? 'bg-cobalt-600 w-4'
-                    : 'bg-ink-200'
+                    ? 'w-5 bg-cobalt-600'
+                    : 'w-1.5 bg-ink-200'
                 }`}
               />
             ))}

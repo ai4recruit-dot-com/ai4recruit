@@ -107,6 +107,14 @@ router.get('/:id', async (req, res) => {
       position: assessment.position,
       expiresAt: assessment.expiresAt || null,
       cameraEnabled: assessment.cameraEnabled !== false,
+      // Context the candidate page uses to tailor what it says: the seniority
+      // the questions were calibrated for, and whatever the recruiter typed
+      // into "Instructions for Candidates" (which was previously stored and
+      // then never shown to anyone).
+      experienceLevel: assessment.experienceLevel || null,
+      yearsOfExperience:
+        typeof assessment.yearsOfExperience === 'number' ? assessment.yearsOfExperience : null,
+      instructions: assessment.instructions || null,
       topics: assessment.topics.map((t, i) => ({
         index: i,
         name: t.name,

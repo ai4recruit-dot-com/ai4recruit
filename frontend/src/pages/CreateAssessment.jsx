@@ -682,10 +682,15 @@ export default function CreateAssessment() {
                 <textarea
                   value={instructions}
                   onChange={e => setInstructions(e.target.value)}
-                  placeholder="e.g., Answer without external help. You cannot go back to previous questions."
+                  placeholder="e.g., Bring your certificate number to the interview."
                   rows={3}
                   className="input resize-none"
                 />
+                <p className="hint">
+                  Shown to the candidate as "A note from the recruiter" on the start page. The rules
+                  about timing, attempts and proctoring are described automatically — you don't need
+                  to repeat them here.
+                </p>
               </div>
             </div>
           </div>

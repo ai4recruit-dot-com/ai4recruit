@@ -57,6 +57,52 @@ function bucketForYears(years) {
   return 'lead';
 }
 
+// Escapes candidate/recruiter-supplied text before it goes into an email body.
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+  );
+}
+
+// A short "what to expect" block for the invitation email, built from the
+// assessment's real shape so the candidate knows before they click whether they
+// need a webcam and how long to set aside.
+function assessmentBrief(assessment) {
+  const topics = Array.isArray(assessment.topics) ? assessment.topics : [];
+  const countOf = t =>
+    Array.isArray(t.questionSets) ? (t.questionSets[0]?.length || 0)
+      : Array.isArray(t.challengeSets) ? (t.challengeSets[0]?.length || 0)
+        : (t.questions?.length ?? t.challenges?.length ?? 0);
+
+  const mcq = topics.filter(t => (t.type || 'mcq') !== 'code');
+  const code = topics.filter(t => t.type === 'code');
+  const mcqCount = mcq.reduce((n, t) => n + countOf(t), 0);
+  const codeCount = code.reduce((n, t) => n + countOf(t), 0);
+  const seconds =
+    mcq.reduce((n, t) => n + (t.timePerQuestion || 0) * countOf(t), 0) +
+    code.reduce((n, t) => n + (t.timeLimit || 0), 0);
+
+  const parts = [];
+  if (mcqCount) parts.push(`${mcqCount} multiple-choice question${mcqCount === 1 ? '' : 's'}`);
+  if (codeCount) parts.push(`${codeCount} coding challenge${codeCount === 1 ? '' : 's'}`);
+
+  const rows = [
+    ['Format', parts.join(' and ') || 'Technical assessment'],
+    ['Topics', topics.map(t => escapeHtml(t.name)).join(', ') || '—'],
+    ['Time needed', seconds >= 3600
+      ? `about ${Math.floor(seconds / 3600)} hr ${Math.round((seconds % 3600) / 60)} min`
+      : `about ${Math.max(1, Math.ceil(seconds / 60))} min`],
+    ['Proctoring', assessment.cameraEnabled !== false
+      ? 'Webcam required — snapshots and tab-switching are recorded'
+      : 'No webcam needed — tab-switching and copy/paste are recorded'],
+    ['Attempts', 'One only — you cannot restart once you begin'],
+  ];
+
+  return `<table style="border-collapse:collapse;font-size:14px;margin:16px 0">${rows
+    .map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#6b7280;white-space:nowrap">${k}</td><td style="padding:4px 0;color:#14181f">${v}</td></tr>`)
+    .join('')}</table>`;
+}
+
 // Every assessment is generated as several parallel sets. When a candidate
 // starts, one set is picked at random, so two candidates rarely see the same
 // questions. Rather than generate each set separately (10x the AI calls), we
@@ -347,9 +393,10 @@ router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
       subject: `You've been invited to complete an assessment — ${assessment.position}`,
       html: emailShell(`
         <h2 style="margin-top:0">Assessment Invitation</h2>
-        <p>Hi ${invite.candidateName},</p>
-        <p>You've been invited by <strong>${req.user.name}</strong> to complete a technical assessment for the <strong>${assessment.position}</strong> role.</p>
-        <p>Click below to begin. You'll verify your email with a one-time code before starting.</p>
+        <p>Hi ${escapeHtml(invite.candidateName)},</p>
+        <p>You've been invited by <strong>${escapeHtml(req.user.name)}</strong> to complete a technical assessment for the <strong>${escapeHtml(assessment.position)}</strong> role.</p>
+        ${assessmentBrief(assessment)}
+        <p>Click below to begin. You'll verify your email with a one-time code before starting, and the full instructions are shown on the first page.</p>
         ${button(link, 'Start Assessment →')}
         <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${link}</p>
       `),

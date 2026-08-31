@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { candidateOfferAPI } from '../api.js';
+import { AlertIcon, CheckIcon, Spinner, XIcon } from '../components/ui.jsx';
 
 function DetailRow({ label, value }) {
   if (!value) return null;
@@ -133,19 +134,21 @@ export default function CandidateOffer() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full" />
+      <div className="flex min-h-screen items-center justify-center bg-paper">
+        <Spinner size="lg" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-ink-50">
-        <div className="card max-w-md w-full mx-4 text-center">
-          <div className="text-5xl mb-4">❌</div>
-          <h2 className="text-xl font-semibold text-ink-800 mb-2">Invalid Link</h2>
-          <p className="text-ink-500">{error}</p>
+      <div className="flex min-h-screen items-center justify-center bg-paper px-4">
+        <div className="card w-full max-w-md text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-fail-50 text-fail-600">
+            <AlertIcon className="h-7 w-7" />
+          </div>
+          <h2 className="font-display text-xl font-semibold text-ink-900">This link is not valid</h2>
+          <p className="mt-2 text-sm text-ink-500">{error}</p>
         </div>
       </div>
     );
@@ -155,7 +158,7 @@ export default function CandidateOffer() {
   const declined = offer.status === 'declined';
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-cobalt-50 to-cobalt-100 py-10 px-4">
+    <div className="min-h-screen bg-gradient-to-b from-cobalt-50 to-paper px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
         {/* Header */}
         <div className="card text-center">
@@ -168,18 +171,18 @@ export default function CandidateOffer() {
 
         {/* Status banners */}
         {signed && (
-          <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-green-700 flex items-center gap-3">
-            <span className="text-2xl">✅</span>
+          <div className="alert alert-success">
+            <CheckIcon className="mt-0.5 h-4 w-4" />
             <div>
-              <strong>Offer accepted & signed.</strong>
-              <p className="text-sm">Signed on {new Date(offer.signature.signedAt).toLocaleString()}.</p>
+              <p className="font-medium">Offer accepted &amp; signed</p>
+              <p className="opacity-90">Signed on {new Date(offer.signature.signedAt).toLocaleString()}.</p>
             </div>
           </div>
         )}
         {declined && (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 flex items-center gap-3">
-            <span className="text-2xl">✖</span>
-            <div><strong>Offer declined.</strong></div>
+          <div className="alert alert-error">
+            <XIcon className="mt-0.5 h-4 w-4" />
+            <p className="font-medium">Offer declined</p>
           </div>
         )}
 
@@ -262,7 +265,7 @@ export default function CandidateOffer() {
               <span>I agree that my electronic signature is the legal equivalent of my handwritten signature, and I accept the terms of this offer.</span>
             </label>
 
-            {actionError && <p className="text-sm text-red-600">{actionError}</p>}
+            {actionError && <p className="field-error" role="alert">{actionError}</p>}
 
             <div className="flex gap-3">
               <button onClick={handleSign} disabled={submitting} className="btn-primary flex-1">

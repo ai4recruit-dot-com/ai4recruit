@@ -49,7 +49,7 @@ export default function CodeEditor({
   }
 
   const statusColor = runResult
-    ? runResult.accepted ? 'text-green-600' : 'text-red-500'
+    ? runResult.accepted ? 'text-pass-500' : 'text-fail-500'
     : 'text-ink-400';
 
   return (
@@ -67,7 +67,6 @@ export default function CodeEditor({
               <option key={l.value} value={l.value}>{l.label}</option>
             ))}
           </select>
-          <span className="text-ink-600 text-xs">{challenge.difficulty}</span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -142,11 +141,11 @@ export default function CodeEditor({
               </div>
               <div>
                 <span className="text-ink-500">Expected: </span>
-                <span className="text-green-400">{runResult.expected}</span>
+                <span className="text-pass-500">{runResult.expected}</span>
               </div>
               <div>
                 <span className="text-ink-500">Output: </span>
-                <span className={runResult.accepted ? 'text-green-400' : 'text-red-400'}>
+                <span className={runResult.accepted ? 'text-pass-500' : 'text-fail-500'}>
                   {runResult.stdout || runResult.stderr || '(no output)'}
                 </span>
               </div>

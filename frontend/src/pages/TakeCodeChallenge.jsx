@@ -4,6 +4,9 @@ import axios from 'axios';
 import CodeEditor from '../components/CodeEditor.jsx';
 import ProctorCam from '../components/ProctorCam.jsx';
 import { candidateAPI } from '../api.js';
+import { AlertIcon, ArrowRightIcon, CheckIcon, Spinner } from '../components/ui.jsx';
+import { brand } from '../config/brand.js';
+import { formatRole, pluralize } from '../lib/assessmentInfo.js';
 
 const PHASE = { LOADING: 'loading', CHALLENGE: 'challenge', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
 
@@ -18,12 +21,21 @@ function CountdownTimer({ totalSeconds, onExpire }) {
 
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;
-  const pct = remaining / totalSeconds;
-  const color = pct > 0.5 ? 'text-green-400' : pct > 0.2 ? 'text-yellow-400' : 'text-red-400';
+  const pct = totalSeconds > 0 ? remaining / totalSeconds : 0;
+  const critical = pct <= 0.1;
+  // On the dark editor chrome the palette's mid tones read as muddy, so the
+  // countdown uses their light steps.
+  const color = pct > 0.5 ? 'text-ink-100' : pct > 0.2 ? 'text-warn-100' : 'text-fail-100';
 
   return (
-    <span className={`font-mono font-bold text-sm ${color}`}>
+    <span
+      className={`flex items-center gap-1.5 rounded-md bg-ink-900/60 px-2 py-1 font-mono text-sm font-semibold tabular-nums ${color} ${
+        critical ? 'motion-safe:animate-pulse' : ''
+      }`}
+      aria-label="Time remaining in this section"
+    >
       {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+      <span className="text-[10px] font-normal uppercase tracking-eyebrow opacity-60">left</span>
     </span>
   );
 }
@@ -142,11 +154,9 @@ export default function TakeCodeChallenge() {
   // ── Loading ──
   if (phase === PHASE.LOADING) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-ink-900">
-        <div className="text-center">
-          <div className="animate-spin w-12 h-12 border-4 border-cobalt-500 border-t-transparent rounded-full mx-auto mb-4" />
-          <p className="text-ink-400">Loading challenge...</p>
-        </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-ink-900">
+        <Spinner size="lg" tone="white" />
+        <p className="text-sm text-ink-300">Preparing your coding challenge…</p>
       </div>
     );
   }
@@ -154,11 +164,16 @@ export default function TakeCodeChallenge() {
   // ── Error ──
   if (phase === PHASE.ERROR) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-ink-900 px-4">
-        <div className="text-center text-white">
-          <div className="text-4xl mb-4">⚠️</div>
-          <h2 className="text-lg font-semibold mb-2">Something went wrong</h2>
-          <p className="text-ink-400 text-sm">{error}</p>
+      <div className="flex min-h-screen items-center justify-center bg-ink-900 px-4">
+        <div className="max-w-md text-center text-white">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-fail-600/15 text-fail-500">
+            <AlertIcon className="h-7 w-7" />
+          </div>
+          <h2 className="font-display text-xl font-semibold">Something went wrong</h2>
+          <p className="mt-2 text-sm text-ink-300">{error}</p>
+          <p className="mt-2 text-sm text-ink-400">
+            Your submitted work up to this point was saved. Contact the recruiter with this message.
+          </p>
         </div>
       </div>
     );
@@ -167,18 +182,24 @@ export default function TakeCodeChallenge() {
   // ── Final: submission confirmation (no scores shown to candidates) ──
   if (phase === PHASE.FINAL) {
     return (
-      <div className="min-h-screen bg-ink-50 flex items-center justify-center py-10 px-4">
-        <div className="max-w-md w-full">
+      <div className="flex min-h-screen items-center justify-center bg-paper px-4 py-10">
+        <div className="w-full max-w-md">
           <div className="card text-center">
-            <div className="text-5xl mb-3">🎉</div>
-            <h1 className="text-2xl font-bold text-ink-900 mb-2">Assessment Submitted!</h1>
-            <p className="text-ink-600 mb-4">
-              Thank you for completing the assessment. Your responses have been recorded successfully.
-            </p>
-            <div className="p-4 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm text-cobalt-700">
-              The recruiter will review your submission and follow up with your results.
-              You may now close this page.
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-pass-50 text-pass-600">
+              <CheckIcon className="h-7 w-7" />
             </div>
+            <h1 className="font-display text-2xl font-semibold text-ink-900">Assessment submitted</h1>
+            <p className="mt-2 text-sm text-ink-600">
+              Thanks for completing the {formatRole(assessment.position)} assessment. Your code has been
+              recorded.
+            </p>
+            <div className="alert alert-info mt-5 text-left">
+              <span>
+                The recruiter reviews your submission and follows up with the outcome — scores are not
+                shown here. You can close this page now.
+              </span>
+            </div>
+            <p className="mt-4 text-xs text-ink-400">{brand.name}</p>
           </div>
         </div>
       </div>
@@ -195,29 +216,39 @@ export default function TakeCodeChallenge() {
         <ProctorCam assessmentId={id} sessionId={sessionId} cameraEnabled={assessment.cameraEnabled !== false} />
       )}
       {/* Header */}
-      <header className="bg-ink-800 border-b border-ink-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <span className="text-white font-semibold text-sm">{topicData.topicName}</span>
-          <span className="text-ink-500 text-xs">·</span>
-          <div className="flex gap-1">
-            {topicData.challenges.map((c, i) => (
-              <button
-                key={i}
-                onClick={() => goToChallenge(i)}
-                className={`text-xs px-2.5 py-1 rounded transition-colors ${
-                  i === challengeIndex
-                    ? 'bg-cobalt-600 text-white'
-                    : submissions[i]?.code !== (c.starterCode?.python || '')
-                    ? 'bg-ink-600 text-ink-200'
-                    : 'bg-ink-700 text-ink-400 hover:text-ink-200'
-                }`}
-              >
-                {i + 1}
-              </button>
-            ))}
+      <header className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-ink-700 bg-ink-800 px-4 py-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-white">{topicData.topicName}</p>
+            <p className="truncate font-mono text-[10px] uppercase tracking-eyebrow text-ink-400">
+              {formatRole(assessment.position)}
+            </p>
+          </div>
+          <div className="flex gap-1" role="tablist" aria-label="Challenges">
+            {topicData.challenges.map((c, i) => {
+              const started = submissions[i]?.code !== (c.starterCode?.python || '');
+              return (
+                <button
+                  key={i}
+                  role="tab"
+                  aria-selected={i === challengeIndex}
+                  title={`Challenge ${i + 1}${started ? ' — in progress' : ''}`}
+                  onClick={() => goToChallenge(i)}
+                  className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${
+                    i === challengeIndex
+                      ? 'bg-cobalt-600 text-white'
+                      : started
+                      ? 'bg-ink-600 text-ink-100'
+                      : 'bg-ink-700 text-ink-400 hover:text-ink-100'
+                  }`}
+                >
+                  {i + 1}
+                </button>
+              );
+            })}
           </div>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-shrink-0 items-center gap-3">
           <CountdownTimer
             totalSeconds={topicData.timeLimit || 45 * 60}
             onExpire={handleSubmitAll}
@@ -225,9 +256,13 @@ export default function TakeCodeChallenge() {
           <button
             onClick={handleSubmitAll}
             disabled={submitting}
-            className="text-xs bg-green-600 hover:bg-green-700 text-white px-4 py-1.5 rounded font-semibold disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-pass-600 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-pass-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? 'Submitting...' : 'Submit All →'}
+            {submitting ? (
+              <><Spinner size="xs" tone="white" /> Submitting…</>
+            ) : (
+              <>Submit all {pluralize(totalChallenges, 'challenge')} <ArrowRightIcon /></>
+            )}
           </button>
         </div>
       </header>
@@ -237,12 +272,12 @@ export default function TakeCodeChallenge() {
         {/* Problem description */}
         <div className="w-80 flex-shrink-0 bg-ink-50 border-r border-ink-200 overflow-y-auto p-5">
           <div className="flex items-center gap-2 mb-3">
-            <span className="text-xs font-bold text-ink-500 uppercase tracking-wide">Challenge {challengeIndex + 1}/{totalChallenges}</span>
-            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-              challenge.difficulty === 'easy' ? 'bg-green-100 text-green-700' :
-              challenge.difficulty === 'medium' ? 'bg-yellow-100 text-yellow-700' :
-              'bg-red-100 text-red-700'
-            }`}>{challenge.difficulty}</span>
+            <span className="eyebrow">Challenge {challengeIndex + 1} of {totalChallenges}</span>
+            <span className={`badge ${
+              challenge.difficulty === 'easy' ? 'badge-green' :
+              challenge.difficulty === 'medium' ? 'badge-yellow' :
+              'badge-red'
+            } capitalize`}>{challenge.difficulty}</span>
           </div>
           <h2 className="text-lg font-bold text-ink-900 mb-3">{challenge.title}</h2>
           <div className="prose prose-sm text-ink-700 whitespace-pre-wrap text-sm leading-relaxed">
