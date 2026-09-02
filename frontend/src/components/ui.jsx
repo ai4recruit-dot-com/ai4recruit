@@ -401,3 +401,5 @@ export const ListIcon = icon(<><path d="M8 6h13" /><path d="M8 12h13" /><path d=
 export const WifiIcon = icon(<><path d="M2 8.5a16 16 0 0 1 20 0" /><path d="M5 12.5a11 11 0 0 1 14 0" /><path d="M8.5 16.5a6 6 0 0 1 7 0" /><path d="M12 20h.01" /></>);
 export const WindowIcon = icon(<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /><path d="M7 6.5h.01" /><path d="M10 6.5h.01" /></>);
 export const CameraOffIcon = icon(<><path d="M2 2l20 20" /><path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-.4 1.2" /><path d="M18 18H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1" /><path d="M9.9 10.1a3 3 0 0 0 4.1 4.2" /></>);
+export const CardIcon = icon(<><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /><path d="M6 15h4" /></>);
+export const ChatIcon = icon(<><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /><path d="M8 9h8" /><path d="M8 13h5" /></>);

@@ -51,7 +51,7 @@ function PlanBar({ plans, total, catalogue }) {
           );
         })}
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {rows.map(row => {
           const count = plans?.[row.id] || 0;
           const pct = total ? Math.round((count / total) * 100) : 0;
@@ -127,8 +127,9 @@ export default function AdminDashboard() {
         </div>
       ) : stats ? (
         <div className="space-y-6">
-          {/* Headline */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Headline. Five across on a wide screen now that collected
+              revenue sits beside the projected figure. */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
             <Stat
               label="Customers"
               value={c.total.toLocaleString()}
@@ -148,6 +149,18 @@ export default function AdminDashboard() {
               sub={`₹${(stats.revenue.arpuPaise / 100).toLocaleString('en-IN')} average per customer`}
               tone="accent"
             />
+            {/* MRR above is what the plan mix is worth on paper. This is what
+                actually cleared, from the invoice ledger. The two disagreeing
+                is the thing worth spotting. */}
+            {stats.payments && (
+              <Stat
+                label="Collected"
+                value={stats.payments.collectedDisplay}
+                sub={`${stats.payments.thisMonthDisplay} this month · ${stats.payments.total} payments`}
+                tone="good"
+                to="/admin/payments"
+              />
+            )}
             <Stat
               label="New this week"
               value={c.newThisWeek.toLocaleString()}
@@ -179,6 +192,71 @@ export default function AdminDashboard() {
               )}
             </div>
           </div>
+
+          {/* Paid, and still switched off. The one thing on this page that is
+              a task rather than a measurement, so it gets a banner rather than
+              a tile among nine other tiles. */}
+          {stats.payments?.awaitingReactivation > 0 && (
+            <Link
+              to="/admin/payments"
+              className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 transition-colors hover:bg-amber-100 sm:flex-row sm:items-center"
+            >
+              <span
+                className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-amber-200 text-lg font-bold text-amber-900"
+                aria-hidden="true"
+              >
+                {stats.payments.awaitingReactivation}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-amber-900">
+                  {stats.payments.awaitingReactivation === 1
+                    ? 'A customer has paid and is still deactivated'
+                    : `${stats.payments.awaitingReactivation} customers have paid and are still deactivated`}
+                </span>
+                <span className="mt-0.5 block text-sm text-amber-800">
+                  Paying does not switch an account back on — an administrator does. Until then they can
+                  sign in and read their data, but cannot create assessments or invite candidates.
+                </span>
+              </span>
+              <span className="flex-shrink-0 text-sm font-semibold text-amber-900">Review payments →</span>
+            </Link>
+          )}
+
+          {/* Account health — who can actually sign in.
+              Deliberately its own row: a deactivated customer is somebody
+              waiting on an operator, and that should never be buried among
+              engagement metrics. */}
+          {stats.accounts && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <Stat
+                label="Active accounts"
+                value={stats.accounts.active.toLocaleString()}
+                sub="Able to sign in right now"
+                tone="good"
+                to="/admin/customers?status=active"
+              />
+              <Stat
+                label="Deactivated"
+                value={stats.accounts.inactive.toLocaleString()}
+                sub={`${stats.accounts.suspendedForPayment} unpaid · ${stats.accounts.suspendedByAdmin} by admin`}
+                tone={stats.accounts.inactive > 0 ? 'warn' : 'neutral'}
+                to="/admin/customers?status=inactive"
+              />
+              <Stat
+                label="In grace period"
+                value={stats.accounts.inGrace.toLocaleString()}
+                sub="Lapsed, not yet switched off"
+                tone={stats.accounts.inGrace > 0 ? 'warn' : 'neutral'}
+                to="/admin/customers?status=overdue"
+              />
+              <Stat
+                label="Renewing this week"
+                value={stats.accounts.renewingThisWeek.toLocaleString()}
+                sub="Payment due within 7 days"
+                to="/admin/customers?status=expiring"
+              />
+            </div>
+          )}
 
           {/* Engagement + data quality */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

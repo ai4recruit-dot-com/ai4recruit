@@ -20,6 +20,11 @@ function withTimeout(promise, ms, label) {
 const INDEX_KEY = 'assessments_index';
 const USERS_INDEX = 'users_index';
 const ADMINS_INDEX = 'admins_index';
+// Every invoice on the platform, so the admin payment ledger is one index read
+// rather than a scan of every customer document.
+const INVOICES_INDEX = 'invoices_index';
+// Queries left with the support widget, including from people who cannot sign in.
+const SUPPORT_INDEX = 'support_index';
 
 const norm = (email) => String(email || '').trim().toLowerCase();
 
@@ -98,22 +103,21 @@ export const store = {
    */
   async getAssessmentsByRecruiter(recruiterId) {
     const owner = norm(recruiterId);
-    let ids = await redis.smembers(`assessments:${owner}`);
 
-    // Backfill for assessments created before the per-recruiter index existed.
+    const ids = await redis.smembers(`assessments:${owner}`);
+
+    // No assessments for this recruiter.
     if (!ids.length) {
-      const all = await redis.smembers(INDEX_KEY);
-      if (!all.length) return [];
-      const docs = (await Promise.all(all.map(id => redis.get(`assessment:${id}`)))).filter(Boolean);
-      const mine = docs.filter(a => norm(a.recruiterId) === owner);
-      if (mine.length) {
-        await redis.sadd(`assessments:${owner}`, ...mine.map(a => a.id));
-      }
-      return mine.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      return [];
     }
 
-    const docs = (await Promise.all(ids.map(id => redis.get(`assessment:${id}`)))).filter(Boolean);
-    return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const docs = (await readMany(
+      ids.map(id => `assessment:${id}`)
+    )).filter(Boolean);
+
+    return docs.sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
   },
 
   async deleteAssessment(id) {
@@ -532,6 +536,191 @@ export const store = {
     if (!ids.length) return [];
     const docs = (await Promise.all(ids.map(id => redis.get(`offer:${id}`)))).filter(Boolean);
     return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // ── Invoices and the payment ledger ────────────────────────────────────
+  //
+  // An invoice is written in two places on purpose: onto the user document, so
+  // the account's own billing page is a single read, and under `invoice:<id>`
+  // with an id in a global index, so the admin panel can list every payment on
+  // the platform without loading every customer record first.
+
+  async saveInvoice(email, invoice) {
+    const owner = norm(email);
+    const record = { ...invoice, recruiterEmail: owner };
+
+    await redis.set(`invoice:${invoice.id}`, record);
+    await redis.sadd(INVOICES_INDEX, invoice.id);
+    await redis.sadd(`invoices:${owner}`, invoice.id);
+
+    // The last 100 invoices also ride along on the user document. Older ones
+    // stay readable through the index; the copy is a convenience, not the
+    // system of record.
+    await withLock(`user:${owner}`, async () => {
+      const key = `user:${owner}`;
+      const user = await redis.get(key);
+      if (!user) return;
+      user.invoices = [...(user.invoices || []), {
+        id: invoice.id,
+        issuedAt: invoice.issuedAt,
+        plan: invoice.line?.plan || null,
+        amount: invoice.amount,
+        currency: invoice.currency,
+        status: invoice.status,
+        paymentId: invoice.payment?.paymentId || null,
+      }].slice(-100);
+      user.lastInvoiceId = invoice.id;
+      await redis.set(key, user);
+    });
+
+    return record;
+  },
+
+  async getInvoice(id) {
+    if (!id) return null;
+    return redis.get(`invoice:${id}`);
+  },
+
+  async getInvoicesFor(email) {
+    const ids = await redis.smembers(`invoices:${norm(email)}`);
+    if (!ids.length) return [];
+    const docs = await readMany(ids.map(id => `invoice:${id}`));
+    return docs.filter(Boolean).sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
+  },
+
+  /** Every invoice on the platform, newest first. Read by the admin panel. */
+  async getAllInvoices() {
+    const ids = await redis.smembers(INVOICES_INDEX);
+    if (!ids.length) return [];
+    const docs = await readMany(ids.map(id => `invoice:${id}`));
+    return docs.filter(Boolean).sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
+  },
+
+  async countInvoices() {
+    return redis.scard(INVOICES_INDEX);
+  },
+
+  // ── Billing cycle ──────────────────────────────────────────────────────
+
+  /**
+   * Records that a paid period has been bought and when it runs out.
+   *
+   * Separate from applyPlanChange rather than folded into it: that function is
+   * also used for downgrades, cancellations and webhook-driven moves to free,
+   * none of which should set a renewal date. Keeping the two apart means the
+   * expiry clock is only ever started by an actual payment.
+   */
+  async startBillingPeriod(email, { plan, expiresAt, invoiceId, paymentId, amount, currency, provider }) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const now = new Date().toISOString();
+      user.planStartedAt = now;
+      user.planExpiresAt = expiresAt;
+      user.lastPaymentAt = now;
+      user.lastPaymentId = paymentId || null;
+      user.lastPaymentAmount = amount ?? null;
+      user.lastPaymentCurrency = currency || null;
+      user.lastPaymentProvider = provider || null;
+      if (invoiceId) user.lastInvoiceId = invoiceId;
+      if (plan) user.planPaidFor = plan;
+
+      // A new period clears the reminder bookkeeping, so next cycle's warnings
+      // are sent again rather than being suppressed by last cycle's flags.
+      user.dunning = null;
+
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /** Remembers which renewal reminders have gone out this cycle. */
+  async markDunningSent(email, kind) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+      const dunning = user.dunning && typeof user.dunning === 'object' ? { ...user.dunning } : {};
+      dunning[kind] = new Date().toISOString();
+      user.dunning = dunning;
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  // ── Account activation ─────────────────────────────────────────────────
+
+  /**
+   * Switches an account on or off, keeping an audit trail of who did it.
+   *
+   * Deactivation is the only thing standing between an unpaid account and the
+   * product, and reactivation is an operator-only action, so both need to be
+   * answerable later: the history records the actor, the reason and the note
+   * every time.
+   */
+  async setAccountStatus(email, { status, reason = null, by = 'admin', note = null }) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const previous = user.accountStatus === 'inactive' ? 'inactive' : 'active';
+      const at = new Date().toISOString();
+
+      user.accountStatus = status;
+      user.statusReason = status === 'inactive' ? reason : null;
+      user.statusChangedAt = at;
+      user.statusChangedBy = by;
+      user.statusNote = status === 'inactive' ? note : null;
+      if (status === 'active') user.reactivatedAt = at;
+
+      user.statusHistory = [...(user.statusHistory || []), {
+        at, from: previous, to: status, reason, by, note,
+      }].slice(-50);
+
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  // ── Support queries (the help widget) ──────────────────────────────────
+  //
+  // Anyone can leave one — the whole point is to help someone who cannot sign
+  // in — so these are keyed by their own id rather than by an account.
+
+  async saveSupportQuery(query, ttlSeconds) {
+    await redis.set(`support:${query.id}`, query, ttlSeconds ? { ex: ttlSeconds } : undefined);
+    await redis.sadd(SUPPORT_INDEX, query.id);
+    return query;
+  },
+
+  async getSupportQuery(id) {
+    if (!id) return null;
+    return redis.get(`support:${id}`);
+  },
+
+  async listSupportQueries() {
+    const ids = await redis.smembers(SUPPORT_INDEX);
+    if (!ids.length) return [];
+    const docs = await readMany(ids.map(id => `support:${id}`));
+    // Expired documents leave their id behind in the index; drop those rather
+    // than returning holes the panel has to filter again.
+    const live = docs.filter(Boolean);
+    return live.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  async updateSupportQuery(id, updater) {
+    return withLock(`support:${id}`, async () => {
+      const key = `support:${id}`;
+      const query = await redis.get(key);
+      if (!query) return null;
+      updater(query);
+      const ttl = await redis.ttl(key);
+      await redis.set(key, query, ttl > 0 ? { ex: ttl } : undefined);
+      return query;
+    });
   },
 
   // ── Health ─────────────────────────────────────────────────────────────

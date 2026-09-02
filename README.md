@@ -55,6 +55,27 @@ npm run dev:backend    # :5000
 npm run dev:frontend   # :3000  (proxies /api to :5000)
 ```
 
+### Which API the frontend talks to
+
+Worth understanding once, because getting it wrong produces 404s that look exactly like broken
+code:
+
+| File | Loaded when | `VITE_API_URL` | Result |
+|---|---|---|---|
+| `frontend/.env.development` | `npm run dev` | *empty* | relative `/api` → Vite proxy → **your local :5000** |
+| `frontend/.env` | always (dev overrides it) | production API origin | used by `npm run build` |
+
+`src/api.js` falls back to an empty base when that variable is unset. The Vite proxy in `vite.config.js` only
+comes into play for a **relative** `/api/...` path, which the client only produces when that
+variable is empty. Set it to an absolute origin and the dev server is bypassed entirely — the
+browser talks to whatever is deployed, and any endpoint that exists locally but is not deployed yet
+answers 404. That is why `.env.development` exists and why it deliberately blanks the variable.
+
+**Vite reads `.env*` files only at startup**, so restart `npm run dev` after changing one.
+
+To develop the UI against the deployed API on purpose, put a full origin in
+`frontend/.env.local` — it is git-ignored and overrides both files.
+
 ## How it works ?
 
 **Recruiter.** Sign up, create an assessment (role, seniority, focus area, difficulty mix,
@@ -81,6 +102,29 @@ The last folder, *Authorisation negative tests*, is the one worth running after 
 no token, forged token, wrong role, a candidate token replayed against another assessment, an
 interview link used on another room.
 
+Endpoints added since the collection was exported, and not yet in it:
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `GET /api/billing/invoices` | recruiter | This account's invoices |
+| `GET /api/billing/invoices/:id` · `/pdf` | recruiter | One invoice, and its PDF |
+| `GET /api/admin/payments` | admin | The platform-wide invoice ledger |
+| `GET /api/admin/payments/:id` · `/pdf` | admin | One invoice, and its PDF |
+| `GET /api/admin/customers/:email/payments` | admin | One customer's payments |
+| `POST /api/admin/customers/:email/activate` | admin | Switch an account back on |
+| `POST /api/admin/customers/:email/deactivate` | admin | Switch an account off |
+| `GET /api/admin/support/queries` | admin | The support queue |
+| `PATCH /api/admin/support/queries/:id` | admin | Change status, add an internal note |
+| `POST /api/admin/support/queries/:id/reply` | admin | Reply to the sender by email |
+| `GET /api/support/topics` | public | Widget greeting and quick topics |
+| `POST /api/support/chat` | public | Ask the assistant |
+| `POST /api/support/queries` | public | Leave a query for a human |
+| `GET /api/support/queries/:id?email=` | public | Check your own reference |
+| `GET /api/app-links/config` | public | How to address the mobile app |
+| `GET /api/app-links/resolve?to=` | public | Every form of one deep-link target |
+| `GET /.well-known/assetlinks.json` | public | Android App Links verification |
+| `GET /.well-known/apple-app-site-association` | public | iOS Universal Links verification |
+
 ## Admin panel
 
 An internal console at `/admin` for the customer side of the business. The customer of
@@ -91,9 +135,15 @@ Candidate activity appears only as counts.
 | Route | What it shows |
 |---|---|
 | `/admin/login` | Sign in. No registration link, by design |
-| `/admin` | Customers, paying accounts, MRR, plan mix, upgrade-ready accounts |
-| `/admin/customers` | Every customer — searchable, filterable, sortable, paginated |
-| `/admin/customers/:email` | One customer: company, contact, billing, plan history, usage |
+| `/admin` | Customers, paying accounts, MRR, revenue collected, plan mix, account health |
+| `/admin/customers` | Every customer — searchable, filterable by plan **and account status**, sortable, paginated |
+| `/admin/customers/:email` | One customer: company, contact, billing, payments, plan history, usage, and the activate/deactivate switch |
+| `/admin/payments` | The invoice ledger — every payment on the platform, with PDF download |
+| `/admin/support` | Questions left with the help widget, answerable by email from the panel |
+
+The overview shows **MRR and collected revenue side by side on purpose**. MRR is a projection from
+the plan mix; collected is the invoice ledger — what actually cleared. A gap between them is the
+thing worth noticing, so neither stands in for the other.
 
 ### Creating the first admin
 
@@ -183,6 +233,136 @@ captured, and the captured amount is at least the ordered amount. The payment id
 exactly once, so a replayed verify — or the webhook arriving at the same moment — cannot upgrade
 twice. The amount is always read from the server-side catalogue; nothing about the price comes from
 the client.
+
+### Invoices
+
+Every captured payment produces a numbered invoice — `A4R-<year>-<hex>` — emailed immediately with
+a PDF attached, listed on the customer's `/recruiter/billing` page, and filed in the ledger the
+admin panel reads. Both the verify path and the webhook call the same `finalisePayment()`, so a
+payer who closes the tab before verification still gets their invoice.
+
+An invoice never recomputes a price. Amount, plan name and period are copied from what the gateway
+reported and stored flat, so re-downloading a two-year-old invoice shows what was actually charged
+rather than today's catalogue. `INVOICE_TAX_PERCENT` splits that same total into an **inclusive**
+net + tax breakdown — switching it on changes how a charge is described, never what it was.
+
+### Subscription expiry and account deactivation
+
+Plans are sold monthly, and now actually expire. `backend/lib/billingCycle.js` is the single set of
+rules; `backend/jobs/dunning.js` runs them on a timer and sends the mail.
+
+```
+payment ──► PLAN_CYCLE_DAYS (30) ──► expiry ──► PLAN_GRACE_DAYS (7) ──► DEACTIVATED
+              reminders at 7/3/1d      "lapsed" email     works normally    admin-only recovery
+```
+
+- **Free accounts are never deactivated for non-payment.** The free quota is what limits them.
+- A deactivated account is refused at `POST /api/auth/login` **and** on every authenticated
+  endpoint, via the `guardInactiveAccounts` prefix guard in `app.js`. Blocking only the login would
+  leave a 7-day recruiter token fully usable for the rest of the week.
+- **Reactivation is administrator-only.** There is no customer-facing route that does it, so an
+  account cannot pay its way back in, and one an operator closed cannot be reopened by a stray
+  webhook. An operator uses the switch on `/admin/customers/:email`, usually with a granted period
+  so the next sweep does not immediately re-suspend it.
+- Nothing is deleted. Assessments, candidates and reports come back exactly as they were.
+
+The rules are evaluated live on the request path as well as by the sweep, so an account whose grace
+window ends between two sweeps is still refused at the door rather than staying open until the next
+run — and the request path persists that decision so the panel and the login screen never disagree.
+
+Set `AUTO_SUSPEND_ON_OVERDUE=false` on staging to keep expired accounts usable.
+
+## Support assistant
+
+A help widget on the public site — the landing page, the sign-in screen and the pricing page.
+
+It is on the **public** side deliberately. The person who most needs it is the one who cannot get
+past the sign-in screen: a deactivated account has no dashboard left to explain itself, and
+reactivation is an operator action, so the only useful thing the product can do is say so clearly
+and take their message.
+
+Two layers, in `backend/lib/support.js`:
+
+1. **Scripted answers**, matched first and always available. Everything about activation, billing
+   and suspension is written out rather than generated, because those answers must be identical
+   every time and must work with no AI provider configured.
+2. **The configured model**, given the same knowledge base as context, for everything else. It is
+   never handed a customer record, never told to reveal account state, and never allowed to say
+   that someone can reactivate themselves.
+
+Anything it cannot answer becomes a support query: stored, emailed to `SUPPORT_INBOX_EMAIL` with
+the chat transcript attached, acknowledged to the sender with a `SUP-XXXXXXXX` reference, and shown
+in `/admin/support` where an operator replies by email.
+
+A signed-in recruiter's own plan and status are given to the assistant as context. An anonymous
+visitor's are not — a public endpoint that reported account status by email address would be an
+account-status oracle.
+
+## Mobile deep links
+
+An emailed assessment, interview or offer link opens the Flutter app when it is installed and the
+website when it is not.
+
+```
+                 Email
+                   │
+                   ▼
+                 link            https://<site>/open?to=/assess/<id>
+                   │
+          ┌────────┴────────┐
+          │                 │
+    App installed       App not installed
+          │                 │
+          ▼                 ▼
+      📱 Flutter App     🌐 Website
+```
+
+**Every identifier lives in `backend/.env`** — `ANDROID_PACKAGE_NAME`, `IOS_BUNDLE_ID`,
+`APP_SCHEME`, `PLAY_STORE_URL`, `APP_STORE_URL`. The web app fetches them from
+`GET /api/app-links/config` at runtime and hard-codes nothing, so shipping a renamed or re-published
+app is an environment change and a restart, with no frontend rebuild.
+
+The fork happens **on the device**, not on the server: an email is composed long before it is
+opened, on a different machine, and a browser has no "is this app installed?" API. So `/open` gives
+the recipient both buttons, tries the app behind that choice, and detects success by whether the tab
+gets backgrounded. If nothing takes the URL within ~1.6s it says so and offers the store and the
+browser. The recipient can tick "remember this choice", and `APP_LINK_DEFAULT` (`ask` / `app` /
+`web`) sets the default.
+
+`APP_LINKS_ENABLED=false` — the default — makes every emailed link the plain website URL it was
+before, with no interstitial. Leave it off until the app is published.
+
+`/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` are generated from the
+environment by the API and proxied at the web origin by `frontend/vercel.json`, because the
+platforms verify them against the site the links point at. Both **404 when unconfigured**, on
+purpose: a failed verification is cached for a long time, so publishing an empty claim is worse than
+publishing none.
+
+The `to=` parameter is attacker-controlled and treated that way on both sides. Absolute URLs,
+`javascript:`, protocol-relative `//evil.com`, and the backslash spellings browsers normalise into
+it (`/\evil.com`, `\/evil.com`) all collapse to `/` rather than being repaired.
+
+See [`mobile/README.md`](mobile/README.md) for the Flutter side: the values that must match, the
+intent filters, and the URLs the app receives.
+
+## SEO
+
+The app serves one `index.html` to every route, so without per-route metadata every URL would share
+one title, one description and one canonical. `frontend/src/lib/seo.js` provides a `useSeo()` hook
+that writes title, description, canonical, robots, Open Graph, Twitter and JSON-LD per page and
+restores them on unmount. No new dependency — React Helmet would be a provider and a package for
+what is a few lines of DOM writing.
+
+Only four pages are indexable: `/`, `/pricing`, `/signup`, `/login`. Everything else is a private
+URL that happens to be public — a candidate assessment, an interview room, a signed offer letter —
+or is behind a login. Those set `noindex` at runtime, and `AppShell` and `AdminShell` set it once
+for every screen inside them so a page added later is covered without anyone remembering.
+`public/robots.txt` blocks the same paths plus anything carrying a `?t=` or `?token=`; blocking the
+crawl alone would not stop a URL discovered elsewhere from being listed, which is why both exist.
+
+Structured data comes from live data where it exists: the pricing page's `Offer` blocks are built
+from the catalogue endpoint, so what a search engine reads and what the checkout charges have one
+source.
 
 ## Live interviews
 

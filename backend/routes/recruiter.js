@@ -8,6 +8,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures } from '../middleware/plan.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { primaryFrontendUrl } from '../lib/env.js';
+import { smartLink } from '../lib/appLinks.js';
 
 const FRONTEND_URL = primaryFrontendUrl;
 
@@ -387,7 +388,12 @@ router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
     };
     await store.addInvite(assessment.id, invite);
 
-    const link = `${FRONTEND_URL}/assess/${assessment.id}`;
+    // The candidate may open this on a phone with the app installed, so the
+    // emailed URL is the smart link: it offers the app and falls back to the
+    // website. With deep links switched off smartLink() returns the plain web
+    // URL, which is exactly what this line used to be.
+    const webLink = `${FRONTEND_URL}/assess/${assessment.id}`;
+    const link = smartLink(`/assess/${assessment.id}`);
     const emailResult = await sendEmail({
       to: invite.candidateEmail,
       subject: `You've been invited to complete an assessment — ${assessment.position}`,
@@ -398,7 +404,7 @@ router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
         ${assessmentBrief(assessment)}
         <p>Click below to begin. You'll verify your email with a one-time code before starting, and the full instructions are shown on the first page.</p>
         ${button(link, 'Start Assessment →')}
-        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${link}</p>
+        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${webLink}</p>
       `),
     });
 

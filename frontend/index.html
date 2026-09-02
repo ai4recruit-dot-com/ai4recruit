@@ -8,15 +8,49 @@
     <title>AI4RECRUIT — Technical hiring assessments you can defend</title>
     <meta name="description" content="Generate role-specific technical assessments, run them proctored in the browser, and get a score with the evidence behind it." />
 
+    <!-- Crawling. Per-route overrides are written at runtime by src/lib/seo.js:
+         candidate assessments, interview rooms and the admin panel each set
+         noindex, because they are private URLs that happen to be public. -->
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <link rel="canonical" href="https://www.ai4sees.com/ai4recruit/" />
+    <meta name="author" content="AI4SEES" />
+    <meta name="keywords" content="technical assessment, hiring assessment, coding test, proctored assessment, recruitment software, candidate screening, AI interview" />
+
     <meta property="og:title" content="AI4RECRUIT — Technical hiring assessments you can defend" />
     <meta property="og:description" content="Role-specific questions, browser proctoring, and a report that shows the reasoning behind every answer." />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="AI4RECRUIT" />
+    <meta property="og:url" content="https://www.ai4sees.com/ai4recruit/" />
+    <meta property="og:image" content="https://www.ai4sees.com/ai4recruit/Ai4see-logo-CFFvlTlG.png" />
+    <meta property="og:locale" content="en_IN" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AI4RECRUIT — Technical hiring assessments you can defend" />
+    <meta name="twitter:description" content="Role-specific questions, browser proctoring, and a report that shows the reasoning behind every answer." />
+    <meta name="twitter:image" content="https://www.ai4sees.com/ai4recruit/Ai4see-logo-CFFvlTlG.png" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
+    <!-- One logo everywhere: the tab, the home screen and every email all
+         point at the same file in public/. -->
     <link rel="icon" type="image/png" href="/Ai4see-logo-CFFvlTlG.png" />
     <link rel="apple-touch-icon" href="/Ai4see-logo-CFFvlTlG.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Organisation-level structured data. Page-level JSON-LD (FAQ, plan
+         pricing) is added per route by src/lib/seo.js. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "AI4RECRUIT",
+        "url": "https://www.ai4sees.com/ai4recruit/",
+        "logo": "https://www.ai4sees.com/ai4recruit/Ai4see-logo-CFFvlTlG.png",
+        "description": "Generate role-specific technical assessments, run them proctored in the browser, and get a score with the evidence behind it.",
+        "parentOrganization": { "@type": "Organization", "name": "AI4SEES" }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

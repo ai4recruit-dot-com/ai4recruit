@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
 import { adminAPI, errorMessage } from '../../api.js';
+import { Modal, Button, Field, Input, Textarea } from '../../components/ui.jsx';
 
 /*
  * One customer in full.
@@ -54,11 +55,251 @@ function Metric({ label, value, sub }) {
 const dateTime = (iso) =>
   iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
 
+const shortDate = (iso) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+const money = (paise) => `₹${((Number(paise) || 0) / 100).toLocaleString('en-IN')}`;
+
+/*
+ * Account status, and the switch.
+ *
+ * This is the operator's half of the deactivation rule: a customer whose
+ * payment lapsed cannot reactivate themselves, cannot pay their way back in,
+ * and has no self-service route at all. This panel is the only thing in the
+ * product that can switch an account back on, which is why it states plainly
+ * what it is about to do and asks for a reason that ends up in the audit trail.
+ */
+function StatusPanel({ customer, history, onChanged }) {
+  const [dialog, setDialog] = useState(null);      // 'activate' | 'deactivate'
+  const [note, setNote] = useState('');
+  const [extendDays, setExtendDays] = useState('30');
+  const [reason, setReason] = useState('admin');
+  const [notify, setNotify] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  // An API that predates account status sends neither field. Absent must read
+  // as active: showing "Deactivated" for every customer because a deployment is
+  // one version behind would be a far worse lie than showing nothing.
+  const active = customer.accountActive !== false;
+
+  function close() {
+    setDialog(null);
+    setNote('');
+    setError('');
+  }
+
+  async function submit() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = dialog === 'activate'
+        ? await adminAPI.activateCustomer(customer.email, {
+            note: note || undefined,
+            // Reactivating without putting a paid period back would let the
+            // very next sweep suspend the account again.
+            extendDays: extendDays ? Number(extendDays) : undefined,
+            notify,
+          })
+        : await adminAPI.deactivateCustomer(customer.email, {
+            note: note || undefined,
+            reason,
+            notify,
+          });
+      onChanged(result);
+      close();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not change the account status.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const reasonLabel = {
+    payment_overdue: 'Payment overdue',
+    admin: 'Deactivated by an administrator',
+  }[customer.statusReason] || customer.statusReason;
+
+  return (
+    <>
+      <div className={`rounded-xl border p-5 ${
+        active ? 'border-ink-200 bg-white' : 'border-red-200 bg-red-50'
+      }`}>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="mb-1 flex items-center gap-2">
+              <span className={`h-2 w-2 rounded-full ${active ? 'bg-green-500' : 'bg-red-500'}`} />
+              <h3 className="text-sm font-semibold text-ink-900">
+                Account {active ? 'active' : 'deactivated'}
+              </h3>
+              {customer.pendingSuspension && (
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-2xs font-medium text-amber-700">
+                  grace elapsed
+                </span>
+              )}
+            </div>
+
+            {active ? (
+              <p className="text-xs text-ink-500">
+                {customer.renewsAt
+                  ? <>Paid period ends {shortDate(customer.renewsAt)}
+                      {customer.daysRemaining !== null && customer.daysRemaining >= 0
+                        ? ` · ${customer.daysRemaining} days left`
+                        : ''}
+                      {customer.inGrace ? ' · in grace period' : ''}
+                    </>
+                  : 'Free plan — never suspended for non-payment.'}
+              </p>
+            ) : (
+              <p className="text-xs text-red-700">
+                {reasonLabel}
+                {customer.statusChangedAt ? ` · ${dateTime(customer.statusChangedAt)}` : ''}
+                {customer.statusChangedBy ? ` · by ${customer.statusChangedBy}` : ''}
+              </p>
+            )}
+
+            {customer.statusNote && (
+              <p className="mt-1.5 text-xs italic text-ink-500">“{customer.statusNote}”</p>
+            )}
+
+            {!active && (
+              <p className="mt-2 text-xs text-red-700">
+                Sign-in is refused and sessions already open have stopped working. Nothing has been deleted.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-shrink-0 gap-2">
+            {active ? (
+              <button
+                onClick={() => { setDialog('deactivate'); setReason('admin'); }}
+                className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm text-red-700 transition-colors hover:bg-red-50"
+              >
+                Deactivate
+              </button>
+            ) : (
+              <button
+                onClick={() => setDialog('activate')}
+                className="rounded-lg bg-green-600 px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-green-700"
+              >
+                Reactivate
+              </button>
+            )}
+          </div>
+        </div>
+
+        {history?.length > 0 && (
+          <div className="mt-4 border-t border-ink-100 pt-3">
+            <p className="mb-2 text-xs text-ink-500">Status history</p>
+            <ul className="space-y-1.5">
+              {[...history].reverse().slice(0, 5).map((entry, i) => (
+                <li key={i} className="flex items-baseline justify-between gap-3 text-xs">
+                  <span className="text-ink-600">
+                    <span className="text-ink-400">{entry.from}</span>
+                    {' → '}
+                    <span className="font-medium text-ink-800">{entry.to}</span>
+                    {entry.reason && <span className="ml-1.5 text-ink-400">({entry.reason})</span>}
+                    <span className="ml-1.5 text-ink-400">by {entry.by}</span>
+                  </span>
+                  <span className="flex-shrink-0 text-ink-400">{shortDate(entry.at)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      {dialog && (
+        <Modal
+          title={dialog === 'activate' ? 'Reactivate this account' : 'Deactivate this account'}
+          description={customer.email}
+          onClose={busy ? undefined : close}
+          footer={
+            <>
+              <Button variant="secondary" onClick={close} disabled={busy}>Cancel</Button>
+              <Button
+                variant={dialog === 'activate' ? 'primary' : 'danger'}
+                loading={busy}
+                onClick={submit}
+              >
+                {dialog === 'activate' ? 'Reactivate' : 'Deactivate'}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            {error && <div className="alert-error text-sm"><div className="min-w-0 flex-1">{error}</div></div>}
+
+            <p className="text-sm text-ink-600 text-pretty">
+              {dialog === 'activate'
+                ? 'They will be able to sign in again immediately. Everything they had is intact.'
+                : 'They will be signed out and refused at the sign-in screen. No data is deleted, and only an administrator can reverse this.'}
+            </p>
+
+            {dialog === 'deactivate' && (
+              <Field label="Reason">
+                {(props) => (
+                  <select {...props} value={reason} onChange={(e) => setReason(e.target.value)} className="input pr-9">
+                    <option value="admin">Administrative decision</option>
+                    <option value="payment_overdue">Payment overdue</option>
+                  </select>
+                )}
+              </Field>
+            )}
+
+            {dialog === 'activate' && (
+              <Field
+                label="Grant a paid period of"
+                hint="Days. Without one, an expired account is suspended again by the next sweep. Leave blank to reactivate without extending."
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="number"
+                    min="1"
+                    max="3650"
+                    value={extendDays}
+                    onChange={(e) => setExtendDays(e.target.value)}
+                    placeholder="30"
+                  />
+                )}
+              </Field>
+            )}
+
+            <Field label="Note" hint="Stored on the audit trail, and included in the email if one is sent.">
+              {(props) => (
+                <Textarea
+                  {...props}
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder={dialog === 'activate' ? 'Invoice A4R-2026-… settled by bank transfer.' : 'Reason for the record…'}
+                />
+              )}
+            </Field>
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-700">
+              <input
+                type="checkbox"
+                checked={notify}
+                onChange={(e) => setNotify(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-ink-300 text-cobalt-600 focus:ring-cobalt-500"
+              />
+              <span>Email the customer about this change</span>
+            </label>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 export default function AdminCustomerDetail() {
   const { email } = useParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +312,32 @@ export default function AdminCustomerDetail() {
   }, [email]);
 
   const customer = data?.customer;
+
+  // Sections added after the first release are read through a default rather
+  // than directly, so this page still renders against an API that predates
+  // them. An operator opening a customer during a support call must never get
+  // a blank screen because one deployment is a version behind the other.
+  const payments = data?.payments || { data: [], total: 0, collectedPaise: 0, lastPaymentAt: null };
+
+  /** Folds an activate/deactivate result back in without a full reload. */
+  function applyStatusChange(result) {
+    setData(current => current && {
+      ...current,
+      customer: result.customer,
+      statusHistory: result.statusHistory || current.statusHistory,
+    });
+  }
+
+  async function downloadInvoice(id) {
+    setDownloading(id);
+    try {
+      await adminAPI.downloadInvoice(id);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not download that invoice.'));
+    } finally {
+      setDownloading(null);
+    }
+  }
 
   return (
     <AdminShell
@@ -138,6 +405,13 @@ export default function AdminCustomerDetail() {
             </div>
           </div>
 
+          {/* Whether they can sign in, and the only switch that changes it. */}
+          <StatusPanel
+            customer={customer}
+            history={data.statusHistory}
+            onChanged={applyStatusChange}
+          />
+
           {/* Usage */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Metric
@@ -186,6 +460,7 @@ export default function AdminCustomerDetail() {
               />
               <Row label="Industry" value={customer.industry} />
               <Row label="Company size" value={customer.companySize ? `${customer.companySize} employees` : null} />
+              <Row label="Address" value={customer.companyAddress} />
               <Row label="Country" value={customer.country} />
               <Row label="Email domain" value={customer.domain} />
             </div>
@@ -196,15 +471,30 @@ export default function AdminCustomerDetail() {
                 <h3 className="text-sm font-semibold text-ink-900 mb-3">Contact</h3>
                 <Row label="Full name" value={customer.name} />
                 <Row label="Job title" value={customer.jobTitle} />
+                {/* Who to address a billing question to, when that is not the
+                    person who opened the account. */}
+                <Row label="Contact person" value={customer.contactPerson} />
                 <Row label="Email" value={customer.email} href={`mailto:${customer.email}`} />
+                <Row
+                  label="Mobile"
+                  value={customer.mobile}
+                  href={customer.mobile ? `tel:${customer.mobile}` : null}
+                />
                 <Row label="Phone" value={customer.phone} href={customer.phone ? `tel:${customer.phone}` : null} />
               </div>
 
               <div className="bg-white border border-ink-200 rounded-xl p-5">
                 <h3 className="text-sm font-semibold text-ink-900 mb-3">Billing</h3>
+                <Row label="GST number" value={customer.gstin} />
                 <Row label="Current plan" value={customer.planName} />
                 <Row label="Active since" value={dateTime(customer.planActivatedAt)} />
                 <Row label="Paid via" value={customer.planProvider} />
+                <Row label="Renews" value={customer.renewsAt ? dateTime(customer.renewsAt) : null} />
+                <Row
+                  label="Total paid"
+                  value={customer.billing?.totalPaidPaise ? money(customer.billing.totalPaidPaise) : null}
+                />
+                <Row label="Last payment" value={dateTime(customer.billing?.lastPaymentAt)} />
 
                 {data.planHistory.length > 0 && (
                   <div className="mt-4 pt-4 border-t border-ink-100">
@@ -229,6 +519,76 @@ export default function AdminCustomerDetail() {
             </div>
           </div>
 
+          {/* Every payment this customer has made. The ledger, not a
+              projection — this is what actually cleared.
+
+              `payments` is absent entirely on an API that predates the ledger,
+              so it is normalised to an empty one rather than read blind: this
+              panel losing a section is acceptable, white-screening on an
+              operator mid-support-call is not. */}
+          <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-ink-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-ink-900">Payments</h3>
+                <p className="text-xs text-ink-500 mt-0.5">
+                  {payments.total > 0
+                    ? `${money(payments.collectedPaise)} collected across ${payments.total} invoice${payments.total === 1 ? '' : 's'}`
+                    : 'No payment has been captured on this account'}
+                </p>
+              </div>
+              <Link to={`/admin/payments?q=${encodeURIComponent(customer.email)}`} className="text-xs text-cobalt-600 hover:underline">
+                Open in payments →
+              </Link>
+            </div>
+
+            {payments.total === 0 ? (
+              <p className="px-5 py-8 text-sm text-ink-500 text-center">
+                This customer is on the free plan or has not paid yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[44rem] text-sm">
+                <thead>
+                  <tr className="bg-ink-50/60 border-b border-ink-200">
+                    <th className="px-5 py-2 text-left text-xs font-medium text-ink-500 uppercase tracking-wide">Invoice</th>
+                    <th className="px-5 py-2 text-left text-xs font-medium text-ink-500 uppercase tracking-wide">Plan</th>
+                    <th className="px-5 py-2 text-left text-xs font-medium text-ink-500 uppercase tracking-wide">Period</th>
+                    <th className="px-5 py-2 text-right text-xs font-medium text-ink-500 uppercase tracking-wide">Amount</th>
+                    <th className="px-5 py-2 text-right text-xs font-medium text-ink-500 uppercase tracking-wide">Date</th>
+                    <th className="px-5 py-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.data.map(payment => (
+                    <tr key={payment.id} className="border-b border-ink-100 last:border-0">
+                      <td className="px-5 py-2.5 font-mono text-xs text-ink-900">{payment.id}</td>
+                      <td className="px-5 py-2.5 text-ink-700">{payment.planName || payment.plan}</td>
+                      <td className="px-5 py-2.5 text-xs text-ink-500 whitespace-nowrap">
+                        {shortDate(payment.periodStart)} – {shortDate(payment.periodEnd)}
+                      </td>
+                      <td className="px-5 py-2.5 text-right font-semibold text-ink-900 tabular-nums">
+                        {payment.amountDisplay}
+                      </td>
+                      <td className="px-5 py-2.5 text-right text-xs text-ink-500 whitespace-nowrap">
+                        {shortDate(payment.issuedAt)}
+                      </td>
+                      <td className="px-5 py-2.5 text-right">
+                        <button
+                          onClick={() => downloadInvoice(payment.id)}
+                          disabled={downloading === payment.id}
+                          className="rounded-lg border border-ink-200 px-2.5 py-1 text-xs text-ink-600 hover:border-cobalt-300 hover:text-cobalt-700 disabled:opacity-50 transition-colors"
+                        >
+                          {downloading === payment.id ? 'Preparing…' : 'PDF'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+            )}
+          </div>
+
           {/* What they have built. Counts only — no candidate identities. */}
           <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-ink-200">
@@ -243,7 +603,8 @@ export default function AdminCustomerDetail() {
                 This customer has not created an assessment yet.
               </p>
             ) : (
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[34rem] text-sm">
                 <thead>
                   <tr className="bg-ink-50/60 border-b border-ink-200">
                     <th className="px-5 py-2 text-left text-xs font-medium text-ink-500 uppercase tracking-wide">Position</th>
@@ -267,6 +628,7 @@ export default function AdminCustomerDetail() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         </div>

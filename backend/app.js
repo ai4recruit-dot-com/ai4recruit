@@ -1,8 +1,11 @@
 import express from 'express';
 import cors from 'cors';
-import { allowedOrigins, isProd } from './lib/env.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { env, allowedOrigins, isProd } from './lib/env.js';
 import { store } from './store.js';
 import { HttpError } from './lib/validate.js';
+import { guardInactiveAccounts, guardInactiveWrites } from './middleware/accountStatus.js';
 
 import authRoutes from './routes/auth.js';
 import recruiterRoutes from './routes/recruiter.js';
@@ -13,6 +16,10 @@ import billingRoutes from './routes/billing.js';
 import complianceRoutes from './routes/compliance.js';
 import offerRoutes, { publicOfferRouter } from './routes/offer.js';
 import adminRoutes from './routes/admin.js';
+import supportRoutes, { adminSupportRouter } from './routes/support.js';
+import appLinkRoutes, { wellKnownRouter } from './routes/appLinks.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 
@@ -59,8 +66,59 @@ app.use('/api/billing/razorpay/webhook', express.raw({ type: '*/*' }));
 app.use('/api/assess', express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '256kb' }));
 
+// ── Brand assets ─────────────────────────────────────────────────────────
+// backend/public holds the one logo, so an email has an https URL to point at
+// even when the web app is deployed somewhere the API cannot assume.
+app.use(express.static(path.join(here, 'public'), {
+  maxAge: isProd ? '7d' : 0,
+  index: false,
+}));
+
+// A stable name for the same file. An email sits in an inbox for years, so the
+// URL inside one must not depend on a hashed filename a redesign will change.
+app.get('/logo.png', (req, res, next) => {
+  res.sendFile(path.join(here, 'public', env.brandLogoFile), (err) => {
+    if (err) next();
+  });
+});
+
+// ── Mobile deep links ────────────────────────────────────────────────────
+// Served before the API prefix because the platforms fetch them from the site
+// root, with no /api and no auth.
+app.use('/.well-known', wellKnownRouter);
+
+// ── Deactivated accounts ─────────────────────────────────────────────────
+// Mounted as a prefix guard rather than added inside each router, so no
+// existing route needed editing and anything added later is covered by
+// default. It verifies the bearer token itself and passes through anything
+// that is not a signed-in recruiter — see middleware/accountStatus.js.
+//
+// A deactivated account is read-only, not locked out. It can still sign in,
+// still open its assessments, pipelines and reports, and still pay — because
+// paying is what gets it reopened, and a payment needs a valid session token.
+// What it cannot do is create: an assessment, a candidate invitation, an
+// interview link, a topic on an existing assessment, a disclosure run. Every
+// one of those is a POST/PATCH/PUT/DELETE, so guardInactiveWrites gates on
+// the method and covers all of them — plus anything added later — while every
+// GET passes through untouched.
+//
+// Reactivation stays an operator action: paying does not clear the flag, an
+// admin does. So leaving the payment routes open cannot reopen an account an
+// operator deliberately closed.
+//
+// INACTIVE_ALLOW_READS / _BILLING / _LOGIN restore the previous hard lockout,
+// one surface at a time.
+app.use('/api/recruiter', env.inactiveAllowReads ? guardInactiveWrites : guardInactiveAccounts);
+if (!env.inactiveAllowBilling) app.use('/api/billing', guardInactiveAccounts);
+if (!env.inactiveAllowLogin) app.use('/api/auth/me', guardInactiveAccounts);
+
 // ── Routes ───────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
+// Public by design: the people who most need help are the ones who cannot get
+// past the sign-in screen. See routes/support.js.
+app.use('/api/support', supportRoutes);
+app.use('/api/admin/support', adminSupportRouter);
+app.use('/api/app-links', appLinkRoutes);
 // Operator-facing. Registration is gated on ADMIN_TOKEN from the environment;
 // everything else needs an admin session. See routes/admin.js.
 app.use('/api/admin', adminRoutes);

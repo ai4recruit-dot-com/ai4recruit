@@ -5,6 +5,7 @@ import { env, allowedOrigins, assertEnv, envWarnings, isProd } from './lib/env.j
 import app from './app.js';
 import { registerInterviewSockets } from './sockets/interview.js';
 import { activeProvider } from './lib/llm.js';
+import { startDunningScheduler, stopDunningScheduler } from './jobs/dunning.js';
 
 try {
   assertEnv();
@@ -44,6 +45,11 @@ httpServer.listen(env.port, () => {
     : 'none configured'
   }`);
   console.log(`[boot] Allowed origins: ${allowedOrigins.join(', ')}`);
+
+  // Expires lapsed subscriptions and sends the renewal / grace / suspension
+  // mail that goes with each step. Started after listen so a slow first pass
+  // over the customer index cannot delay the health check.
+  startDunningScheduler();
 });
 
 // ── Graceful shutdown ────────────────────────────────────────────────────
@@ -54,6 +60,7 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[shutdown] ${signal} received, closing server`);
+  stopDunningScheduler();
   io.close();
   httpServer.close(() => {
     console.log('[shutdown] closed cleanly');

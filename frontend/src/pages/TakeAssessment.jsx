@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useSeo } from '../lib/seo.js';
 import { candidateAPI } from '../api.js';
 import QuestionCard from '../components/QuestionCard.jsx';
 import Timer from '../components/Timer.jsx';
@@ -12,6 +13,9 @@ import { formatRole, pluralize, summarizeAssessment } from '../lib/assessmentInf
 const PHASE = { LOADING: 'loading', QUESTION: 'question', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
 
 export default function TakeAssessment() {
+  // Reached from a private emailed link, so it is never indexable.
+  useSeo({ title: "Assessment in progress", description: "Your technical assessment is in progress.", noindex: true });
+
   const { id } = useParams();
   const { state } = useLocation();
   const navigate = useNavigate();

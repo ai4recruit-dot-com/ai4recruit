@@ -2,14 +2,26 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getAdmin, getAdminToken, clearAdminAuth, isAdminSignedIn } from '../../lib/adminAuth.js';
 import { adminAPI } from '../../api.js';
-import { LoadingScreen } from '../ui.jsx';
+import {
+  LoadingScreen, LogoMark, ListIcon, UsersIcon, CardIcon, MailIcon,
+  LogOutIcon, MenuIcon, XIcon,
+} from '../ui.jsx';
+import { brand } from '../../config/brand.js';
+import { useSeo } from '../../lib/seo.js';
 
 /**
  * Admin panel chrome and route guard in one.
  *
- * Visually distinct from the recruiter app on purpose — a dark rail and a
- * different accent — because an operator with both open should never have to
- * check the URL to know which one they are typing into.
+ * The rail is white, matching the recruiter shell. It used to be near-black on
+ * the theory that an operator with both apps open should be able to tell them
+ * apart at a glance — which is true, but a dark rail was not the way to say it:
+ * it made the panel look like a different product built by someone else. The
+ * "ADMIN" badge beside the mark does that job, and now the two shells read as
+ * one system.
+ *
+ * Below `lg` the rail becomes a drawer rather than a row of shrinking links.
+ * The previous mobile bar tried to fit four labels and a sign-out control onto
+ * one line, so on anything narrow they collided.
  *
  * Like the recruiter guard, the session is confirmed with the API before
  * anything renders. Reading `exp` out of the stored token cannot verify a
@@ -18,8 +30,10 @@ import { LoadingScreen } from '../ui.jsx';
  */
 
 const NAV = [
-  { to: '/admin', label: 'Overview', exact: true, icon: '▦' },
-  { to: '/admin/customers', label: 'Customers', icon: '▤' },
+  { to: '/admin', label: 'Overview', exact: true, Icon: ListIcon },
+  { to: '/admin/customers', label: 'Customers', Icon: UsersIcon },
+  { to: '/admin/payments', label: 'Payments', Icon: CardIcon },
+  { to: '/admin/support', label: 'Support', Icon: MailIcon },
 ];
 
 let verification = null;
@@ -53,6 +67,16 @@ export default function AdminShell({ title, description, actions, children }) {
   const navigate = useNavigate();
   const admin = getAdmin();
   const [state, setState] = useState(() => (isAdminSignedIn() ? 'checking' : 'anonymous'));
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Declared before the early return below, because hooks cannot be
+  // conditional. The panel reads every customer record, so nothing in it is
+  // ever indexable — set once here rather than remembered on each new screen.
+  useSeo({
+    title: title ? `${title} · Admin` : 'Admin',
+    description: `${brand.name} operator panel`,
+    noindex: true,
+  });
 
   useEffect(() => {
     if (state !== 'checking') return;
@@ -69,6 +93,17 @@ export default function AdminShell({ title, description, actions, children }) {
     return () => { cancelled = true; };
   }, [state, navigate, location.pathname, location.search]);
 
+  // The drawer closes on Escape and whenever the route changes, so a tap that
+  // navigates does not leave it hanging open over the new screen.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e) => e.key === 'Escape' && setMenuOpen(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  useEffect(() => { setMenuOpen(false); }, [location.pathname]);
+
   if (state !== 'signed-in') return <LoadingScreen label="Checking your admin session" />;
 
   function signOut() {
@@ -84,87 +119,114 @@ export default function AdminShell({ title, description, actions, children }) {
   const initials = (admin?.name || 'A')
     .split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 
+  const brandBlock = (
+    <Link to="/admin" className="flex min-w-0 items-center gap-2.5">
+      {/* The same ai4sees mark as the product and the favicon. */}
+      <LogoMark className="h-8 flex-shrink-0" alt="" />
+      <span className="min-w-0 leading-tight">
+        <span className="block truncate font-display text-sm font-semibold text-ink-900">{brand.name}</span>
+        <span className="block font-mono text-2xs font-semibold uppercase tracking-eyebrow text-cobalt-600">
+          Admin
+        </span>
+      </span>
+    </Link>
+  );
+
+  const navLinks = NAV.map(({ to, label, Icon, exact }) => (
+    <Link
+      key={to}
+      to={to}
+      aria-current={isActive({ to, exact }) ? 'page' : undefined}
+      className={`nav-item ${isActive({ to, exact }) ? 'nav-item-active' : ''}`}
+    >
+      <Icon /> {label}
+    </Link>
+  ));
+
+  const accountBlock = (
+    <>
+      <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
+        <span className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-full bg-ink-100 font-mono text-2xs font-semibold text-ink-600">
+          {initials}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-ink-900">{admin?.name || 'Admin'}</p>
+          <p className="truncate text-xs text-ink-400">{admin?.email}</p>
+        </div>
+      </div>
+      <button onClick={signOut} className="nav-item mt-0.5 w-full">
+        <LogOutIcon /> Sign out
+      </button>
+    </>
+  );
+
   return (
-    <div className="min-h-screen bg-ink-50 flex">
-      {/* Rail */}
-      <aside className="hidden md:flex w-60 flex-shrink-0 bg-ink-900 text-white flex-col">
-        <div className="px-5 py-5 border-b border-ink-800">
-          <Link to="/admin" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 bg-cobalt-600 rounded-lg flex items-center justify-center font-bold text-sm">A</div>
-            <div className="leading-tight">
-              <p className="font-semibold text-sm">AI4RECRUIT</p>
-              <p className="text-[10px] uppercase tracking-wider text-cobalt-400 font-semibold">Admin</p>
-            </div>
-          </Link>
-        </div>
+    <div className="min-h-screen bg-paper">
+      <a
+        href="#admin-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-cobalt-600 focus:px-4 focus:py-2 focus:text-sm focus:text-white"
+      >
+        Skip to content
+      </a>
 
-        <nav className="flex-1 px-3 py-4 space-y-1">
-          {NAV.map(item => (
-            <Link
-              key={item.to}
-              to={item.to}
-              className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
-                isActive(item) ? 'bg-cobalt-600 text-white font-medium' : 'text-ink-300 hover:bg-ink-800 hover:text-white'
-              }`}
-            >
-              <span className="text-xs opacity-70">{item.icon}</span>
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="px-3 py-4 border-t border-ink-800">
-          <div className="flex items-center gap-2.5 px-2 mb-2">
-            <div className="w-8 h-8 rounded-full bg-ink-700 flex items-center justify-center text-xs font-semibold flex-shrink-0">
-              {initials}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium truncate">{admin?.name || 'Admin'}</p>
-              <p className="text-[10px] text-ink-500 truncate">{admin?.email}</p>
-            </div>
-          </div>
-          <button
-            onClick={signOut}
-            className="w-full text-left px-3 py-2 rounded-lg text-xs text-ink-400 hover:bg-ink-800 hover:text-white transition-colors"
-          >
-            Sign out
-          </button>
-        </div>
+      {/* ── Rail (desktop) ── */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-ink-100 bg-white lg:flex">
+        <div className="flex h-16 items-center px-5">{brandBlock}</div>
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">{navLinks}</nav>
+        <div className="border-t border-ink-100 p-3">{accountBlock}</div>
       </aside>
 
-      {/* Main */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile bar — the rail is hidden below md */}
-        <div className="md:hidden bg-ink-900 text-white px-4 py-3 flex items-center justify-between">
-          <Link to="/admin" className="flex items-center gap-2">
-            <div className="w-7 h-7 bg-cobalt-600 rounded-lg flex items-center justify-center font-bold text-xs">A</div>
-            <span className="text-sm font-semibold">Admin</span>
-          </Link>
-          <div className="flex items-center gap-3">
-            {NAV.map(item => (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`text-xs ${isActive(item) ? 'text-white font-semibold' : 'text-ink-400'}`}
+      {/* ── Drawer (mobile) ── */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-ink-900/40" onClick={() => setMenuOpen(false)} aria-hidden="true" />
+          <div className="relative flex h-full w-64 animate-fade-in flex-col bg-white shadow-lg">
+            <div className="flex h-16 items-center justify-between gap-2 px-4">
+              {brandBlock}
+              <button
+                onClick={() => setMenuOpen(false)}
+                aria-label="Close menu"
+                className="flex-shrink-0 rounded-lg p-2 text-ink-400 hover:bg-ink-50"
               >
-                {item.label}
-              </Link>
-            ))}
-            <button onClick={signOut} className="text-xs text-ink-400">Sign out</button>
+                <XIcon />
+              </button>
+            </div>
+            <nav className="flex-1 space-y-0.5 px-3 py-2">{navLinks}</nav>
+            <div className="border-t border-ink-100 p-3">{accountBlock}</div>
           </div>
         </div>
+      )}
 
-        <header className="bg-white border-b border-ink-200 px-6 py-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-bold text-ink-900">{title}</h1>
-              {description && <p className="text-sm text-ink-500 mt-0.5">{description}</p>}
+      {/* ── Content ── */}
+      <div className="lg:pl-60">
+        <header className="sticky top-0 z-20 border-b border-ink-100 bg-paper/85 backdrop-blur">
+          <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
+            <button
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open menu"
+              className="-ml-1 flex-shrink-0 rounded-lg p-2 text-ink-500 hover:bg-ink-50 lg:hidden"
+            >
+              <MenuIcon />
+            </button>
+
+            <div className="min-w-0 flex-1">
+              {title && (
+                <h1 className="truncate font-display text-lg font-semibold text-ink-900">{title}</h1>
+              )}
+              {description && <p className="truncate text-sm text-ink-500">{description}</p>}
             </div>
-            {actions}
+
+            {/* Wraps to its own line on a narrow screen rather than squeezing
+                the title — some of these actions are filters and search boxes. */}
+            {actions && (
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+                {actions}
+              </div>
+            )}
           </div>
         </header>
 
-        <main className="flex-1 p-6 overflow-x-hidden">{children}</main>
+        <main id="admin-main" className="overflow-x-hidden p-4 sm:p-6">{children}</main>
       </div>
     </div>
   );

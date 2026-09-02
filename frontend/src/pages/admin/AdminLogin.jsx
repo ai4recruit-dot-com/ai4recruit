@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { adminAPI, errorMessage } from '../../api.js';
 import { saveAdminAuth } from '../../lib/adminAuth.js';
+import { brand } from '../../config/brand.js';
+import { useSeo } from '../../lib/seo.js';
+import { LogoMark } from '../../components/ui.jsx';
 
 /**
  * Admin sign-in.
@@ -15,6 +18,10 @@ export default function AdminLogin() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const next = searchParams.get('next');
+
+  // The operator console's front door. Never indexable — the rest of the panel
+  // gets this from AdminShell, but this screen sits outside it.
+  useSeo({ title: 'Admin sign in', description: `${brand.name} operator panel`, noindex: true });
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
@@ -45,10 +52,10 @@ export default function AdminLogin() {
     <div className="min-h-screen bg-ink-900 flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <div className="w-12 h-12 bg-cobalt-600 rounded-xl flex items-center justify-center text-white font-bold text-lg mx-auto mb-4">
-            A
-          </div>
-          <h1 className="text-xl font-bold text-white">AI4RECRUIT Admin</h1>
+          {/* The real ai4sees mark, as everywhere else. This screen was the
+              last place still drawing its own letter in a coloured box. */}
+          <LogoMark className="h-12 mx-auto mb-4" alt="" />
+          <h1 className="text-xl font-bold text-white">{brand.name} Admin</h1>
           <p className="text-sm text-ink-400 mt-1">Internal customer console</p>
         </div>
 

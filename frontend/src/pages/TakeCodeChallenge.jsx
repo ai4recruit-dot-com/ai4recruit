@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useSeo } from '../lib/seo.js';
 import axios from 'axios';
 import CodeEditor from '../components/CodeEditor.jsx';
 import ProctorCam from '../components/ProctorCam.jsx';
@@ -41,6 +42,9 @@ function CountdownTimer({ totalSeconds, onExpire }) {
 }
 
 export default function TakeCodeChallenge() {
+  // Reached from a private emailed link, so it is never indexable.
+  useSeo({ title: "Code challenge", description: "Your coding challenge is in progress.", noindex: true });
+
   const { id } = useParams();
   const { state } = useLocation();
   const navigate = useNavigate();

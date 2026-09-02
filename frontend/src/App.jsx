@@ -12,6 +12,10 @@ import Signup from './pages/Signup.jsx';
 import NotFound from './pages/NotFound.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 import ResetPassword from './pages/ResetPassword.jsx';
+// Public and indexable: a compliance reviewer, a candidate or an app store
+// looks for this without an account, so it stays out of the lazy boundary
+// that the product screens sit behind.
+import Privacy from './pages/Privacy.jsx';
 
 // Lazy: everything behind a click. Monaco alone is a large dependency and was
 // previously pulled into the initial bundle for every visitor.
@@ -23,7 +27,12 @@ const Interviews = lazy(() => import('./pages/Interviews.jsx'));
 const InterviewRoom = lazy(() => import('./pages/InterviewRoom.jsx'));
 const Offers = lazy(() => import('./pages/Offers.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
+const Billing = lazy(() => import('./pages/Billing.jsx'));
 const Pricing = lazy(() => import('./pages/Pricing.jsx'));
+// The fork an emailed link lands on: the mobile app when it is installed, the
+// website when it is not. Eager would be wrong — most visitors never see it —
+// but it is small, so the chunk lands fast.
+const OpenInApp = lazy(() => import('./pages/OpenInApp.jsx'));
 const CandidateHome = lazy(() => import('./pages/CandidateHome.jsx'));
 const TakeAssessment = lazy(() => import('./pages/TakeAssessment.jsx'));
 const TakeCodeChallenge = lazy(() => import('./pages/TakeCodeChallenge.jsx'));
@@ -35,6 +44,8 @@ const AdminLogin = lazy(() => import('./pages/admin/AdminLogin.jsx'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard.jsx'));
 const AdminCustomers = lazy(() => import('./pages/admin/AdminCustomers.jsx'));
 const AdminCustomerDetail = lazy(() => import('./pages/admin/AdminCustomerDetail.jsx'));
+const AdminPayments = lazy(() => import('./pages/admin/AdminPayments.jsx'));
+const AdminSupport = lazy(() => import('./pages/admin/AdminSupport.jsx'));
 
 function guarded(element) {
   return <PrivateRoute>{element}</PrivateRoute>;
@@ -56,6 +67,10 @@ export default function App() {
               <Route path="/forgot-password" element={<ForgotPassword />} />
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/pricing" element={<Pricing />} />
+              <Route path="/privacy" element={<Privacy />} />
+              {/* The other spelling people type, and the one an app store
+                  listing asks for, lands on the same page rather than a 404. */}
+              <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
 
               {/* Recruiter */}
               <Route path="/recruiter" element={guarded(<RecruiterDashboard />)} />
@@ -64,6 +79,7 @@ export default function App() {
               <Route path="/recruiter/assessments/:id/pipeline" element={guarded(<Pipeline />)} />
               <Route path="/recruiter/interviews" element={guarded(<Interviews />)} />
               <Route path="/recruiter/offers" element={guarded(<Offers />)} />
+              <Route path="/recruiter/billing" element={guarded(<Billing />)} />
               <Route path="/recruiter/settings" element={guarded(<Settings />)} />
 
               {/* Candidate — public by design, reached from an emailed link */}
@@ -75,6 +91,11 @@ export default function App() {
               {/* Interview room — both participants join by link */}
               <Route path="/interview/:roomId" element={<InterviewRoom />} />
 
+              {/* The emailed-link fork. Public and unguarded by necessity: it
+                  is reached before anyone has signed into anything, and it only
+                  ever forwards to a path on this same site. */}
+              <Route path="/open" element={<OpenInApp />} />
+
               {/* Admin panel. AdminShell is the guard, so these are declared
                   without a wrapper — an unauthenticated visit renders the
                   session check and redirects to /admin/login. There is no
@@ -84,6 +105,8 @@ export default function App() {
               <Route path="/admin" element={<AdminDashboard />} />
               <Route path="/admin/customers" element={<AdminCustomers />} />
               <Route path="/admin/customers/:email" element={<AdminCustomerDetail />} />
+              <Route path="/admin/payments" element={<AdminPayments />} />
+              <Route path="/admin/support" element={<AdminSupport />} />
 
               {/* Legacy paths kept alive so old emailed links do not 404 */}
               <Route path="/dashboard" element={<Navigate to="/recruiter" replace />} />

@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { recruiterAPI, interviewAPI, offerAPI, errorMessage } from '../api.js';
+import { useAccountStatus } from '../lib/accountStatus.js';
+import { useToast } from '../lib/toast.jsx';
+import AppShell, { PageBack } from '../components/AppShell.jsx';
+import { LoadingScreen, EmptyState, Select } from '../components/ui.jsx';
+
+// Rendered inside AppShell like every other recruiter screen. The kanban is
+// wide, so the shell is given `wide` — the sidebar stays, the content is not
+// squeezed into the 6xl column the narrower pages use.
 
 function pct(score, total) { return total > 0 ? Math.round((score / total) * 100) : 0; }
 
@@ -252,7 +260,7 @@ function OfferModal({ session, assessmentId, position, onClose }) {
             <label className="label">Company name</label>
             <input value={form.companyName} onChange={e => set('companyName', e.target.value)} className="input" placeholder="Your company" />
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             <div>
               <label className="label">Salary / comp</label>
               <input value={form.salary} onChange={e => set('salary', e.target.value)} className="input" placeholder="$120,000/yr" />
@@ -416,12 +424,17 @@ function CandidateAnalysisModal({ session, position, onClose }) {
 }
 
 function CandidateCard({ session, assessmentId, position }) {
+  // Reviewing a candidate is entirely reads — scores, topics, the analysis,
+  // the PDF, the proctoring evidence. Only the two shortlist actions below
+  // write anything, so only those two stop.
+  const { readOnly } = useAccountStatus();
   const [expanded, setExpanded] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [showInterview, setShowInterview] = useState(false);
   const [showOffer, setShowOffer] = useState(false);
   const [showProctor, setShowProctor] = useState(false);
+  const toast = useToast();
   const proctorTotal = session.proctoring?.tabSwitches ?? (session.proctoring?.events?.length || 0);
   const proctorSnaps = session.proctoring?.snapshotCount ?? (session.proctoring?.snapshots?.length || 0);
   const p = pct(session.totalScore, session.totalPossible);
@@ -432,7 +445,7 @@ function CandidateCard({ session, assessmentId, position }) {
     try {
       await recruiterAPI.downloadReport(assessmentId, session.id, session.candidateName);
     } catch (err) {
-      alert(errorMessage(err, 'That report could not be generated.'));
+      toast.error(errorMessage(err, 'That report could not be generated.'));
     } finally {
       setDownloading(false);
     }
@@ -512,26 +525,35 @@ function CandidateCard({ session, assessmentId, position }) {
               </div>
             )}
 
-            {/* Shortlist actions */}
+            {/* Shortlist actions — the only writes on this card. */}
             <div className="mt-3 pt-3 border-t border-ink-100 flex gap-2">
               <button
                 onClick={() => setShowInterview(true)}
-                className="flex-1 text-xs font-medium bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100 rounded-lg py-1.5 transition-colors"
+                disabled={readOnly}
+                title={readOnly ? 'Scheduling interviews is paused while this account is deactivated' : undefined}
+                className="flex-1 text-xs font-medium bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100 rounded-lg py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-cobalt-50"
               >
                 🗓 Interview
               </button>
               <button
                 onClick={() => setShowOffer(true)}
-                className="flex-1 text-xs font-medium bg-green-50 text-green-700 hover:bg-green-100 rounded-lg py-1.5 transition-colors"
+                disabled={readOnly}
+                title={readOnly ? 'Sending offers is paused while this account is deactivated' : undefined}
+                className="flex-1 text-xs font-medium bg-green-50 text-green-700 hover:bg-green-100 rounded-lg py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-green-50"
               >
                 📄 Offer
               </button>
             </div>
+            {readOnly && (
+              <p className="mt-2 text-2xs text-ink-400">
+                Reviewing stays open. Interviews and offers resume once the account is reactivated.
+              </p>
+            )}
 
-            {showInterview && (
+            {showInterview && !readOnly && (
               <InterviewModal session={session} assessmentId={assessmentId} position={position} onClose={() => setShowInterview(false)} />
             )}
-            {showOffer && (
+            {showOffer && !readOnly && (
               <OfferModal session={session} assessmentId={assessmentId} position={position} onClose={() => setShowOffer(false)} />
             )}
             {showProctor && (
@@ -594,17 +616,21 @@ export default function Pipeline() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full" />
-      </div>
+      <AppShell title="Candidates">
+        <LoadingScreen label="Loading candidates" />
+      </AppShell>
     );
   }
 
   if (!assessment) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-ink-500">Assessment not found</p>
-      </div>
+      <AppShell title="Candidates">
+        <EmptyState
+          title="Assessment not found"
+          description="It may have been deleted, or the link may belong to another account."
+          action={<Link to="/recruiter" className="btn-primary">Back to assessments</Link>}
+        />
+      </AppShell>
     );
   }
 
@@ -626,57 +652,50 @@ export default function Pipeline() {
   }
 
   return (
-    <div className="min-h-screen bg-ink-50">
-      <header className="bg-white border-b border-ink-200 sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Link to={`/recruiter/assessments/${id}`} className="text-ink-400 hover:text-ink-600">← Details</Link>
-            <div>
-              <h1 className="font-bold text-ink-900">{assessment.position}</h1>
-              <p className="text-xs text-ink-500">Candidates</p>
+    <AppShell
+      title={assessment.position}
+      description="Candidates"
+      actions={
+        <label className="flex items-center gap-2">
+          <span className="sr-only sm:not-sr-only sm:text-xs sm:text-ink-500">Sort completed by</span>
+          <Select
+            value={sort}
+            onChange={e => setSort(e.target.value)}
+            className="w-auto py-1.5 text-xs"
+          >
+            <option value="date">Latest first</option>
+            <option value="score">Highest score</option>
+          </Select>
+        </label>
+      }
+    >
+      <PageBack to={`/recruiter/assessments/${id}`} label="Assessment details" />
+
+      <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
+        <Column title="Invited" color="bg-ink-400" count={invited.length + inProgress.length}>
+          {invited.map((inv, i) => (
+            <div key={`inv-${i}`} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
+              <p className="font-semibold text-ink-900 text-sm">{inv.candidateName}</p>
+              <p className="text-xs text-ink-500">{inv.candidateEmail}</p>
+              <p className="text-xs text-ink-400 mt-2">Invited {new Date(inv.invitedAt).toLocaleDateString()} · awaiting start</p>
             </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-ink-500">Sort completed by:</span>
-            <select
-              value={sort}
-              onChange={e => setSort(e.target.value)}
-              className="text-xs border border-ink-200 rounded-lg px-2 py-1.5 bg-white"
-            >
-              <option value="date">Latest first</option>
-              <option value="score">Highest score</option>
-            </select>
-          </div>
-        </div>
-      </header>
+          ))}
+          {inProgress.map(s => (
+            <div key={s.id} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
+              <p className="font-semibold text-ink-900 text-sm">{s.candidateName}</p>
+              <p className="text-xs text-ink-500">{s.candidateEmail}</p>
+              <p className="text-xs text-amber-600 mt-2 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                In progress · started {new Date(s.startedAt).toLocaleDateString()}
+              </p>
+            </div>
+          ))}
+        </Column>
 
-      <main className="max-w-6xl mx-auto px-4 py-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-          <Column title="Invited" color="bg-ink-400" count={invited.length + inProgress.length}>
-            {invited.map((inv, i) => (
-              <div key={`inv-${i}`} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
-                <p className="font-semibold text-ink-900 text-sm">{inv.candidateName}</p>
-                <p className="text-xs text-ink-500">{inv.candidateEmail}</p>
-                <p className="text-xs text-ink-400 mt-2">Invited {new Date(inv.invitedAt).toLocaleDateString()} · awaiting start</p>
-              </div>
-            ))}
-            {inProgress.map(s => (
-              <div key={s.id} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
-                <p className="font-semibold text-ink-900 text-sm">{s.candidateName}</p>
-                <p className="text-xs text-ink-500">{s.candidateEmail}</p>
-                <p className="text-xs text-amber-600 mt-2 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  In progress · started {new Date(s.startedAt).toLocaleDateString()}
-                </p>
-              </div>
-            ))}
-          </Column>
-
-          <Column title="Completed" color="bg-green-500" count={completed.length}>
-            {completed.map(s => <CandidateCard key={s.id} session={s} assessmentId={id} position={assessment.position} />)}
-          </Column>
-        </div>
-      </main>
-    </div>
+        <Column title="Completed" color="bg-green-500" count={completed.length}>
+          {completed.map(s => <CandidateCard key={s.id} session={s} assessmentId={id} position={assessment.position} />)}
+        </Column>
+      </div>
+    </AppShell>
   );
 }

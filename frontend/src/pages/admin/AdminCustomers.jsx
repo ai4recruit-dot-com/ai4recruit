@@ -27,9 +27,21 @@ const COLUMNS = [
   { key: 'name', label: 'Customer', sortable: true },
   { key: 'company', label: 'Company', sortable: true },
   { key: 'plan', label: 'Plan', sortable: true },
+  // Whether they can sign in at all. Ahead of usage, because an operator
+  // scanning this table is looking for the ones who cannot get in.
+  { key: 'status', label: 'Status', sortable: true },
   { key: 'assessments', label: 'Usage', sortable: true, align: 'right' },
   { key: 'lastLoginAt', label: 'Last seen', sortable: true },
   { key: 'createdAt', label: 'Joined', sortable: true },
+];
+
+/** The account-state tabs. Counts come from the server, before its own filter. */
+const STATUS_TABS = [
+  { value: '', label: 'All' },
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Deactivated' },
+  { value: 'overdue', label: 'In grace' },
+  { value: 'expiring', label: 'Renewing soon' },
 ];
 
 function relativeDate(iso) {
@@ -57,6 +69,7 @@ export default function AdminCustomers() {
   const sort = searchParams.get('sort') || 'createdAt';
   const order = searchParams.get('order') || 'desc';
   const hasCompany = searchParams.get('hasCompany') || '';
+  const status = searchParams.get('status') || '';
 
   // The input is local so typing stays responsive; the URL is updated on a
   // debounce, which is also what triggers the fetch.
@@ -105,7 +118,7 @@ export default function AdminCustomers() {
     setLoading(true);
     setError('');
 
-    adminAPI.customers({ page, pageSize, q, plan, sort, order, hasCompany })
+    adminAPI.customers({ page, pageSize, q, plan, status, sort, order, hasCompany })
       .then(data => {
         if (cancelled) return;
         setResult(data);
@@ -121,7 +134,7 @@ export default function AdminCustomers() {
       });
 
     return () => { cancelled = true; };
-  }, [page, pageSize, q, plan, sort, order, hasCompany, patchParams]);
+  }, [page, pageSize, q, plan, status, sort, order, hasCompany, patchParams]);
 
   function toggleSort(key) {
     if (sort === key) patchParams({ order: order === 'desc' ? 'asc' : 'desc' });
@@ -129,7 +142,7 @@ export default function AdminCustomers() {
   }
 
   const rows = result?.data || [];
-  const activeFilters = [plan, hasCompany, q].filter(Boolean).length;
+  const activeFilters = [plan, hasCompany, status, q].filter(Boolean).length;
 
   return (
     <AdminShell
@@ -147,6 +160,31 @@ export default function AdminCustomers() {
         )
       }
     >
+      {/* Account state, as tabs rather than another dropdown: "who is locked
+          out right now" is the question this page gets asked most, so it is one
+          click and the count is visible before clicking. */}
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        {STATUS_TABS.map(tab => {
+          const count = tab.value ? result?.statusCounts?.[tab.value] : result?.pagination?.total;
+          return (
+            <button
+              key={tab.value}
+              onClick={() => patchParams({ status: tab.value })}
+              className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                status === tab.value
+                  ? 'bg-cobalt-600 font-medium text-white'
+                  : 'border border-ink-200 bg-white text-ink-600 hover:border-cobalt-300'
+              }`}
+            >
+              {tab.label}
+              {count != null && (
+                <span className="ml-1.5 text-xs tabular-nums opacity-70">{count}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Controls */}
       <div className="bg-white border border-ink-200 rounded-t-xl p-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px]">
@@ -200,7 +238,7 @@ export default function AdminCustomers() {
 
       {/* Table */}
       <div className="bg-white border-x border-ink-200 overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[56rem] text-sm">
           <thead>
             <tr className="border-y border-ink-200 bg-ink-50/60">
               {COLUMNS.map(col => (
@@ -274,6 +312,43 @@ export default function AdminCustomers() {
                   <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full ${PLAN_TONES[row.plan] || PLAN_TONES.free}`}>
                     {row.planName}
                   </span>
+                </td>
+
+                <td className="px-4 py-3 whitespace-nowrap">
+                  {/* Absent reads as active: an API one version behind sends
+                      no status at all, and marking every customer deactivated
+                      because of that would be worse than showing nothing. */}
+                  {row.accountActive !== false ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 text-xs text-ink-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
+                        Active
+                      </span>
+                      {row.renewsAt && (
+                        <p className={`text-xs mt-0.5 ${
+                          row.inGrace ? 'text-red-600'
+                            : row.daysRemaining !== null && row.daysRemaining <= 7 ? 'text-amber-600'
+                              : 'text-ink-400'
+                        }`}>
+                          {row.inGrace
+                            ? 'in grace period'
+                            : row.daysRemaining !== null && row.daysRemaining >= 0
+                              ? `renews in ${row.daysRemaining}d`
+                              : 'renewal due'}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                        Deactivated
+                      </span>
+                      <p className="text-xs text-ink-400 mt-0.5">
+                        {row.statusReason === 'payment_overdue' ? 'payment overdue' : 'by admin'}
+                      </p>
+                    </>
+                  )}
                 </td>
 
                 <td className="px-4 py-3 text-right whitespace-nowrap">

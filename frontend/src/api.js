@@ -68,8 +68,35 @@ api.interceptors.response.use(
   }
 );
 
+/**
+ * True when the API answered 404 because the route does not exist — as opposed
+ * to answering 404 because the *thing* does not exist.
+ *
+ * The distinction matters and is easy to get wrong. "No invoice with that
+ * number" and "this build of the API has no invoices endpoint" are both 404s,
+ * but only the second one means the deployment is behind and there is nothing
+ * the user can do about it. Telling someone to "try again" in that case sends
+ * them round a loop that cannot end.
+ *
+ * The backend's catch-all names the route it could not find, which is what this
+ * keys on; a 404 carrying a real application message is treated as a genuine
+ * not-found.
+ */
+export function isEndpointMissing(error) {
+  if (error?.response?.status !== 404) return false;
+  const body = error.response?.data;
+  if (typeof body?.error === 'string') return /no such endpoint/i.test(body.error);
+  // No recognisable app error in the body — a proxy or an older build answered,
+  // which means the route is not there either.
+  return true;
+}
+
 /** Normalises any axios failure into a message suitable for the interface. */
 export function errorMessage(error, fallback = 'Something went wrong. Try again.') {
+  if (isEndpointMissing(error)) {
+    return 'This feature is not available on the server this page is talking to. '
+      + 'It usually means the API has not been deployed yet.';
+  }
   if (error?.response?.data?.error) return error.response.data.error;
   if (error?.code === 'ECONNABORTED') return 'That took too long. Check your connection and try again.';
   if (error?.message === 'Network Error') return 'Cannot reach the server. Check your connection.';
@@ -166,6 +193,33 @@ export const billingAPI = {
   changePlan: (plan) => api.post('/billing/plan/change', { plan }).then(r => r.data),
   /** Legacy Stripe checkout, kept for existing subscriptions. */
   createCheckout: (plan) => api.post('/billing/checkout', { plan }).then(r => r.data),
+
+  /** Every invoice on this account, newest first. Written on each payment. */
+  listInvoices: () => api.get('/billing/invoices').then(r => r.data),
+  getInvoice: (id) => api.get(`/billing/invoices/${encodeURIComponent(id)}`).then(r => r.data),
+  /** The same PDF that was attached to the invoice email. */
+  downloadInvoice: (id) =>
+    downloadFile(`/billing/invoices/${encodeURIComponent(id)}/pdf`, `invoice-${id}.pdf`),
+};
+
+// ── Support (public — no session required) ──────────────────────────────
+// The help widget lives on the marketing site, in front of the login, because
+// a customer locked out of a deactivated account has no dashboard left to read.
+export const supportAPI = {
+  topics: () => api.get('/support/topics').then(r => r.data),
+  chat: (messages) => api.post('/support/chat', { messages }).then(r => r.data),
+  submitQuery: (payload) => api.post('/support/queries', payload).then(r => r.data),
+  /** Checking a reference needs the email too, so an id alone is not a key. */
+  getQuery: (id, email) =>
+    api.get(`/support/queries/${encodeURIComponent(id)}`, { params: { email } }).then(r => r.data),
+};
+
+// ── Mobile deep links ───────────────────────────────────────────────────
+// The package name, bundle id and scheme come from the server's environment
+// rather than this bundle, so a renamed app never needs a frontend rebuild.
+export const appLinkAPI = {
+  config: () => api.get('/app-links/config').then(r => r.data),
+  resolve: (to) => api.get('/app-links/resolve', { params: { to } }).then(r => r.data),
 };
 
 // ── Interview room (link-authenticated, no login) ────────────────────────
@@ -219,6 +273,51 @@ export const adminAPI = {
 
   customer: (email) =>
     api.get(`/admin/customers/${encodeURIComponent(email)}`, adminConfig()).then(r => r.data),
+
+  // ── Payments ──────────────────────────────────────────────────────────
+  // The invoice ledger: every payment on the platform, filtered and paged
+  // server-side like the customer list.
+  payments: (params = {}) => {
+    const query = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+    return api.get('/admin/payments', adminConfig({ params: query })).then(r => r.data);
+  },
+  payment: (id) => api.get(`/admin/payments/${encodeURIComponent(id)}`, adminConfig()).then(r => r.data),
+  customerPayments: (email) =>
+    api.get(`/admin/customers/${encodeURIComponent(email)}/payments`, adminConfig()).then(r => r.data),
+  downloadInvoice: (id) =>
+    api.get(`/admin/payments/${encodeURIComponent(id)}/pdf`, adminConfig({ responseType: 'blob' }))
+      .then((res) => {
+        const url = URL.createObjectURL(res.data);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `invoice-${id}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }),
+
+  // ── Activation ────────────────────────────────────────────────────────
+  // Reactivating a deactivated account is an operator-only action — there is
+  // no customer-facing equivalent of these two calls anywhere in the product.
+  deactivateCustomer: (email, payload = {}) =>
+    api.post(`/admin/customers/${encodeURIComponent(email)}/deactivate`, payload, adminConfig()).then(r => r.data),
+  activateCustomer: (email, payload = {}) =>
+    api.post(`/admin/customers/${encodeURIComponent(email)}/activate`, payload, adminConfig()).then(r => r.data),
+
+  // ── Support queue ─────────────────────────────────────────────────────
+  supportQueries: (params = {}) => {
+    const query = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+    return api.get('/admin/support/queries', adminConfig({ params: query })).then(r => r.data);
+  },
+  updateSupportQuery: (id, patch) =>
+    api.patch(`/admin/support/queries/${encodeURIComponent(id)}`, patch, adminConfig()).then(r => r.data),
+  replyToSupportQuery: (id, body) =>
+    api.post(`/admin/support/queries/${encodeURIComponent(id)}/reply`, { body }, adminConfig()).then(r => r.data),
 };
 
 // ── Interviews ──────────────────────────────────────────────────────────

@@ -2,9 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { clearAuth, getUser } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
+import { useSeo } from '../lib/seo.js';
+import SupportWidget from './support/SupportWidget.jsx';
+import AccountStatusBanner from './AccountStatusBanner.jsx';
+import { useAccountStatus } from '../lib/accountStatus.js';
 import {
   Logo, Button, ClipboardIcon, VideoIcon, FileTextIcon, SettingsIcon,
-  LogOutIcon, MenuIcon, XIcon, PlusIcon,
+  LogOutIcon, MenuIcon, XIcon, PlusIcon, CardIcon,
 } from './ui.jsx';
 
 // Every recruiter screen previously carried its own bespoke header, so there
@@ -14,6 +18,9 @@ const NAV = [
   { to: '/recruiter', label: 'Assessments', Icon: ClipboardIcon, end: true },
   { to: '/recruiter/interviews', label: 'Interviews', Icon: VideoIcon },
   { to: '/recruiter/offers', label: 'Offers', Icon: FileTextIcon },
+  // Invoices and the renewal date. Previously there was nowhere to find either,
+  // which matters more now that a lapsed plan ends in a deactivated account.
+  { to: '/recruiter/billing', label: 'Billing', Icon: CardIcon },
   { to: '/recruiter/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 
@@ -21,6 +28,18 @@ export default function AppShell({ title, description, actions, children, wide =
   const navigate = useNavigate();
   const user = getUser();
   const [menuOpen, setMenuOpen] = useState(false);
+  // A deactivated account keeps every screen in this shell — it just cannot
+  // start anything new, so the one creating control here stops offering.
+  const { readOnly } = useAccountStatus();
+
+  // Every screen inside this shell is behind a login and shows one customer's
+  // hiring data. Setting noindex here covers all of them at once, and covers
+  // any page added later without anyone having to remember.
+  useSeo({
+    title: title || 'Dashboard',
+    description: `${brand.name} — ${brand.tagline}`,
+    noindex: true,
+  });
 
   // Close the mobile drawer on Escape.
   useEffect(() => {
@@ -55,9 +74,7 @@ export default function AppShell({ title, description, actions, children, wide =
         </div>
 
         <div className="px-3 pb-3">
-          <Link to="/recruiter/new" className="btn-primary w-full">
-            <PlusIcon /> New assessment
-          </Link>
+          <NewAssessmentAction readOnly={readOnly} />
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
@@ -101,9 +118,11 @@ export default function AppShell({ title, description, actions, children, wide =
               </button>
             </div>
             <nav className="flex-1 space-y-0.5 px-3 py-2">
-              <Link to="/recruiter/new" onClick={() => setMenuOpen(false)} className="btn-primary mb-2 w-full">
-                <PlusIcon /> New assessment
-              </Link>
+              <NewAssessmentAction
+                readOnly={readOnly}
+                className="mb-2"
+                onNavigate={() => setMenuOpen(false)}
+              />
               {NAV.map(({ to, label, Icon, end }) => (
                 <NavLink
                   key={to}
@@ -145,6 +164,9 @@ export default function AppShell({ title, description, actions, children, wide =
         </header>
 
         <main id="main" className={`mx-auto px-4 py-6 sm:px-6 sm:py-8 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
+          {/* Renders nothing for a healthy account, so it costs the common
+              case one hook and no layout. */}
+          <AccountStatusBanner className="mb-6" />
           {children}
         </main>
 
@@ -152,10 +174,46 @@ export default function AppShell({ title, description, actions, children, wide =
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-100 pt-5 text-xs text-ink-400">
             <span>© {brand.copyrightYear} {brand.name}</span>
             <Link to="/pricing" className="hover:text-ink-700">Plans</Link>
+            <Link to="/recruiter/billing" className="hover:text-ink-700">Billing</Link>
+            <Link to="/privacy" className="hover:text-ink-700">Privacy</Link>
           </div>
         </footer>
       </div>
+
+      {/* Help inside the product too, not only in front of it. A signed-in
+          recruiter in a grace period is exactly the person with a billing
+          question, and here the assistant can see their own plan and status. */}
+      <SupportWidget />
     </div>
+  );
+}
+
+/**
+ * The "New assessment" control.
+ *
+ * A deactivated account gets a disabled button rather than a hidden one: the
+ * action still exists, it is only paused, and removing it would leave someone
+ * hunting for a button that used to be there. The API refuses the POST either
+ * way — this is the explanation, not the enforcement.
+ */
+function NewAssessmentAction({ readOnly, className = '', onNavigate }) {
+  if (readOnly) {
+    return (
+      <button
+        type="button"
+        disabled
+        title="Creating assessments is paused while this account is deactivated"
+        className={`btn-primary w-full cursor-not-allowed opacity-50 ${className}`}
+      >
+        <PlusIcon /> New assessment
+      </button>
+    );
+  }
+
+  return (
+    <Link to="/recruiter/new" onClick={onNavigate} className={`btn-primary w-full ${className}`}>
+      <PlusIcon /> New assessment
+    </Link>
   );
 }
 

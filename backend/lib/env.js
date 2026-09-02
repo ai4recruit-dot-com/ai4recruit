@@ -59,6 +59,100 @@ export const env = {
   turnUrls: (process.env.TURN_URLS || '').split(',').map(s => s.trim()).filter(Boolean),
   turnUsername: process.env.TURN_USERNAME || '',
   turnCredential: process.env.TURN_CREDENTIAL || '',
+
+  // ── Billing cycle, dunning and account suspension ──────────────────────
+  // A paid plan is sold as a monthly subscription, so it has to expire. These
+  // control when an unpaid account stops working, not what it is charged.
+  planCycleDays: Number(process.env.PLAN_CYCLE_DAYS) || 30,
+  // Days after expiry before the account is deactivated. The window exists so
+  // a failed card does not lock someone out the same hour.
+  planGraceDays: process.env.PLAN_GRACE_DAYS === undefined ? 7 : Number(process.env.PLAN_GRACE_DAYS),
+  // Set to 'false' to keep expired accounts signed in (staging, demos).
+  autoSuspendOnOverdue: process.env.AUTO_SUSPEND_ON_OVERDUE !== 'false',
+  // How often the background sweep looks for newly overdue accounts.
+  dunningSweepMinutes: Number(process.env.DUNNING_SWEEP_MINUTES) || 60,
+  // Days before expiry that a renewal reminder goes out. Comma-separated.
+  dunningReminderDays: (process.env.DUNNING_REMINDER_DAYS || '7,3,1')
+    .split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0),
+
+  // ── What a deactivated account can still do ────────────────────────────
+  // Suspension used to mean 'locked out entirely': the login was refused and
+  // every authenticated route 403'd. That also blocked the one action that
+  // ends the suspension — paying — and hid work the customer had already
+  // done. So a deactivated account now stays readable and keeps its payment
+  // routes; what stops is creating anything (see middleware/accountStatus.js).
+  //
+  // Set any of these to 'false' to restore the old hard lockout.
+  inactiveAllowLogin: process.env.INACTIVE_ALLOW_LOGIN !== 'false',
+  inactiveAllowReads: process.env.INACTIVE_ALLOW_READS !== 'false',
+  inactiveAllowBilling: process.env.INACTIVE_ALLOW_BILLING !== 'false',
+
+  // ── Invoicing ──────────────────────────────────────────────────────────
+  // Every captured payment produces a numbered invoice, emailed to the payer
+  // and readable by an operator from the admin panel.
+  invoicePrefix: process.env.INVOICE_PREFIX || 'A4R',
+  invoiceSellerName: process.env.INVOICE_SELLER_NAME || 'AI4SEES',
+  invoiceSellerAddress: process.env.INVOICE_SELLER_ADDRESS || '',
+  invoiceSellerEmail: process.env.INVOICE_SELLER_EMAIL || process.env.SUPPORT_EMAIL || 'support@ai4sees.com',
+  invoiceSellerPhone: process.env.INVOICE_SELLER_PHONE || '',
+  // Our own registration numbers, printed on every invoice we issue. A tax
+  // invoice that does not identify the seller is not a valid one, so a blank
+  // GSTIN is warned about on boot rather than quietly omitted.
+  invoiceSellerGstin: process.env.INVOICE_SELLER_GSTIN || '',
+  invoiceSellerPan: process.env.INVOICE_SELLER_PAN || '',
+  // Percent of the charged amount reported as tax. The charge itself never
+  // changes: a non-zero value is shown as an inclusive breakdown, so switching
+  // it on cannot alter what a customer was actually billed.
+  invoiceTaxPercent: Number(process.env.INVOICE_TAX_PERCENT) || 0,
+  invoiceTaxLabel: process.env.INVOICE_TAX_LABEL || 'GST',
+  invoiceNotes: process.env.INVOICE_NOTES || '',
+
+  // ── Brand assets used in email ─────────────────────────────────────────
+  // One logo everywhere. Emails cannot use a relative path, so the absolute
+  // URL is configured rather than guessed.
+  brandName: process.env.BRAND_NAME || 'AI4RECRUIT',
+  brandLogoFile: process.env.BRAND_LOGO_FILE || 'Ai4see-logo-CFFvlTlG.png',
+  emailLogoUrl: process.env.EMAIL_LOGO_URL || '',
+  supportEmail: process.env.SUPPORT_EMAIL || 'support@ai4sees.com',
+
+  // ── Support assistant (the help widget on the marketing site) ──────────
+  supportBotEnabled: process.env.SUPPORT_BOT_ENABLED !== 'false',
+  supportBotModel: process.env.SUPPORT_BOT_MODEL || '',
+  // A query left with the widget is kept this long so an operator can answer it.
+  supportQueryTtlDays: Number(process.env.SUPPORT_QUERY_TTL_DAYS) || 90,
+  supportInboxEmail: process.env.SUPPORT_INBOX_EMAIL || process.env.SUPPORT_EMAIL || '',
+
+  // ── Operator notifications ─────────────────────────────────────────────
+  // Where "X paid, their account may need reactivating" goes. Falls back to
+  // the support inbox, because that is already a monitored address.
+  adminNotifyEmail: process.env.ADMIN_NOTIFY_EMAIL
+    || process.env.SUPPORT_INBOX_EMAIL || process.env.SUPPORT_EMAIL || '',
+  // Where the panel lives, for the deep link in that email. Blank derives it
+  // from the first FRONTEND_URL entry.
+  adminPanelUrl: process.env.ADMIN_PANEL_URL || '',
+  paymentNotifyAdmin: process.env.PAYMENT_NOTIFY_ADMIN !== 'false',
+
+  // ── Mobile app deep links ──────────────────────────────────────────────
+  // An emailed assessment or interview link opens the Flutter app when it is
+  // installed and the website when it is not. Every identifier lives here so
+  // shipping a new app id is an environment change, not a code change.
+  appLinksEnabled: process.env.APP_LINKS_ENABLED === 'true',
+  appName: process.env.APP_NAME || 'AI4RECRUIT',
+  androidPackageName: process.env.ANDROID_PACKAGE_NAME || process.env.APP_PACKAGE_NAME || '',
+  iosBundleId: process.env.IOS_BUNDLE_ID || process.env.APP_BUNDLE_ID || '',
+  appScheme: process.env.APP_SCHEME || '',
+  // Universal / App Links host, when the app claims https links directly.
+  appLinkHost: process.env.APP_LINK_HOST || '',
+  playStoreUrl: process.env.PLAY_STORE_URL || '',
+  appStoreUrl: process.env.APP_STORE_URL || '',
+  // 'ask' shows the chooser, 'app' tries the app first, 'web' skips it.
+  appLinkDefault: ['ask', 'app', 'web'].includes(process.env.APP_LINK_DEFAULT)
+    ? process.env.APP_LINK_DEFAULT
+    : 'ask',
+  // Digital Asset Links / AASA verification material, served from /.well-known.
+  androidSha256Fingerprints: (process.env.ANDROID_SHA256_FINGERPRINTS || '')
+    .split(',').map(s => s.trim()).filter(Boolean),
+  iosTeamId: process.env.IOS_TEAM_ID || '',
 };
 
 // Comma-separated list so staging + production + local can all be allowed.
@@ -68,6 +162,37 @@ export const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:300
   .filter(Boolean);
 
 export const primaryFrontendUrl = allowedOrigins[0] || 'http://localhost:3000';
+
+/** Where an operator opens the admin panel — used in notification emails. */
+export const adminPanelUrl =
+  (env.adminPanelUrl || `${primaryFrontendUrl.replace(/\/$/, '')}/admin`).replace(/\/$/, '');
+
+/**
+ * Absolute URL of the one logo used across the product — the web app, the
+ * favicon and every email. An email client cannot resolve a relative path, so
+ * this has to be absolute and it has to be reachable.
+ *
+ * Order matters, and the old order was the bug. It went straight to the
+ * front-end origin, which is a single-page app that may be served from a
+ * sub-path, behind a rewrite, or from a host that does not serve the file at
+ * its root at all — so the mail client requested an image that 404'd, and
+ * every email arrived with a broken logo.
+ *
+ * THIS server definitely serves backend/public at its own root (see app.js),
+ * so the API origin is the one place the file is guaranteed to exist. It is
+ * preferred over the site; an explicit EMAIL_LOGO_URL still wins over both,
+ * for anyone hosting the asset on a CDN.
+ */
+const logoOrigin = (env.publicApiUrl || '').replace(/\/$/, '');
+
+export const brandLogoUrl =
+  env.emailLogoUrl
+  || (logoOrigin ? `${logoOrigin}/${env.brandLogoFile}` : '')
+  || `${primaryFrontendUrl.replace(/\/$/, '')}/${env.brandLogoFile}`;
+
+/** True when enough is configured for a link to try opening the mobile app. */
+export const appLinksReady =
+  env.appLinksEnabled && !!(env.appScheme || env.appLinkHost);
 
 export const isProd = env.nodeEnv === 'production';
 
@@ -111,9 +236,31 @@ export function envWarnings() {
   } else if (env.adminRegistrationToken.length < 32) {
     warn.push('ADMIN_TOKEN is shorter than 32 characters — it is the only thing standing between the internet and an admin account.');
   }
+  if (!env.invoiceSellerGstin) {
+    warn.push('INVOICE_SELLER_GSTIN is not set — invoices will be issued without our GST number on them.');
+  }
+  if (!env.emailLogoUrl && !env.publicApiUrl) {
+    warn.push('Neither EMAIL_LOGO_URL nor PUBLIC_API_URL is set — the logo in emails falls back to the web app origin, which may not serve it.');
+  }
+  if (env.paymentNotifyAdmin && !env.adminNotifyEmail) {
+    warn.push('ADMIN_NOTIFY_EMAIL (or SUPPORT_INBOX_EMAIL) is not set — no one is told when a customer pays.');
+  }
   if (!env.turnUrls.length) {
     warn.push('TURN_URLS is not set — interview video falls back to STUN only and will fail behind strict NATs.');
   }
+  if (env.planGraceDays < 0 || !Number.isFinite(env.planGraceDays)) {
+    warn.push('PLAN_GRACE_DAYS is not a valid number of days — expired accounts will not be suspended predictably.');
+  }
+  if (env.appLinksEnabled && !env.appScheme && !env.appLinkHost) {
+    warn.push('APP_LINKS_ENABLED is true but neither APP_SCHEME nor APP_LINK_HOST is set — emailed links will always open the website.');
+  }
+  if (env.appLinksEnabled && !env.androidPackageName && !env.iosBundleId) {
+    warn.push('APP_LINKS_ENABLED is true but ANDROID_PACKAGE_NAME / IOS_BUNDLE_ID are unset — the store fallback cannot be offered.');
+  }
+  if (env.supportBotEnabled && !env.azureKey && !env.groqApiKey) {
+    warn.push('The support assistant is enabled but no AI provider is configured — it will fall back to its scripted answers only.');
+  }
+
   if (!env.stripeSecretKey) warn.push('STRIPE_SECRET_KEY is not set — the legacy Stripe checkout is disabled.');
   return warn;
 }

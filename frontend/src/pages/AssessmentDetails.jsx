@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { recruiterAPI, errorMessage } from '../api.js';
+import { useAccountStatus } from '../lib/accountStatus.js';
+import { ReadOnlyNotice } from '../components/AccountStatusBanner.jsx';
+import AppShell, { PageBack } from '../components/AppShell.jsx';
+import { LoadingScreen, EmptyState } from '../components/ui.jsx';
+
+// Rendered inside AppShell so the sidebar, account block, status banner and
+// help widget are the same here as on every other recruiter screen. The
+// heading chips, the invite flow, the topic form and the fairness tab are
+// unchanged — only the page chrome around them moved.
 
 function ScoreBadge({ score, total }) {
   const pct = total > 0 ? (score / total) * 100 : 0;
@@ -27,6 +36,9 @@ export default function AssessmentDetails() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteMsg, setInviteMsg] = useState('');
   const [inviteLoading, setInviteLoading] = useState(false);
+  // Read-only: the results, the topics, the fairness report and the disclosure
+  // PDF are all reads and all stay. Inviting and adding topics do not.
+  const { readOnly } = useAccountStatus();
 
   useEffect(() => {
     recruiterAPI.getAssessment(id)
@@ -75,20 +87,21 @@ export default function AssessmentDetails() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full" />
-      </div>
+      <AppShell title="Assessment">
+        <LoadingScreen label="Loading assessment" />
+      </AppShell>
     );
   }
 
   if (!assessment) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-ink-500 mb-4">Assessment not found</p>
-          <Link to="/recruiter" className="btn-primary">Back to Dashboard</Link>
-        </div>
-      </div>
+      <AppShell title="Assessment">
+        <EmptyState
+          title="Assessment not found"
+          description="It may have been deleted, or the link may belong to another account."
+          action={<Link to="/recruiter" className="btn-primary">Back to assessments</Link>}
+        />
+      </AppShell>
     );
   }
 
@@ -110,47 +123,44 @@ export default function AssessmentDetails() {
   }
 
   return (
-    <div className="min-h-screen bg-ink-50">
-      <header className="bg-white border-b border-ink-200">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <Link to="/recruiter" className="text-ink-400 hover:text-ink-600">← Dashboard</Link>
-            <div>
-              <h1 className="font-bold text-lg text-ink-900">{assessment.position}</h1>
-              {(assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
-                <div className="flex flex-wrap items-center gap-2 mt-1">
-                  {assessment.yearsOfExperience != null ? (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-ink-100 text-ink-600">
-                      {assessment.yearsOfExperience === 0
-                        ? 'Fresher'
-                        : `${assessment.yearsOfExperience} yr${assessment.yearsOfExperience === 1 ? '' : 's'} experience`}
-                    </span>
-                  ) : assessment.experienceLevel && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-ink-100 text-ink-600 capitalize">
-                      {assessment.experienceLevel} level
-                    </span>
-                  )}
-                  {assessment.focusArea && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-cobalt-50 text-cobalt-700">
-                      Focus: {assessment.focusArea}
-                    </span>
-                  )}
-                  {assessment.passingScore != null && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700">
-                      Pass ≥ {assessment.passingScore}%
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-          <Link to={`/recruiter/assessments/${id}/pipeline`} className="btn-primary text-sm py-2 px-4">
-            Review →
-          </Link>
-        </div>
-      </header>
+    <AppShell
+      title={assessment.position}
+      description="Assessment details"
+      actions={
+        <Link to={`/recruiter/assessments/${id}/pipeline`} className="btn-primary btn-sm">
+          Review <span aria-hidden="true">→</span>
+        </Link>
+      }
+    >
+      <PageBack to="/recruiter" label="All assessments" />
 
-      <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+      <div className="space-y-6">
+        {(assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {assessment.yearsOfExperience != null ? (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-ink-100 text-ink-600">
+                {assessment.yearsOfExperience === 0
+                  ? 'Fresher'
+                  : `${assessment.yearsOfExperience} yr${assessment.yearsOfExperience === 1 ? '' : 's'} experience`}
+              </span>
+            ) : assessment.experienceLevel && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-ink-100 text-ink-600 capitalize">
+                {assessment.experienceLevel} level
+              </span>
+            )}
+            {assessment.focusArea && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-cobalt-50 text-cobalt-700">
+                Focus: {assessment.focusArea}
+              </span>
+            )}
+            {assessment.passingScore != null && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700">
+                Pass ≥ {assessment.passingScore}%
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Created banner */}
         {justCreated && (
           <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-green-700 flex items-center gap-3">
@@ -163,14 +173,23 @@ export default function AssessmentDetails() {
 
         {/* Invite candidates by email */}
         <div className="card">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="font-semibold text-ink-900">Invite Candidates by Email</h2>
-            <button onClick={() => setInviteOpen(o => !o)} className="btn-secondary text-sm py-1.5 px-3">
+            <button
+              onClick={() => setInviteOpen(o => !o)}
+              disabled={readOnly}
+              title={readOnly ? 'Inviting candidates is paused while this account is deactivated' : undefined}
+              className="btn-secondary text-sm py-1.5 px-3 disabled:cursor-not-allowed disabled:opacity-50"
+            >
               {inviteOpen ? 'Close' : '+ Invite'}
             </button>
           </div>
 
-          {inviteOpen && (
+          {/* The list of people already invited stays below either way — this
+              replaces the form, not the section. */}
+          <ReadOnlyNotice action="Inviting candidates" className="mb-4" />
+
+          {inviteOpen && !readOnly && (
             <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-2 mb-4">
               <input
                 type="text" value={inviteName} onChange={e => setInviteName(e.target.value)}
@@ -207,12 +226,21 @@ export default function AssessmentDetails() {
 
         {/* Topics */}
         <div className="card">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h2 className="font-semibold text-ink-900">Topics ({assessment.topics.length})</h2>
-            <button onClick={() => setAddingTopics(!addingTopics)} className="btn-secondary text-sm py-1.5 px-3">
+            <button
+              onClick={() => setAddingTopics(!addingTopics)}
+              disabled={readOnly}
+              title={readOnly ? 'Adding topics is paused while this account is deactivated' : undefined}
+              className="btn-secondary text-sm py-1.5 px-3 disabled:cursor-not-allowed disabled:opacity-50"
+            >
               + Add Topics
             </button>
           </div>
+
+          {/* Adding a topic generates new questions, so it is a write however
+              small it looks. The existing topics above stay readable. */}
+          <ReadOnlyNotice action="Adding topics" className="mb-4" />
           <div className="flex flex-wrap gap-2">
             {assessment.topics.map((t, i) => (
               <div key={i} className="flex items-center gap-2 px-3 py-1.5 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm">
@@ -228,7 +256,7 @@ export default function AssessmentDetails() {
             ))}
           </div>
 
-          {addingTopics && (
+          {addingTopics && !readOnly && (
             <form onSubmit={handleAddTopics} className="mt-4 pt-4 border-t border-ink-200 space-y-3">
               <p className="text-sm font-medium text-ink-700">Add more topics (new questions will be generated)</p>
               {newTopics.map((t, i) => (
@@ -290,10 +318,10 @@ export default function AssessmentDetails() {
               <div className="space-y-4">
                 {assessment.sessions.map(s => (
                   <div key={s.id} className="border border-ink-200 rounded-lg overflow-hidden">
-                    <div className="flex items-center justify-between px-4 py-3 bg-ink-50">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 bg-ink-50">
+                      <div className="min-w-0">
                         <p className="font-medium text-ink-900">{s.candidateName}</p>
-                        <p className="text-sm text-ink-500">{s.candidateEmail}</p>
+                        <p className="truncate text-sm text-ink-500">{s.candidateEmail}</p>
                       </div>
                       <div className="flex items-center gap-3">
                         {s.status === 'completed' ? (
@@ -309,10 +337,10 @@ export default function AssessmentDetails() {
                     {s.topicResults.length > 0 && (
                       <div className="divide-y divide-ink-100">
                         {s.topicResults.map(r => (
-                          <div key={r.topicIndex} className="flex items-center justify-between px-4 py-2 text-sm">
+                          <div key={r.topicIndex} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 text-sm">
                             <span className="text-ink-700">{r.topicName}</span>
                             <div className="flex items-center gap-3">
-                              <div className="w-32 h-2 bg-ink-100 rounded-full overflow-hidden">
+                              <div className="h-2 w-20 overflow-hidden rounded-full bg-ink-100 sm:w-32">
                                 <div
                                   className={`h-full rounded-full ${r.score / r.total >= 0.8 ? 'bg-green-500' : r.score / r.total >= 0.6 ? 'bg-yellow-400' : 'bg-red-400'}`}
                                   style={{ width: `${(r.score / r.total) * 100}%` }}
@@ -334,7 +362,7 @@ export default function AssessmentDetails() {
         {/* Fairness tab */}
         {tab === 'fairness' && (
           <div className="card space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold text-ink-900">Fairness Report</h2>
               <button
                 onClick={() => recruiterAPI.downloadDisclosure(id)}
@@ -423,7 +451,7 @@ export default function AssessmentDetails() {
             )}
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }

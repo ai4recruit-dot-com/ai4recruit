@@ -5,6 +5,7 @@ import { store } from '../store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { primaryFrontendUrl } from '../lib/env.js';
+import { smartLink } from '../lib/appLinks.js';
 
 const router = Router();
 const FRONTEND_URL = primaryFrontendUrl;
@@ -54,7 +55,10 @@ router.post('/', requireAuth, async (req, res) => {
 
     await store.saveOffer(offer);
 
-    const link = `${FRONTEND_URL}/offer/${offer.id}`;
+    // Offered through the smart link so a candidate on a phone gets the app if
+    // they have it; identical to the plain URL when deep links are switched off.
+    const webLink = `${FRONTEND_URL}/offer/${offer.id}`;
+    const link = smartLink(`/offer/${offer.id}`);
     const emailResult = await sendEmail({
       to: offer.candidateEmail,
       subject: `Your job offer — ${offer.position}`,
@@ -64,13 +68,13 @@ router.post('/', requireAuth, async (req, res) => {
         <p>Congratulations! <strong>${offer.recruiterName}</strong> has extended you an offer for the <strong>${offer.position}</strong> role.</p>
         <p>Review the full offer letter and sign it directly in your candidate portal:</p>
         ${button(link, 'Review & Sign Offer →')}
-        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${link}</p>
+        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${webLink}</p>
       `),
     });
 
     res.status(201).json({
       id: offer.id,
-      offerLink: link,
+      offerLink: webLink,
       emailSent: emailResult.sent,
       emailReason: emailResult.reason || null,
     });

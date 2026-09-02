@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { brand } from '../config/brand.js';
 import { isLoggedIn } from '../lib/auth.js';
+import { useSeo, organisationJsonLd, faqJsonLd } from '../lib/seo.js';
+import SupportWidget from '../components/support/SupportWidget.jsx';
 import {
   Logo, Badge, Meter, ArrowRightIcon, CheckIcon,
   ShieldIcon, CameraIcon, SparkIcon, ClockIcon,
@@ -213,8 +215,70 @@ const DIFFERENTIATORS = [
   },
 ];
 
+/*
+ * Structured data for the home page.
+ *
+ * Declared at module scope rather than inside the component: useSeo compares
+ * it by identity, so a fresh object literal on every render would rewrite the
+ * JSON-LD block on every render too.
+ *
+ * The questions are the ones people actually arrive with — including the two
+ * about deactivation, which are the same answers the support assistant gives,
+ * so a search result and the widget cannot contradict each other.
+ */
+const HOME_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    organisationJsonLd,
+    faqJsonLd([
+      {
+        question: 'How are the assessment questions generated?',
+        answer:
+          'From the role itself — job title, seniority and the topics you choose. Questions are generated for '
+          + 'that specific role rather than drawn from a fixed puzzle bank, and each assessment produces several '
+          + 'parallel question sets so two candidates rarely see the same paper.',
+      },
+      {
+        question: 'Do candidates need to install anything?',
+        answer:
+          'No. Candidates open one emailed link, verify their email with a one-time code and answer in the '
+          + 'browser. Proctoring — webcam snapshots and tab-switch counting — runs in the browser with no plugin.',
+      },
+      {
+        question: 'What happens if a subscription payment is missed?',
+        answer:
+          'The plan expires at the end of the paid period and a grace period begins, during which everything '
+          + 'still works and reminders are sent. If the grace period ends without payment, the account is '
+          + 'deactivated and sign-in stops working. Nothing is deleted.',
+      },
+      {
+        question: 'How do I reactivate a deactivated account?',
+        answer:
+          'Reactivation is done by an administrator. Contact support from the help widget or by email, settle '
+          + 'the outstanding invoice, and the account is switched back on with all assessments, candidates and '
+          + 'reports intact.',
+      },
+      {
+        question: 'Do I get an invoice for payments?',
+        answer:
+          'Yes. Every captured payment produces a numbered invoice, emailed immediately with a PDF attached and '
+          + 'listed on your billing page for download at any time.',
+      },
+    ]),
+  ],
+};
+
 export default function Landing() {
   const signedIn = isLoggedIn();
+
+  useSeo({
+    // The home page title carries the brand already, so useSeo leaves it alone
+    // rather than appending it twice.
+    title: `${brand.name} — ${brand.tagline}`,
+    description: brand.description,
+    path: '/',
+    jsonLd: HOME_JSON_LD,
+  });
 
   return (
     <div className="min-h-screen bg-paper">
@@ -371,11 +435,17 @@ export default function Landing() {
           <nav className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink-500">
             <Link to="/pricing" className="hover:text-ink-900">Plans</Link>
             <Link to="/login" className="hover:text-ink-900">Sign in</Link>
+            <Link to="/privacy" className="hover:text-ink-900">Privacy</Link>
             <a href={`mailto:${brand.supportEmail}`} className="hover:text-ink-900">Contact</a>
           </nav>
           <p className="text-xs text-ink-400">© {brand.copyrightYear} {brand.name}</p>
         </div>
       </footer>
+
+      {/* Help, on the page a locked-out customer can still reach. It answers
+          activation, billing and plan questions itself, and hands anything else
+          to a human. */}
+      <SupportWidget />
     </div>
   );
 }

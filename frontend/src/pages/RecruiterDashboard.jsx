@@ -1,22 +1,38 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { recruiterAPI } from '../api.js';
-import { clearAuth, getUser } from '../lib/auth.js';
+import { Link, useSearchParams } from 'react-router-dom';
+import { recruiterAPI, errorMessage } from '../api.js';
+import { useAccountStatus } from '../lib/accountStatus.js';
+import { useToast } from '../lib/toast.jsx';
+import AppShell from '../components/AppShell.jsx';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import {
+  Alert, Badge, Card, EmptyState, LoadingScreen, PlusIcon, TrashIcon,
+} from '../components/ui.jsx';
+
+// This screen used to carry its own header — its own logo, its own sign-out,
+// its own "New assessment" button — while Billing, Offers and Settings sat
+// inside the sidebar shell. Two layouts for one product meant the navigation
+// appeared and disappeared depending on which recruiter page you were on.
+// It now renders inside AppShell like every other recruiter screen, so the
+// sidebar, the account block, the status banner and the help widget are the
+// same everywhere. Only the chrome changed: the data, the requests and the
+// delete flow below are untouched.
 
 export default function RecruiterDashboard() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const upgraded = searchParams.get('upgraded') === '1';
-  const user = getUser();
+  const toast = useToast();
+
   const [assessments, setAssessments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(null);
-
-  function handleLogout() {
-    clearAuth();
-    navigate('/login');
-  }
+  // The assessment awaiting confirmation, or null. Replaces window.confirm().
+  const [pendingDelete, setPendingDelete] = useState(null);
+  // Read-only: every assessment stays visible and openable, and only the two
+  // controls that change something stop working. The API enforces the same
+  // rule, so this is the explanation rather than the barrier.
+  const { readOnly } = useAccountStatus();
 
   useEffect(() => {
     recruiterAPI.listAssessments()
@@ -25,118 +41,122 @@ export default function RecruiterDashboard() {
       .finally(() => setLoading(false));
   }, []);
 
-  async function handleDelete(id) {
-    if (!confirm('Delete this assessment? This cannot be undone.')) return;
-    setDeleting(id);
+  async function handleDelete(assessment) {
+    setDeleting(assessment.id);
     try {
-      await recruiterAPI.deleteAssessment(id);
-      setAssessments(prev => prev.filter(a => a.id !== id));
-    } catch {
-      alert('Failed to delete');
+      await recruiterAPI.deleteAssessment(assessment.id);
+      setAssessments(prev => prev.filter(a => a.id !== assessment.id));
+      setPendingDelete(null);
+      toast.success(`“${assessment.position}” deleted.`);
+    } catch (err) {
+      toast.error(errorMessage(err, 'That assessment could not be deleted.'));
     } finally {
       setDeleting(null);
     }
   }
 
   return (
-    <div className="min-h-screen bg-ink-50">
-      {/* Header */}
-      <header className="bg-white border-b border-ink-200 sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Link
-              to="/"
-              aria-label="Back to home"
-              className="inline-flex items-center gap-1 text-sm text-ink-400 hover:text-ink-600"
-            >
-              <span aria-hidden="true">←</span>
-              <span className="hidden sm:inline">Back</span>
-            </Link>
-            <div className="w-9 h-9 bg-cobalt-600 rounded-lg flex items-center justify-center text-white font-bold text-sm">A</div>
-            <span className="font-bold text-lg text-ink-900">AI4RECRUIT</span>
-            <span className="text-ink-400">|</span>
-            <span className="text-sm text-ink-500">Recruiter Dashboard</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-ink-500 hidden sm:block">{user?.name}</span>
-            <Link to="/recruiter/interviews" className="btn-secondary text-sm py-2 px-3">
-              Live Interviews
-            </Link>
-            <Link to="/recruiter/new" className="btn-primary flex items-center gap-2">
-              <span>+</span> New Assessment
-            </Link>
-            <button onClick={handleLogout} className="btn-secondary text-sm px-3 py-2">Logout</button>
-          </div>
-        </div>
-      </header>
+    <AppShell
+      title="Assessments"
+      description="Every assessment on this account, and how far each one has got"
+      actions={
+        readOnly ? null : (
+          <Link to="/recruiter/new" className="btn-primary btn-sm">
+            <PlusIcon /> New
+          </Link>
+        )
+      }
+    >
+      {upgraded && (
+        <Alert tone="success" title="Plan upgraded" className="mb-6">
+          Your new features are active now.
+        </Alert>
+      )}
+      {error && <Alert tone="error" className="mb-6">{error}</Alert>}
 
-      <main className="max-w-6xl mx-auto px-4 py-8">
-        {upgraded && (
-          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-xl text-green-800 flex items-center gap-3">
-            <span className="text-xl">🎉</span>
-            <div>
-              <strong>Plan upgraded successfully!</strong> Your new features are now active.
-            </div>
-          </div>
-        )}
-        {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{error}</div>
-        )}
+      {loading ? (
+        <LoadingScreen label="Loading assessments" />
+      ) : assessments.length === 0 ? (
+        <EmptyState
+          title="No assessments yet"
+          description="Create your first assessment to start evaluating candidates."
+          action={
+            readOnly ? (
+              <Link to="/recruiter/billing" className="btn-primary">Reactivate to create assessments</Link>
+            ) : (
+              <Link to="/recruiter/new" className="btn-primary"><PlusIcon /> Create assessment</Link>
+            )
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <p className="text-sm text-ink-500">
+            {assessments.length} assessment{assessments.length !== 1 ? 's' : ''}
+          </p>
 
-        {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full" />
-          </div>
-        ) : assessments.length === 0 ? (
-          <div className="card text-center py-20">
-            <div className="text-5xl mb-4">📋</div>
-            <h2 className="text-xl font-semibold text-ink-700 mb-2">No assessments yet</h2>
-            <p className="text-ink-500 mb-6">Create your first assessment to start evaluating candidates.</p>
-            <Link to="/recruiter/new" className="btn-primary inline-block">Create Assessment</Link>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <p className="text-sm text-ink-500">{assessments.length} assessment{assessments.length !== 1 ? 's' : ''}</p>
-            {assessments.map(a => (
-              <div key={a.id} className="card hover:shadow-md transition-shadow">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-1">
-                      <h2 className="font-semibold text-ink-900 text-lg">{a.position}</h2>
-                      <span className="badge-blue">{a.topics.length} topic{a.topics.length !== 1 ? 's' : ''}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2 mb-3">
-                      {a.topics.map(t => (
-                        <span key={t.name} className="text-xs bg-ink-100 text-ink-600 px-2 py-0.5 rounded-md">{t.name}</span>
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-4 text-sm text-ink-500">
-                      <span>Created {new Date(a.createdAt).toLocaleDateString()}</span>
-                      <span>•</span>
-                      <span>{a.sessionCount} candidate{a.sessionCount !== 1 ? 's' : ''} attempted</span>
-                      <span>•</span>
-                      <span>{a.completedCount} completed</span>
-                    </div>
+          {assessments.map(a => (
+            <Card key={a.id} className="transition-shadow hover:shadow-md">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <h2 className="font-display text-lg font-semibold text-ink-900">{a.position}</h2>
+                    <Badge tone="blue">{a.topics.length} topic{a.topics.length !== 1 ? 's' : ''}</Badge>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <Link to={`/recruiter/assessments/${a.id}`} className="btn-primary text-sm py-1.5 px-3">
-                      View
-                    </Link>
-                    <button
-                      onClick={() => handleDelete(a.id)}
-                      disabled={deleting === a.id}
-                      className="text-red-500 hover:text-red-700 p-1.5 rounded transition-colors"
-                      title="Delete"
-                    >
-                      {deleting === a.id ? '...' : '🗑'}
-                    </button>
+
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {a.topics.map(t => (
+                      <span key={t.name} className="rounded-md bg-ink-100 px-2 py-0.5 text-xs text-ink-600">
+                        {t.name}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-500">
+                    <span>Created {new Date(a.createdAt).toLocaleDateString()}</span>
+                    <span aria-hidden="true">•</span>
+                    <span>{a.sessionCount} candidate{a.sessionCount !== 1 ? 's' : ''} attempted</span>
+                    <span aria-hidden="true">•</span>
+                    <span>{a.completedCount} completed</span>
                   </div>
                 </div>
+
+                <div className="flex flex-shrink-0 items-center gap-2">
+                  <Link to={`/recruiter/assessments/${a.id}`} className="btn-primary btn-sm">
+                    View
+                  </Link>
+                  <Link to={`/recruiter/assessments/${a.id}/pipeline`} className="btn-secondary btn-sm">
+                    Pipeline
+                  </Link>
+                  <button
+                    onClick={() => setPendingDelete(a)}
+                    disabled={deleting === a.id || readOnly}
+                    aria-label={`Delete ${a.position}`}
+                    title={readOnly ? 'Deleting is paused while this account is deactivated' : 'Delete'}
+                    className="rounded-lg p-2 text-ink-400 transition-colors hover:bg-fail-50 hover:text-fail-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-400"
+                  >
+                    <TrashIcon />
+                  </button>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
-      </main>
-    </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title="Delete this assessment?"
+          confirmLabel={deleting ? 'Deleting…' : 'Delete'}
+          loading={deleting === pendingDelete.id}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => handleDelete(pendingDelete)}
+        >
+          <p className="text-sm text-ink-600 text-pretty">
+            <strong className="text-ink-900">{pendingDelete.position}</strong> and everything recorded
+            against it — candidate sessions, scores and reports — will be removed. This cannot be undone.
+          </p>
+        </ConfirmDialog>
+      )}
+    </AppShell>
   );
 }

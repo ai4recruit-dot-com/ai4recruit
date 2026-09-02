@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authAPI, errorMessage } from '../api.js';
 import { saveAuth } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
+import { useSeo } from '../lib/seo.js';
+import SupportWidget from '../components/support/SupportWidget.jsx';
 import { Logo, Button, Field, Input, Alert, ArrowRightIcon } from '../components/ui.jsx';
 
 export default function Login() {
@@ -12,13 +14,24 @@ export default function Login() {
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
+  // A deactivated account is not a failed sign-in — the credentials were
+  // right. It gets its own state, and its own panel, because the useful reply
+  // is an explanation and a route to support rather than "try again".
+  const [deactivated, setDeactivated] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  useSeo({
+    title: 'Sign in',
+    description: `Sign in to ${brand.name} to reach your assessments, candidate pipeline and interviews.`,
+    path: '/login',
+  });
 
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    setDeactivated(null);
     setLoading(true);
     try {
       const data = await authAPI.login(form);
@@ -26,7 +39,9 @@ export default function Login() {
       // Return the user to wherever they were headed before the redirect.
       navigate(next && next.startsWith('/') ? next : '/recruiter', { replace: true });
     } catch (err) {
-      setError(errorMessage(err, 'Could not sign in. Try again.'));
+      const body = err?.response?.data;
+      if (body?.code === 'ACCOUNT_INACTIVE') setDeactivated(body);
+      else setError(errorMessage(err, 'Could not sign in. Try again.'));
       setLoading(false);
     }
   }
@@ -41,6 +56,32 @@ export default function Login() {
           <p className="mt-2 text-sm text-ink-500">
             Continue to your assessments and candidate pipeline.
           </p>
+
+          {/* Deactivated: say what happened, say who can undo it, and put the
+              help widget one sentence away. Offering "try again" here would be
+              actively misleading — the password was correct. */}
+          {deactivated && (
+            <div className="mt-6 rounded-card border border-fail-100 bg-fail-50 p-4">
+              <p className="font-medium text-fail-700">
+                {deactivated.reason === 'payment_overdue'
+                  ? 'This account is deactivated — payment overdue'
+                  : 'This account has been deactivated'}
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-fail-700/90 text-pretty">
+                {deactivated.error}
+              </p>
+              <p className="mt-3 text-sm text-fail-700/90">
+                Nothing has been deleted. Open <strong>Help</strong> in the corner of this page to send us a
+                message, or write to{' '}
+                <a
+                  href={`mailto:${deactivated.supportEmail || brand.supportEmail}`}
+                  className="font-medium underline"
+                >
+                  {deactivated.supportEmail || brand.supportEmail}
+                </a>.
+              </p>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
             {error && <Alert tone="error">{error}</Alert>}
@@ -101,6 +142,11 @@ export default function Login() {
           </p>
         </div>
       </aside>
+
+      {/* Deliberately on the sign-in screen, not only behind it: someone whose
+          account has been deactivated cannot get past this page, and this is
+          the only route they have left to a human. */}
+      <SupportWidget />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { useSeo } from '../lib/seo.js';
 import Editor from '@monaco-editor/react';
 import { interviewRoomAPI, errorMessage } from '../api.js';
 import { getToken } from '../lib/auth.js';
@@ -52,6 +53,9 @@ const MEDIA_CONSTRAINTS = {
 };
 
 export default function InterviewRoom() {
+  // Reached from a private emailed link, so it is never indexable.
+  useSeo({ title: "Interview room", description: "Your live technical interview.", noindex: true });
+
   const { roomId } = useParams();
   const [searchParams] = useSearchParams();
   // Read as a primitive: useSearchParams hands back a fresh object identity on

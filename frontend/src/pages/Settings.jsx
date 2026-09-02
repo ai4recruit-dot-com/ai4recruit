@@ -5,7 +5,17 @@ import { authAPI, billingAPI, errorMessage } from '../api.js';
 import { getUser, saveAuth, saveUser, clearAuth } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
 import { useToast } from '../lib/toast.jsx';
-import { Card, CardHeader, Button, Field, Input, Select, Alert, Badge, Spinner } from '../components/ui.jsx';
+import {
+  Card, CardHeader, Button, Field, Input, Textarea, Select, Alert, Badge, Spinner,
+} from '../components/ui.jsx';
+
+// The billing block collected at signup is editable here — a company moves, a
+// GST registration comes through, an invoice needs to be addressed to someone
+// in finance rather than to whoever opened the account.
+const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+
+const clean = (value) => String(value || '').replace(/[\s-]/g, '').toUpperCase();
 
 const PLAN_LABELS = { free: 'Starter', growth: 'Growth', scale: 'Scale' };
 
@@ -28,6 +38,18 @@ export default function Settings() {
     phone: user?.phone || '',
     country: user?.country || '',
   });
+  // Kept in its own form and saved separately: these are the fields that end
+  // up printed on a tax document, so they are worth a deliberate save of their
+  // own rather than riding along with a website URL change.
+  const [billing, setBilling] = useState({
+    contactPerson: user?.contactPerson || '',
+    mobile: user?.mobile || '',
+    companyAddress: user?.companyAddress || '',
+    gstin: user?.gstin || '',
+    pan: user?.pan || '',
+  });
+  const [billingErrors, setBillingErrors] = useState({});
+  const [savingBilling, setSavingBilling] = useState(false);
   const [options, setOptions] = useState({ industries: [], companySizes: [] });
   const [savingCompany, setSavingCompany] = useState(false);
 
@@ -66,6 +88,13 @@ export default function Settings() {
           phone: fresh.phone || '',
           country: fresh.country || '',
         });
+        setBilling({
+          contactPerson: fresh.contactPerson || '',
+          mobile: fresh.mobile || '',
+          companyAddress: fresh.companyAddress || '',
+          gstin: fresh.gstin || '',
+          pan: fresh.pan || '',
+        });
       })
       .catch(() => { /* keep the cached values */ });
   }, []);
@@ -82,6 +111,48 @@ export default function Settings() {
       toast.error(errorMessage(err, 'Your company details could not be saved.'));
     } finally {
       setSavingCompany(false);
+    }
+  }
+
+  async function saveBilling(e) {
+    e.preventDefault();
+
+    // Checked before the request so a typo is a red field, not a round trip.
+    // Blank is allowed for every one of these: clearing a GSTIN you no longer
+    // hold has to be possible.
+    const errors = {};
+    if (billing.pan && !PAN_PATTERN.test(clean(billing.pan))) {
+      errors.pan = 'PAN looks like ABCDE1234F.';
+    }
+    if (billing.gstin && !GSTIN_PATTERN.test(clean(billing.gstin))) {
+      errors.gstin = 'GST number looks like 29ABCDE1234F1Z5.';
+    }
+    setBillingErrors(errors);
+    if (Object.keys(errors).length) return;
+
+    setSavingBilling(true);
+    try {
+      const data = await authAPI.updateProfile({
+        contactPerson: billing.contactPerson.trim(),
+        mobile: billing.mobile.trim(),
+        companyAddress: billing.companyAddress.trim(),
+        // Normalised on the way out so what is stored matches what an invoice
+        // prints, whatever spacing was typed.
+        gstin: billing.gstin.trim() ? clean(billing.gstin) : '',
+        pan: billing.pan.trim() ? clean(billing.pan) : '',
+      });
+      if (data.token) saveAuth(data.token, data.user);
+      else saveUser(data.user);
+      setBilling(b => ({
+        ...b,
+        gstin: data.user?.gstin || '',
+        pan: data.user?.pan || '',
+      }));
+      toast.success('Billing details saved. New invoices will use them.');
+    } catch (err) {
+      toast.error(errorMessage(err, 'Your billing details could not be saved.'));
+    } finally {
+      setSavingBilling(false);
     }
   }
 
@@ -215,6 +286,66 @@ export default function Settings() {
 
             <div className="flex justify-end">
               <Button type="submit" loading={savingCompany}>Save company details</Button>
+            </div>
+          </form>
+        </Card>
+
+        {/* Billing details — what an invoice is addressed to */}
+        <Card>
+          <CardHeader
+            title="Billing details"
+            description="Printed on every invoice. Changes apply to invoices issued from now on, not to ones already sent."
+          />
+          <form onSubmit={saveBilling} className="mt-5 space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Contact person" hint="Who invoices are addressed to.">
+                {(props) => (
+                  <Input {...props} autoComplete="name" value={billing.contactPerson}
+                    placeholder="Asha Rao"
+                    onChange={e => setBilling(b => ({ ...b, contactPerson: e.target.value }))} />
+                )}
+              </Field>
+              <Field label="Mobile number">
+                {(props) => (
+                  <Input {...props} type="tel" inputMode="tel" autoComplete="tel" value={billing.mobile}
+                    placeholder="+91 98765 43210"
+                    onChange={e => setBilling(b => ({ ...b, mobile: e.target.value }))} />
+                )}
+              </Field>
+            </div>
+
+            <Field label="Company address">
+              {(props) => (
+                <Textarea {...props} rows={3} autoComplete="street-address" value={billing.companyAddress}
+                  placeholder="Street, city, state and PIN code"
+                  onChange={e => setBilling(b => ({ ...b, companyAddress: e.target.value }))} />
+              )}
+            </Field>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="GST number" hint="Optional. 15 characters." error={billingErrors.gstin}>
+                {(props) => (
+                  <Input {...props} autoCapitalize="characters" spellCheck={false}
+                    value={billing.gstin} error={billingErrors.gstin} placeholder="29ABCDE1234F1Z5"
+                    onChange={e => setBilling(b => ({ ...b, gstin: e.target.value }))} />
+                )}
+              </Field>
+              <Field label="PAN" hint="Optional. Visible only to you." error={billingErrors.pan}>
+                {(props) => (
+                  <Input {...props} autoCapitalize="characters" spellCheck={false}
+                    value={billing.pan} error={billingErrors.pan} placeholder="ABCDE1234F"
+                    onChange={e => setBilling(b => ({ ...b, pan: e.target.value }))} />
+                )}
+              </Field>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-ink-400 text-pretty">
+                Your PAN is used on your own invoices and is not shown in our admin panel.
+              </p>
+              <Button type="submit" loading={savingBilling} className="flex-shrink-0">
+                Save billing details
+              </Button>
             </div>
           </form>
         </Card>

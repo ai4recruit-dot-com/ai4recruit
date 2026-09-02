@@ -8,6 +8,7 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { asyncRoute, requireEmail, requireString, optionalString, optionalDate, escapeHtml } from '../lib/validate.js';
 import { env, primaryFrontendUrl } from '../lib/env.js';
+import { smartLink } from '../lib/appLinks.js';
 
 const router = Router();
 
@@ -45,7 +46,16 @@ function participantLink(interview, participantRole, name, email) {
     expiresIn: LINK_TTL,
   });
   const params = new URLSearchParams({ role: participantRole, name: name || participantRole, t: token });
-  return { url: `${primaryFrontendUrl}/interview/${interview.roomId}?${params}`, token };
+  const path = `/interview/${interview.roomId}?${params}`;
+  return {
+    // What the email links to: the app when it is installed, the website when
+    // it is not. Identical to the old value when deep links are switched off.
+    url: smartLink(path),
+    // The plain web URL, for the "paste this into your browser" line and for
+    // anything that needs the destination itself rather than the chooser.
+    webUrl: `${primaryFrontendUrl}${path}`,
+    token,
+  };
 }
 
 function formatSchedule(scheduledAt) {
@@ -123,8 +133,13 @@ router.post('/', requireAuth, asyncRoute(async (req, res) => {
   res.status(201).json({
     id: interview.id,
     roomId: interview.roomId,
-    candidateLink: candidate.url,
-    interviewerLink: interviewer.url,
+    // The dashboard opens these itself, in the browser it is already in, so
+    // they stay the direct web URLs — an app chooser there would be noise.
+    candidateLink: candidate.webUrl,
+    interviewerLink: interviewer.webUrl,
+    // The one to forward. Same destination, but it offers the mobile app first
+    // if the recipient has it installed.
+    candidateShareLink: candidate.url,
   });
 }));
 
@@ -142,8 +157,9 @@ router.get('/:id', requireAuth, asyncRoute(async (req, res) => {
   // outlive a revoked interview and the recruiter always gets a fresh one.
   res.json({
     ...interview,
-    candidateLink: participantLink(interview, 'candidate', interview.candidateName, interview.candidateEmail).url,
-    interviewerLink: participantLink(interview, 'interviewer', interview.recruiterName, interview.recruiterId).url,
+    candidateLink: participantLink(interview, 'candidate', interview.candidateName, interview.candidateEmail).webUrl,
+    interviewerLink: participantLink(interview, 'interviewer', interview.recruiterName, interview.recruiterId).webUrl,
+    candidateShareLink: participantLink(interview, 'candidate', interview.candidateName, interview.candidateEmail).url,
   });
 }));
 

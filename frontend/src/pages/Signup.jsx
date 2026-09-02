@@ -3,7 +3,26 @@ import { Link, useNavigate } from 'react-router-dom';
 import { authAPI, errorMessage } from '../api.js';
 import { saveAuth } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
-import { Logo, Button, Field, Input, Alert, ArrowRightIcon, CheckIcon } from '../components/ui.jsx';
+import { useSeo } from '../lib/seo.js';
+import SupportWidget from '../components/support/SupportWidget.jsx';
+import { Logo, Button, Field, Input, Textarea, Alert, ArrowRightIcon, CheckIcon } from '../components/ui.jsx';
+
+// Billing identity is collected here rather than chased later, because the
+// first invoice is issued the moment someone upgrades — and an invoice with no
+// address, no GSTIN and no one to contact is not a document anybody can file.
+//
+// PAN and GST are optional: plenty of small companies have one, neither, or
+// only the other, and blocking a signup on a number the person may not have is
+// a worse trade than an invoice line that is occasionally blank. Everything
+// here is editable afterwards in Settings.
+//
+// The server treats every one of these as optional (backend/lib/customer.js),
+// so what is required is a decision this form makes, not a contract change.
+
+const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+
+const clean = (value) => String(value || '').replace(/[\s-]/g, '').toUpperCase();
 
 const MIN_PASSWORD = 8;
 
@@ -16,7 +35,19 @@ const INCLUDED = [
 
 export default function Signup() {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
+
+  useSeo({
+    title: 'Create an account',
+    description:
+      `Start with three free assessments. ${brand.name} generates role-specific technical assessments, `
+      + 'runs them proctored in the browser, and returns a score with the evidence behind it.',
+    path: '/signup',
+  });
+
+  const [form, setForm] = useState({
+    name: '', email: '', password: '', confirm: '',
+    companyName: '', contactPerson: '', mobile: '', companyAddress: '', gstin: '', pan: '',
+  });
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -32,6 +63,15 @@ export default function Signup() {
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(form.email.trim())) errors.email = 'Enter a valid email address.';
     if (form.password.length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`;
     if (form.confirm !== form.password) errors.confirm = 'Both passwords must match.';
+
+    // Billing identity. Checked here as well as on the server so a typo is
+    // caught before the request, not after it.
+    if (form.companyName.trim().length < 2) errors.companyName = 'Enter the company being billed.';
+    if (form.mobile.replace(/\D/g, '').length < 7) errors.mobile = 'Enter a reachable mobile number.';
+    if (form.companyAddress.trim().length < 10) errors.companyAddress = 'Enter the full billing address.';
+    if (form.pan && !PAN_PATTERN.test(clean(form.pan))) errors.pan = 'PAN looks like ABCDE1234F.';
+    if (form.gstin && !GSTIN_PATTERN.test(clean(form.gstin))) errors.gstin = 'GST number looks like 29ABCDE1234F1Z5.';
+
     return errors;
   }
 
@@ -49,6 +89,16 @@ export default function Signup() {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
+        companyName: form.companyName.trim(),
+        // Defaulted rather than demanded: on a one-person account the contact
+        // person is the person signing up, and asking twice is friction.
+        contactPerson: form.contactPerson.trim() || form.name.trim(),
+        mobile: form.mobile.trim(),
+        companyAddress: form.companyAddress.trim(),
+        // Sent only when filled in, so the server's optional-means-absent
+        // handling applies and nothing is stored as an empty string.
+        ...(form.gstin.trim() ? { gstin: clean(form.gstin) } : {}),
+        ...(form.pan.trim() ? { pan: clean(form.pan) } : {}),
       });
       saveAuth(data.token, data.user);
       navigate('/recruiter', { replace: true });
@@ -61,7 +111,7 @@ export default function Signup() {
   return (
     <div className="grid min-h-screen bg-paper lg:grid-cols-2">
       <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-16">
-        <div className="mx-auto w-full max-w-sm">
+        <div className="mx-auto w-full max-w-md">
           <Logo size="md" className="mb-10" />
 
           <h1 className="font-display text-2xl font-semibold text-ink-900">Create your account</h1>
@@ -103,9 +153,75 @@ export default function Signup() {
               )}
             </Field>
 
+            <div className="border-t border-ink-100 pt-5">
+              <h2 className="font-display text-base font-semibold text-ink-900">Billing details</h2>
+              <p className="mt-1 text-sm text-ink-500 text-pretty">
+                These appear on your invoices. You can change any of them later in Settings.
+              </p>
+            </div>
+
+            <Field label="Company name" required error={fieldErrors.companyName}>
+              {(props) => (
+                <Input {...props} autoComplete="organization" required
+                  value={form.companyName} onChange={set('companyName')}
+                  placeholder="Acme Pvt Ltd" error={fieldErrors.companyName} />
+              )}
+            </Field>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Contact person" hint="Defaults to your name." error={fieldErrors.contactPerson}>
+                {(props) => (
+                  <Input {...props} autoComplete="name"
+                    value={form.contactPerson} onChange={set('contactPerson')}
+                    placeholder="Who to address invoices to" error={fieldErrors.contactPerson} />
+                )}
+              </Field>
+
+              <Field label="Mobile number" required error={fieldErrors.mobile}>
+                {(props) => (
+                  <Input {...props} type="tel" inputMode="tel" autoComplete="tel" required
+                    value={form.mobile} onChange={set('mobile')}
+                    placeholder="+91 98765 43210" error={fieldErrors.mobile} />
+                )}
+              </Field>
+            </div>
+
+            <Field label="Company address" required error={fieldErrors.companyAddress}>
+              {(props) => (
+                <Textarea {...props} rows={3} autoComplete="street-address" required
+                  value={form.companyAddress} onChange={set('companyAddress')}
+                  placeholder={'Street, city, state and PIN code'} error={fieldErrors.companyAddress} />
+              )}
+            </Field>
+
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="GST number" hint="Optional." error={fieldErrors.gstin}>
+                {(props) => (
+                  <Input {...props} autoCapitalize="characters" spellCheck={false}
+                    value={form.gstin} onChange={set('gstin')}
+                    placeholder="29ABCDE1234F1Z5" error={fieldErrors.gstin} />
+                )}
+              </Field>
+
+              <Field label="PAN" hint="Optional." error={fieldErrors.pan}>
+                {(props) => (
+                  <Input {...props} autoCapitalize="characters" spellCheck={false}
+                    value={form.pan} onChange={set('pan')}
+                    placeholder="ABCDE1234F" error={fieldErrors.pan} />
+                )}
+              </Field>
+            </div>
+
             <Button type="submit" loading={loading} className="w-full py-3">
               {loading ? 'Creating account' : 'Create account'} {!loading && <ArrowRightIcon />}
             </Button>
+
+            <p className="text-xs text-ink-400 text-pretty">
+              Your details are used to run your account and to issue invoices. See our{' '}
+              <Link to="/privacy" className="font-medium text-ink-500 underline hover:text-ink-700">
+                privacy policy
+              </Link>.
+            </p>
           </form>
 
           <p className="mt-6 text-sm text-ink-500">
@@ -135,6 +251,9 @@ export default function Signup() {
           </Link>
         </div>
       </aside>
+
+      {/* Public page — the same help the landing page offers. */}
+      <SupportWidget />
     </div>
   );
 }

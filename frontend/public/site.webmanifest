@@ -1,0 +1,21 @@
+{
+  "name": "AI4RECRUIT — Technical hiring assessments",
+  "short_name": "AI4RECRUIT",
+  "description": "Generate role-specific technical assessments, run them proctored in the browser, and get a score with the evidence behind it.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FBFCFD",
+  "theme_color": "#1F3AE0",
+  "categories": ["business", "productivity"],
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/Ai4see-logo-CFFvlTlG.png",
+      "sizes": "308x272",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

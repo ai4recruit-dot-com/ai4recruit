@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useSeo } from '../lib/seo.js';
 import { candidateAPI } from '../api.js';
 import {
   AlertIcon,
@@ -112,6 +113,9 @@ function NoticeScreen({ tone = 'neutral', icon: Icon = AlertIcon, title, childre
 }
 
 export default function CandidateHome() {
+  // Reached from a private emailed link, so it is never indexable.
+  useSeo({ title: "Your assessment", description: "Start your technical assessment.", noindex: true });
+
   const { id } = useParams();
   const navigate = useNavigate();
   const [assessment, setAssessment] = useState(null);

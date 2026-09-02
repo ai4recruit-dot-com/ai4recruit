@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { recruiterAPI } from '../api.js';
+import { useAccountStatus } from '../lib/accountStatus.js';
+import { ReadOnlyNotice } from '../components/AccountStatusBanner.jsx';
+import AppShell, { PageBack } from '../components/AppShell.jsx';
+
+// Inside AppShell like every other recruiter screen. The form, its validation
+// and the job-description flow are untouched; only the header and the page
+// container changed.
 
 const TIME_OPTIONS = [
   { label: '30 seconds', value: 30 },
@@ -275,6 +282,10 @@ export default function CreateAssessment() {
   const [jdBlock, setJdBlock] = useState({ count: 10, timePerQuestion: 60, difficulty: { easy: 3, medium: 4, hard: 3 } });
   const [jdPasteMode, setJdPasteMode] = useState(false);
   const [jdPasteText, setJdPasteText] = useState('');
+  // Creating an assessment is the one thing this whole screen does, so a
+  // deactivated account gets told that up front rather than after filling the
+  // form in. The API refuses the POST either way.
+  const { readOnly } = useAccountStatus();
 
   const hasJd = !!jobDescription;
   const jdCount = hasJd ? (Number(jdBlock.count) || 0) : 0;
@@ -357,6 +368,14 @@ export default function CreateAssessment() {
     e.preventDefault();
     setError('');
     setUpgradeUrl(null);
+
+    if (readOnly) {
+      return setError(
+        'This account is deactivated, so new assessments cannot be created. '
+        + 'Settle the outstanding invoice from Billing, then ask us to reactivate it.'
+      );
+    }
+
     if (!position.trim()) return setError('Please enter a position title');
 
     // Blank skill rows are "not added" — a JD on its own is a valid source.
@@ -444,18 +463,15 @@ export default function CreateAssessment() {
     .join(' · ');
 
   return (
-    <div className="min-h-screen bg-ink-50">
-      <header className="sticky top-0 z-20 border-b border-ink-100 bg-paper/85 backdrop-blur">
-        <div className="max-w-3xl mx-auto flex h-16 items-center gap-3 px-4 sm:px-6">
-          <Link to="/recruiter" className="btn-ghost -ml-2" aria-label="Back to dashboard">← Back</Link>
-          <div>
-            <p className="eyebrow">New assessment</p>
-            <h1 className="font-display text-lg font-semibold leading-tight text-ink-900">Create assessment</h1>
-          </div>
-        </div>
-      </header>
+    <AppShell
+      title="Create assessment"
+      description="Pick the role, the skills and how long each question gets"
+    >
+      <div className="mx-auto max-w-3xl">
+        <PageBack to="/recruiter" label="All assessments" />
 
-      <main className="max-w-3xl mx-auto px-4 py-8">
+        <ReadOnlyNotice action="Creating an assessment" className="mb-6" />
+
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Position */}
           <div className="card">
@@ -722,7 +738,7 @@ export default function CreateAssessment() {
           )}
 
           {/* Sticky action bar — the primary action stays reachable on this long form. */}
-          <div className="sticky bottom-0 -mx-4 border-t border-ink-100 bg-paper/90 px-4 py-3 backdrop-blur">
+          <div className="sticky bottom-0 -mx-4 border-t border-ink-100 bg-paper/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
             {error && (
               <p className="mb-2 text-sm font-medium text-fail-600">
                 {error}
@@ -738,7 +754,12 @@ export default function CreateAssessment() {
               <span className="text-sm text-ink-500">{summary}</span>
               <div className="flex gap-3">
                 <Link to="/recruiter" className="btn-secondary">Cancel</Link>
-                <button type="submit" disabled={loading} className="btn-primary px-8">
+                <button
+                  type="submit"
+                  disabled={loading || readOnly}
+                  title={readOnly ? 'Creating assessments is paused while this account is deactivated' : undefined}
+                  className="btn-primary px-8 disabled:cursor-not-allowed disabled:opacity-50"
+                >
                   {loading
                     ? 'Generating…'
                     : `Generate assessment (${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}${
@@ -749,7 +770,7 @@ export default function CreateAssessment() {
             </div>
           </div>
         </form>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }

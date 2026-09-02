@@ -1,0 +1,33 @@
+# AI4RECRUIT
+#
+# The marketing surface is indexable. Everything reached from a private link or
+# a login is not: a candidate assessment, an interview room and a signed offer
+# letter are all public URLs that carry someone's name, and the admin panel
+# reads every customer record.
+#
+# The application also sets <meta name="robots" content="noindex"> on those
+# routes at runtime, because a Disallow only stops the crawl — it does not stop
+# a URL discovered elsewhere from being listed.
+
+User-agent: *
+Allow: /$
+Allow: /pricing
+Allow: /login
+Allow: /signup
+
+Disallow: /admin
+Disallow: /admin/
+Disallow: /assess/
+Disallow: /interview/
+Disallow: /offer/
+Disallow: /recruiter/
+Disallow: /reset-password
+Disallow: /forgot-password
+Disallow: /open
+
+# The deep-link chooser and every private route carry query strings with
+# one-time tokens in them. Nothing with a token belongs in an index.
+Disallow: /*?t=
+Disallow: /*?token=
+
+Sitemap: https://www.ai4sees.com/ai4recruit/sitemap.xml

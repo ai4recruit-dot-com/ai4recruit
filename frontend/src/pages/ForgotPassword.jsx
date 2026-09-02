@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authAPI, errorMessage } from '../api.js';
 import { brand } from '../config/brand.js';
+import SupportWidget from '../components/support/SupportWidget.jsx';
 import { Logo, Button, Field, Input, Alert, ArrowLeftIcon, CheckIcon } from '../components/ui.jsx';
 
 export default function ForgotPassword() {
@@ -117,6 +118,9 @@ export default function ForgotPassword() {
           </p>
         </div>
       </aside>
+
+      {/* Public page — the same help the landing page offers. */}
+      <SupportWidget />
     </div>
   );
 }

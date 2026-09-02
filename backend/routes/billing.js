@@ -9,6 +9,11 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { asyncRoute, badRequest, requireOneOf, HttpError } from '../lib/validate.js';
 import { PLANS, PAID_PLANS, planOf, planChangeCheck, isPlanId } from '../lib/plans.js';
 import { env, primaryFrontendUrl } from '../lib/env.js';
+import { sendEmail, emailShell } from '../mailer.js';
+import { buildInvoice, invoiceEmailHtml } from '../lib/invoice.js';
+import { renderInvoicePdfBuffer, streamInvoicePdf } from '../lib/invoicePdf.js';
+import { notifyAdminOfPayment } from '../lib/adminNotify.js';
+import { cycleEndFrom, subscriptionSnapshot, subscriptionState } from '../lib/billingCycle.js';
 
 const router = Router();
 
@@ -81,6 +86,108 @@ function rupees(paise) {
   return paise === 0 ? 'Free' : `₹${(paise / 100).toLocaleString('en-IN')}`;
 }
 
+/**
+ * The invoice as the account owner sees it. The stored record also carries the
+ * owning email, which is meaningful only to the ledger, so it is dropped here.
+ */
+function publicInvoice(invoice) {
+  const { recruiterEmail, ...rest } = invoice;
+  return { ...rest, amountDisplay: rupees(invoice.amount) };
+}
+
+/**
+ * Everything that happens after money has definitely moved.
+ *
+ * The plan change itself is left where it was — this runs alongside it and adds
+ * the two things a payment used to leave undone: it starts the clock on the
+ * paid period (so the subscription can actually expire), and it produces the
+ * invoice, emails it with the PDF attached, and files it in the ledger the
+ * admin panel reads.
+ *
+ * Shared by the browser's verify call and the gateway webhook, because whichever
+ * arrives first is the one that has to send the invoice — and the single-use
+ * payment claim upstream guarantees only one of them gets here per payment.
+ */
+async function finalisePayment({ email, plan, amount, currency, paymentId, orderId, provider = 'razorpay' }) {
+  const paidAt = new Date();
+  const expiresAt = cycleEndFrom(paidAt);
+
+  // Read after the plan change so the invoice records the plan actually held.
+  const user = await store.getUser(email);
+  if (!user) {
+    console.error(`[billing] cannot invoice ${email} — account not found`);
+    return null;
+  }
+
+  const invoice = buildInvoice({
+    user,
+    plan,
+    amount,
+    currency,
+    provider,
+    paymentId,
+    orderId,
+    periodStart: paidAt,
+    periodEnd: expiresAt,
+  });
+
+  // The record and the clock are written before the email: a failed send must
+  // leave a downloadable invoice behind, not lose it.
+  try {
+    await store.saveInvoice(email, invoice);
+    await store.startBillingPeriod(email, {
+      plan, expiresAt, invoiceId: invoice.id, paymentId, amount, currency, provider,
+    });
+  } catch (err) {
+    console.error(`[billing] could not record invoice for ${email}:`, err.message);
+    return null;
+  }
+
+  // A PDF that will not render must not cost the customer their email, so the
+  // attachment is optional and the HTML invoice carries the same detail.
+  let attachments;
+  try {
+    const pdf = await renderInvoicePdfBuffer(invoice);
+    attachments = [{ filename: `invoice-${invoice.id}.pdf`, content: pdf.toString('base64') }];
+  } catch (err) {
+    console.error(`[billing] invoice PDF for ${invoice.id} failed to render:`, err.message);
+  }
+
+  sendEmail({
+    to: email,
+    subject: `Invoice ${invoice.id} — ${invoice.line.planName} plan`,
+    html: emailShell(invoiceEmailHtml(invoice, {
+      billingUrl: `${primaryFrontendUrl}/recruiter/billing`,
+      hasAttachment: !!attachments,
+    })),
+    attachments,
+  }).then((result) => {
+    if (result.sent) console.log(`[billing] invoice ${invoice.id} emailed to ${email}`);
+    else console.error(`[billing] invoice email to ${email} not sent: ${result.reason}`);
+  }).catch(err => console.error('[billing] invoice email failed:', err.message));
+
+  // Tell an operator. Deliberately after the invoice is written and the
+  // customer's email is on its way: this is a notification, not a step the
+  // payment depends on, so it must never be able to fail the payment.
+  //
+  // Read fresh, so the account status in the alert is the status the operator
+  // will actually see when they open the panel a second later.
+  store.getUser(email)
+    .then((current) => {
+      if (!current) return null;
+      // A renewal and an upgrade need different wording. applyPlanChange
+      // records from/to on every change, so the last entry says which this was
+      // without the two call sites having to pass a flag down.
+      const last = current.planHistory?.[current.planHistory.length - 1];
+      const renewal = !!last && last.from === last.to;
+      return notifyAdminOfPayment({ user: current, invoice, plan, renewal });
+    })
+    .catch(err => console.error('[billing] admin payment alert failed:', err.message));
+
+  console.log(`[billing] invoice ${invoice.id} issued to ${email} (${plan}, ${amount} ${currency})`);
+  return invoice;
+}
+
 // ── Public plan catalogue ────────────────────────────────────────────────
 // The pricing page reads amounts from here rather than hard-coding them, so a
 // price change cannot leave the marketing copy and the actual charge
@@ -119,7 +226,50 @@ router.get('/plan', requireAuth, asyncRoute(async (req, res) => {
     allowedChanges[id] = planChangeCheck(user, id);
   }
 
-  res.json({ ...snapshot, planHistory: user.planHistory || [], allowedChanges });
+  res.json({
+    ...snapshot,
+    planHistory: user.planHistory || [],
+    allowedChanges,
+    // When this plan runs out, how long the grace window is, and whether the
+    // account is still switched on. The dashboard shows a renewal banner from
+    // this rather than inferring a due date it cannot know.
+    subscription: subscriptionSnapshot(user),
+    lastInvoiceId: user.lastInvoiceId || null,
+  });
+}));
+
+// ── Invoices for the signed-in account ───────────────────────────────────
+// Written on every captured payment by finalisePayment(), so this reads the
+// same ledger the admin panel and the emailed PDF come from.
+
+router.get('/invoices', requireAuth, asyncRoute(async (req, res) => {
+  const invoices = await store.getInvoicesFor(req.user.email);
+  res.json({
+    data: invoices.map(publicInvoice),
+    total: invoices.length,
+    totalPaidPaise: invoices
+      .filter(i => i.status === 'paid')
+      .reduce((sum, i) => sum + (Number(i.amount) || 0), 0),
+  });
+}));
+
+router.get('/invoices/:id', requireAuth, asyncRoute(async (req, res) => {
+  const invoice = await store.getInvoice(String(req.params.id || '').trim().toUpperCase());
+  // Same 404 whether it does not exist or belongs to someone else — an invoice
+  // number should not confirm another customer's payment.
+  if (!invoice || invoice.recruiterEmail !== req.user.email) {
+    return res.status(404).json({ error: 'No invoice with that number on this account.' });
+  }
+  res.json({ invoice: publicInvoice(invoice) });
+}));
+
+/** The same document that was emailed, re-rendered on demand. */
+router.get('/invoices/:id/pdf', requireAuth, asyncRoute(async (req, res) => {
+  const invoice = await store.getInvoice(String(req.params.id || '').trim().toUpperCase());
+  if (!invoice || invoice.recruiterEmail !== req.user.email) {
+    return res.status(404).json({ error: 'No invoice with that number on this account.' });
+  }
+  streamInvoicePdf(invoice, res);
 }));
 
 router.get('/usage', requireAuth, asyncRoute(async (req, res) => {
@@ -137,7 +287,19 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
   if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
 
   const check = planChangeCheck(user, plan);
-  if (!check.allowed) {
+
+  // "You are already on the Growth plan" is the right answer to an upgrade and
+  // the wrong one to a renewal. Plans are sold monthly, so the same plan has to
+  // be buyable again once its period has ended — otherwise the only account
+  // that cannot pay is the one that owes money, and a lapsed customer is stuck
+  // behind a 409 with no way to settle it.
+  //
+  // Only that one case is let through. `expired` is false for a plan still
+  // running and false for the free tier, so an ordinary duplicate upgrade is
+  // still refused, and a live subscription still cannot be paid for twice.
+  const renewing = check.samePlan && subscriptionState(user).expired;
+
+  if (!check.allowed && !renewing) {
     return res.status(409).json({
       error: check.reason,
       code: check.samePlan ? 'ALREADY_ON_PLAN' : 'PLAN_CHANGE_REFUSED',
@@ -175,6 +337,10 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
     keyId: env.razorpayKeyId,
     plan,
     planName: definition.name,
+    // True when this order renews the plan the account already holds rather
+    // than moving it to a new one. Renewing extends the period; it does not
+    // reactivate a deactivated account — that stays an operator action.
+    renewal: renewing,
     // Prefills Checkout so the payer does not retype what we already know.
     customer: { name: user.name, email: user.email },
   });
@@ -244,7 +410,25 @@ router.post('/razorpay/verify', requireAuth, orderLimiter, asyncRoute(async (req
 
   await store.saveOrder({ ...order, status: 'paid', paymentId, paidAt: new Date().toISOString() });
 
-  res.json({ ok: true, plan: order.plan, ...usageSnapshot(updated) });
+  // Starts the paid period and issues the invoice. Awaited so the response can
+  // hand the browser its invoice number straight away.
+  const invoice = await finalisePayment({
+    email: req.user.email,
+    plan: order.plan,
+    amount: order.amount,
+    currency: order.currency,
+    paymentId,
+    orderId,
+  });
+
+  const fresh = await store.getUser(req.user.email);
+  res.json({
+    ok: true,
+    plan: order.plan,
+    invoice: invoice ? { id: invoice.id, amount: invoice.amount, currency: invoice.currency } : null,
+    subscription: subscriptionSnapshot(fresh || updated),
+    ...usageSnapshot(fresh || updated),
+  });
 }));
 
 // ── Razorpay webhook ─────────────────────────────────────────────────────
@@ -290,6 +474,17 @@ router.post('/razorpay/webhook', asyncRoute(async (req, res) => {
         if (order) {
           await store.saveOrder({ ...order, status: 'paid', paymentId: payment.id, paidAt: new Date().toISOString() });
         }
+        // The webhook is the path that matters most for invoicing: it is the
+        // one that fires when the payer closed the tab before /verify ran, so
+        // it is the only chance they get to receive their invoice at all.
+        await finalisePayment({
+          email,
+          plan,
+          amount: Number(payment.amount) || expected,
+          currency: payment.currency || PLANS[plan].currency,
+          paymentId: payment.id,
+          orderId: payment.order_id || null,
+        });
         console.log(`[billing] ${email} upgraded to ${plan} via webhook (${payment.id})`);
       }
     }

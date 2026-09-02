@@ -20,9 +20,17 @@ import {
   signAdminToken, requireAdmin, requireAdminRegistrationToken,
 } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { asyncRoute, requireEmail, requireString, requireInt, badRequest } from '../lib/validate.js';
+import { asyncRoute, requireEmail, requireString, requireInt, optionalString, badRequest, escapeHtml } from '../lib/validate.js';
 import { PLANS, planOf, assessmentAllowance, candidateAllowance } from '../lib/plans.js';
-import { companyProfileOf, companyLabel, corporateDomain, profileCompleteness } from '../lib/customer.js';
+import {
+  companyProfileOf, billingProfileOf, companyLabel, corporateDomain, profileCompleteness,
+} from '../lib/customer.js';
+import {
+  accountState, subscriptionSnapshot, ACCOUNT_ACTIVE, ACCOUNT_INACTIVE, DEACTIVATION_REASONS,
+} from '../lib/billingCycle.js';
+import { streamInvoicePdf } from '../lib/invoicePdf.js';
+import { sendEmail, emailShell, button } from '../mailer.js';
+import { env, primaryFrontendUrl } from '../lib/env.js';
 
 const router = Router();
 
@@ -135,6 +143,14 @@ function customerRow(user) {
     company: companyLabel(user),
     domain: corporateDomain(user.email),
     ...companyProfileOf(user),
+    // Contact person, mobile, company address and GSTIN: what an operator
+    // needs to answer a billing or activation query.
+    //
+    // PAN is deliberately NOT here. taxProfileOf() exists for it and is only
+    // spread into the owner's own payload — a tax identifier is not something
+    // an operator browsing the customer list has a reason to read, and once it
+    // is in this response it is in the panel, the logs and every screenshot.
+    ...billingProfileOf(user),
     plan: plan.id,
     planName: plan.name,
     planActivatedAt: user.planActivatedAt || null,
@@ -151,6 +167,42 @@ function customerRow(user) {
     profileCompleteness: profileCompleteness(user),
     // A paying customer is the one an operator scans for first.
     isPaying: plan.id !== 'free',
+
+    // ── Account state ────────────────────────────────────────────────────
+    // Whether this customer can currently sign in, when their paid period ends
+    // and how much they have actually paid us. The list is where an operator
+    // notices a lockout, so it belongs on the row rather than one click in.
+    ...(() => {
+      const state = accountState(user);
+      return {
+        accountStatus: state.status,
+        accountActive: state.active,
+        statusReason: state.reason,
+        statusChangedAt: state.deactivatedAt,
+        statusChangedBy: state.deactivatedBy,
+        statusNote: state.note,
+        // True when the grace window has lapsed but the sweep has not written
+        // it yet — the account is already refused at the door.
+        pendingSuspension: state.derived,
+        renewsAt: state.subscription.expiresAt,
+        graceEndsAt: state.subscription.graceEndsAt,
+        daysRemaining: state.subscription.daysRemaining,
+        daysOverdue: state.subscription.daysOverdue,
+        expired: state.subscription.expired,
+        inGrace: state.subscription.inGrace,
+      };
+    })(),
+    billing: {
+      lastPaymentAt: user.lastPaymentAt || null,
+      lastPaymentId: user.lastPaymentId || null,
+      lastInvoiceId: user.lastInvoiceId || null,
+      invoiceCount: (user.invoices || []).length,
+      // Every rupee this customer has actually paid, from their own invoice
+      // copies — the figure an operator is asked for on a support call.
+      totalPaidPaise: (user.invoices || [])
+        .filter(i => i.status === 'paid')
+        .reduce((sum, i) => sum + (Number(i.amount) || 0), 0),
+    },
   };
 }
 
@@ -161,7 +213,28 @@ const SORTS = {
   company: (a, b) => String(a.company || '~').localeCompare(String(b.company || '~')),
   plan: (a, b) => (b.isPaying - a.isPaying) || String(a.plan).localeCompare(String(b.plan)),
   assessments: (a, b) => b.usage.assessmentsCreated - a.usage.assessmentsCreated,
+  // Deactivated accounts first — the ones with somebody waiting on an operator.
+  status: (a, b) => (a.accountActive - b.accountActive)
+    || new Date(b.statusChangedAt || 0) - new Date(a.statusChangedAt || 0),
+  // Soonest renewal first, accounts with no renewal date last.
+  renewsAt: (a, b) => new Date(a.renewsAt || '9999-12-31') - new Date(b.renewsAt || '9999-12-31'),
+  revenue: (a, b) => b.billing.totalPaidPaise - a.billing.totalPaidPaise,
 };
+
+const STATUS_FILTERS = ['active', 'inactive', 'expiring', 'overdue'];
+
+/** The account-state filters the panel offers above the customer table. */
+function matchesStatus(row, filter) {
+  if (filter === 'active') return row.accountActive;
+  if (filter === 'inactive') return !row.accountActive;
+  // Inside the last stretch of a paid period — worth a nudge before it lapses.
+  if (filter === 'expiring') {
+    return row.accountActive && row.daysRemaining !== null && row.daysRemaining <= 7 && row.daysRemaining >= 0;
+  }
+  // Lapsed but not yet switched off: the grace window, where a call still helps.
+  if (filter === 'overdue') return row.expired && row.accountActive;
+  return true;
+}
 
 /**
  * GET /api/admin/customers
@@ -179,6 +252,11 @@ router.get('/customers', asyncRoute(async (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const planFilter = req.query.plan ? String(req.query.plan) : null;
   if (planFilter && !PLANS[planFilter]) throw badRequest(`plan must be one of: ${Object.keys(PLANS).join(', ')}`);
+
+  const statusFilter = req.query.status ? String(req.query.status) : null;
+  if (statusFilter && !STATUS_FILTERS.includes(statusFilter)) {
+    throw badRequest(`status must be one of: ${STATUS_FILTERS.join(', ')}`);
+  }
 
   const sortKey = String(req.query.sort || 'createdAt');
   if (!SORTS[sortKey]) throw badRequest(`sort must be one of: ${Object.keys(SORTS).join(', ')}`);
@@ -199,6 +277,15 @@ router.get('/customers', asyncRoute(async (req, res) => {
   if (planFilter) rows = rows.filter(r => r.plan === planFilter);
   if (req.query.hasCompany === 'true') rows = rows.filter(r => !!r.companyName);
   if (req.query.hasCompany === 'false') rows = rows.filter(r => !r.companyName);
+
+  // Counted before the status filter is applied, so each tab shows the number
+  // of rows it would produce rather than the number left after it ran.
+  const statusCounts = STATUS_FILTERS.reduce((acc, key) => {
+    acc[key] = rows.filter(r => matchesStatus(r, key)).length;
+    return acc;
+  }, {});
+
+  if (statusFilter) rows = rows.filter(r => matchesStatus(r, statusFilter));
 
   rows.sort(SORTS[sortKey]);
   // Every comparator is written newest/highest first, so ascending is the
@@ -225,7 +312,11 @@ router.get('/customers', asyncRoute(async (req, res) => {
       from: total === 0 ? 0 : start + 1,
       to: Math.min(start + pageSize, total),
     },
-    filters: { q: q || null, plan: planFilter, sort: sortKey, order, hasCompany: req.query.hasCompany || null },
+    filters: {
+      q: q || null, plan: planFilter, status: statusFilter,
+      sort: sortKey, order, hasCompany: req.query.hasCompany || null,
+    },
+    statusCounts,
   });
 }));
 
@@ -247,9 +338,22 @@ router.get('/customers/:email', asyncRoute(async (req, res) => {
 
   const sessions = assessments.flatMap(a => a.sessions || []);
 
+  const invoices = await store.getInvoicesFor(email);
+  const paidInvoices = invoices.filter(i => i.status === 'paid');
+
   res.json({
     customer: customerRow(user),
     planHistory: user.planHistory || [],
+    // Who switched this account on or off, when, and why. The single most
+    // useful thing on the page when someone calls asking why they are locked out.
+    statusHistory: user.statusHistory || [],
+    subscription: subscriptionSnapshot(user),
+    payments: {
+      data: invoices.map(paymentRow),
+      total: invoices.length,
+      collectedPaise: paidInvoices.reduce((sum, i) => sum + (Number(i.amount) || 0), 0),
+      lastPaymentAt: paidInvoices[0]?.issuedAt || null,
+    },
     activity: {
       assessments: assessments.length,
       interviews: interviews.length,
@@ -268,6 +372,342 @@ router.get('/customers/:email', asyncRoute(async (req, res) => {
       sessionCount: (a.sessions || []).length,
       completedCount: (a.sessions || []).filter(s => s.status === 'completed').length,
     })),
+  });
+}));
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Payments
+//
+//  Every invoice on the platform, in one place. Read from the invoice index
+//  rather than by walking customer records, so this stays a bounded read as the
+//  customer base grows.
+// ─────────────────────────────────────────────────────────────────────────
+
+const PAYMENT_SORTS = {
+  issuedAt: (a, b) => new Date(b.issuedAt || 0) - new Date(a.issuedAt || 0),
+  amount: (a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0),
+  customer: (a, b) => String(a.recruiterEmail || '').localeCompare(String(b.recruiterEmail || '')),
+};
+
+/** The ledger row. Flattened out of the stored invoice for the table. */
+function paymentRow(invoice) {
+  return {
+    id: invoice.id,
+    status: invoice.status,
+    issuedAt: invoice.issuedAt,
+    customerEmail: invoice.recruiterEmail || invoice.customer?.email || null,
+    customerName: invoice.customer?.name || null,
+    company: invoice.customer?.company || null,
+    plan: invoice.line?.plan || null,
+    planName: invoice.line?.planName || null,
+    amount: invoice.amount,
+    amountDisplay: `₹${((Number(invoice.amount) || 0) / 100).toLocaleString('en-IN')}`,
+    currency: invoice.currency,
+    taxAmount: invoice.taxAmount || 0,
+    provider: invoice.payment?.provider || null,
+    paymentId: invoice.payment?.paymentId || null,
+    orderId: invoice.payment?.orderId || null,
+    periodStart: invoice.period?.start || null,
+    periodEnd: invoice.period?.end || null,
+  };
+}
+
+/**
+ * GET /api/admin/payments
+ *
+ * Query: page, pageSize, q, plan, status, provider, from, to, sort, order
+ */
+router.get('/payments', asyncRoute(async (req, res) => {
+  const page = req.query.page === undefined ? 1 : requireInt(req.query.page, 'page', { min: 1, max: 100_000 });
+  const pageSize = req.query.pageSize === undefined ? 25 : requireInt(req.query.pageSize, 'pageSize', { min: 1, max: 100 });
+
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const planFilter = req.query.plan ? String(req.query.plan) : null;
+  if (planFilter && !PLANS[planFilter]) throw badRequest(`plan must be one of: ${Object.keys(PLANS).join(', ')}`);
+
+  const statusFilter = req.query.status ? String(req.query.status) : null;
+  const providerFilter = req.query.provider ? String(req.query.provider) : null;
+  const from = req.query.from ? new Date(String(req.query.from)) : null;
+  const to = req.query.to ? new Date(String(req.query.to)) : null;
+  if (from && Number.isNaN(from.getTime())) throw badRequest('from is not a valid date');
+  if (to && Number.isNaN(to.getTime())) throw badRequest('to is not a valid date');
+
+  const sortKey = String(req.query.sort || 'issuedAt');
+  if (!PAYMENT_SORTS[sortKey]) throw badRequest(`sort must be one of: ${Object.keys(PAYMENT_SORTS).join(', ')}`);
+  const order = req.query.order === 'asc' ? 'asc' : 'desc';
+
+  const invoices = await store.getAllInvoices();
+
+  // The payer's current account status, joined onto each row. Read once per
+  // distinct customer rather than per invoice: a customer with twenty payments
+  // costs one lookup, not twenty.
+  const payers = [...new Set(
+    invoices.map(i => i.recruiterEmail || i.customer?.email).filter(Boolean)
+  )];
+  const statusByEmail = new Map();
+  await Promise.all(payers.map(async (email) => {
+    try {
+      const user = await store.getUser(email);
+      if (user) statusByEmail.set(email.toLowerCase(), accountState(user));
+    } catch {
+      // One unreadable record must not take the whole ledger down with it.
+    }
+  }));
+
+  let rows = invoices.map((invoice) => {
+    const row = paymentRow(invoice);
+    const state = statusByEmail.get(String(row.customerEmail || '').toLowerCase());
+    return {
+      ...row,
+      accountStatus: state ? state.status : null,
+      statusReason: state ? state.reason : null,
+      // The queue this whole feature exists for: paid, and still switched off.
+      needsReactivation: !!state && !state.active && row.status === 'paid',
+    };
+  });
+
+  if (q) {
+    rows = rows.filter(r =>
+      String(r.customerEmail || '').toLowerCase().includes(q)
+      || String(r.customerName || '').toLowerCase().includes(q)
+      || String(r.company || '').toLowerCase().includes(q)
+      || String(r.id).toLowerCase().includes(q)
+      || String(r.paymentId || '').toLowerCase().includes(q));
+  }
+  if (planFilter) rows = rows.filter(r => r.plan === planFilter);
+  if (statusFilter) rows = rows.filter(r => r.status === statusFilter);
+  if (providerFilter) rows = rows.filter(r => r.provider === providerFilter);
+  if (from) rows = rows.filter(r => new Date(r.issuedAt) >= from);
+  if (to) rows = rows.filter(r => new Date(r.issuedAt) <= to);
+
+  // Totals describe the filtered set, not the page — a table showing 25 of 300
+  // payments should still total all 300, or the number is worse than useless.
+  const paid = rows.filter(r => r.status === 'paid');
+  const collectedPaise = paid.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  // Counted over the filtered set, like the totals above, so a filtered view
+  // cannot claim a queue length that belongs to the whole ledger.
+  const awaitingReactivation = rows.filter(r => r.needsReactivation).length;
+
+  rows.sort(PAYMENT_SORTS[sortKey]);
+  if (order === 'asc') rows.reverse();
+
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * pageSize;
+
+  res.json({
+    data: rows.slice(start, start + pageSize),
+    pagination: {
+      page: safePage, pageSize, total, totalPages,
+      hasPrev: safePage > 1,
+      hasNext: safePage < totalPages,
+      from: total === 0 ? 0 : start + 1,
+      to: Math.min(start + pageSize, total),
+    },
+    totals: {
+      payments: total,
+      paidPayments: paid.length,
+      collectedPaise,
+      collectedDisplay: `₹${(collectedPaise / 100).toLocaleString('en-IN')}`,
+      customers: new Set(rows.map(r => r.customerEmail).filter(Boolean)).size,
+      // Customers who have paid and are still deactivated. Anything above zero
+      // is work waiting for an operator.
+      awaitingReactivation,
+    },
+    filters: {
+      q: q || null, plan: planFilter, status: statusFilter,
+      provider: providerFilter, sort: sortKey, order,
+    },
+  });
+}));
+
+/** One invoice in full, exactly as it was issued. */
+router.get('/payments/:id', asyncRoute(async (req, res) => {
+  const invoice = await store.getInvoice(String(req.params.id || '').trim().toUpperCase());
+  if (!invoice) return res.status(404).json({ error: 'No invoice with that number.' });
+  res.json({ invoice: withoutBuyerPan(invoice) });
+}));
+
+/**
+ * The stored invoice minus the buyer's PAN.
+ *
+ * An invoice records the PAN because a tax document has to carry it, and the
+ * PDF below is the document the customer received — an operator resending it
+ * must send the real thing. But the panel's own JSON is a different audience:
+ * it is read on screen, cached, logged and screenshotted, and a government tax
+ * identifier has no business being in it. Same reasoning as taxProfileOf() in
+ * lib/customer.js, applied to the ledger rather than the profile.
+ */
+function withoutBuyerPan(invoice) {
+  if (!invoice?.customer) return invoice;
+  const { pan, ...customer } = invoice.customer;
+  return { ...invoice, customer };
+}
+
+/** The customer's own PDF, so an operator can resend exactly what they got. */
+router.get('/payments/:id/pdf', asyncRoute(async (req, res) => {
+  const invoice = await store.getInvoice(String(req.params.id || '').trim().toUpperCase());
+  if (!invoice) return res.status(404).json({ error: 'No invoice with that number.' });
+  streamInvoicePdf(invoice, res);
+}));
+
+/** Everything one customer has ever paid. */
+router.get('/customers/:email/payments', asyncRoute(async (req, res) => {
+  const email = requireEmail(req.params.email, 'customer email');
+  const invoices = await store.getInvoicesFor(email);
+  const paid = invoices.filter(i => i.status === 'paid');
+  const collectedPaise = paid.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+
+  res.json({
+    data: invoices.map(paymentRow),
+    total: invoices.length,
+    totals: {
+      collectedPaise,
+      collectedDisplay: `₹${(collectedPaise / 100).toLocaleString('en-IN')}`,
+      firstPaymentAt: paid.length ? paid[paid.length - 1].issuedAt : null,
+      lastPaymentAt: paid.length ? paid[0].issuedAt : null,
+    },
+  });
+}));
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Activation
+//
+//  Reactivating a deactivated account is an operator-only action — there is no
+//  customer-facing route that does it, deliberately. An account switched off
+//  for non-payment must not be able to switch itself back on, and one an
+//  operator closed must not reopen because a stray webhook arrived.
+// ─────────────────────────────────────────────────────────────────────────
+
+function statusEmail({ user, active, note, reason }) {
+  if (active) {
+    return {
+      subject: 'Your account has been reactivated',
+      html: emailShell(`
+        <h2 style="margin-top:0">You're back in</h2>
+        <p>Hi ${escapeHtml(user.name || 'there')},</p>
+        <p>An administrator has reactivated your account. You can sign in again straight away, and everything —
+           assessments, candidates, reports — is exactly where you left it.</p>
+        ${button(`${primaryFrontendUrl}/login`, 'Sign in →')}
+        ${note ? `<p style="color:#6b7280;font-size:13px">Note from our team: ${escapeHtml(note)}</p>` : ''}
+      `),
+    };
+  }
+  return {
+    subject: 'Your account has been deactivated',
+    html: emailShell(`
+      <h2 style="margin-top:0">Account deactivated</h2>
+      <p>Hi ${escapeHtml(user.name || 'there')},</p>
+      <p>Your account has been deactivated by an administrator${
+        reason === DEACTIVATION_REASONS.PAYMENT_OVERDUE ? ' because a subscription payment is outstanding' : ''
+      }. Sign-in is refused until it is switched back on.</p>
+      <p><strong>Nothing has been deleted.</strong> Reactivation is done by an administrator — write to
+         <a href="mailto:${env.supportEmail}" style="color:#1F3AE0">${env.supportEmail}</a> and we will sort it out.</p>
+      ${note ? `<p style="color:#6b7280;font-size:13px">Reason given: ${escapeHtml(note)}</p>` : ''}
+    `),
+  };
+}
+
+/**
+ * POST /api/admin/customers/:email/deactivate
+ * Body: { reason?: 'admin' | 'payment_overdue', note?, notify?: boolean }
+ */
+router.post('/customers/:email/deactivate', asyncRoute(async (req, res) => {
+  const email = requireEmail(req.params.email, 'customer email');
+  const note = optionalString(req.body.note, 'Note', { max: 500 });
+  const reason = req.body.reason === DEACTIVATION_REASONS.PAYMENT_OVERDUE
+    ? DEACTIVATION_REASONS.PAYMENT_OVERDUE
+    : DEACTIVATION_REASONS.ADMIN;
+
+  const user = await store.getUser(email);
+  if (!user) return res.status(404).json({ error: 'No customer with that email.' });
+
+  if (user.accountStatus === ACCOUNT_INACTIVE) {
+    return res.status(409).json({
+      error: 'That account is already deactivated.',
+      code: 'ALREADY_INACTIVE',
+      customer: customerRow(user),
+    });
+  }
+
+  const updated = await store.setAccountStatus(email, {
+    status: ACCOUNT_INACTIVE,
+    reason,
+    by: req.admin.email,
+    note,
+  });
+
+  if (req.body.notify !== false) {
+    const mail = statusEmail({ user: updated, active: false, note, reason });
+    sendEmail({ to: email, ...mail })
+      .catch(e => console.error(`[admin] deactivation email to ${email} failed:`, e.message));
+  }
+
+  console.log(`[admin] ${req.admin.email} deactivated ${email} (${reason})`);
+  res.json({ ok: true, customer: customerRow(updated), statusHistory: updated.statusHistory || [] });
+}));
+
+/**
+ * POST /api/admin/customers/:email/activate
+ * Body: { note?, extendDays?, notify?: boolean }
+ *
+ * `extendDays` exists for the ordinary case behind a reactivation: the customer
+ * has paid out of band, so the operator both reopens the account and puts a
+ * paid period back on it. Without it, an account reactivated after expiry would
+ * be re-suspended by the very next sweep.
+ */
+router.post('/customers/:email/activate', asyncRoute(async (req, res) => {
+  const email = requireEmail(req.params.email, 'customer email');
+  const note = optionalString(req.body.note, 'Note', { max: 500 });
+  const extendDays = req.body.extendDays === undefined || req.body.extendDays === null || req.body.extendDays === ''
+    ? null
+    : requireInt(req.body.extendDays, 'extendDays', { min: 1, max: 3650 });
+
+  const user = await store.getUser(email);
+  if (!user) return res.status(404).json({ error: 'No customer with that email.' });
+
+  const state = accountState(user);
+  if (state.active) {
+    return res.status(409).json({
+      error: 'That account is already active.',
+      code: 'ALREADY_ACTIVE',
+      customer: customerRow(user),
+    });
+  }
+
+  if (extendDays) {
+    // Recorded as an operator-granted period, not as a payment: it produces no
+    // invoice, because no money moved through the gateway.
+    await store.startBillingPeriod(email, {
+      plan: user.plan || 'free',
+      expiresAt: new Date(Date.now() + extendDays * 86_400_000).toISOString(),
+      invoiceId: null,
+      paymentId: null,
+      amount: null,
+      currency: null,
+      provider: 'admin-grant',
+    });
+  }
+
+  const updated = await store.setAccountStatus(email, {
+    status: ACCOUNT_ACTIVE,
+    reason: null,
+    by: req.admin.email,
+    note,
+  });
+
+  if (req.body.notify !== false) {
+    const mail = statusEmail({ user: updated, active: true, note });
+    sendEmail({ to: email, ...mail })
+      .catch(e => console.error(`[admin] reactivation email to ${email} failed:`, e.message));
+  }
+
+  console.log(`[admin] ${req.admin.email} activated ${email}${extendDays ? ` (+${extendDays}d)` : ''}`);
+  res.json({
+    ok: true,
+    customer: customerRow(await store.getUser(email)),
+    statusHistory: updated.statusHistory || [],
   });
 }));
 
@@ -323,6 +763,61 @@ router.get('/stats', asyncRoute(async (req, res) => {
     // Free accounts that have spent all three assessments: the customers with a
     // concrete reason to upgrade today.
     upgradeReady: rows.filter(r => r.plan === 'free' && r.usage.freeAssessmentsRemaining === 0).length,
+
+    // ── Account state ────────────────────────────────────────────────────
+    // MRR above is what the plan mix is worth on paper. These are the accounts
+    // that have stopped paying for it, at each stage of stopping.
+    accounts: {
+      active: rows.filter(r => r.accountActive).length,
+      inactive: rows.filter(r => !r.accountActive).length,
+      // Lapsed, still inside the grace window: reachable by a phone call.
+      inGrace: rows.filter(r => r.inGrace && r.accountActive).length,
+      // Suspended by the sweep for non-payment, as opposed to by an operator.
+      suspendedForPayment: rows.filter(r => !r.accountActive && r.statusReason === 'payment_overdue').length,
+      suspendedByAdmin: rows.filter(r => !r.accountActive && r.statusReason === 'admin').length,
+      renewingThisWeek: rows.filter(r =>
+        r.accountActive && r.daysRemaining !== null && r.daysRemaining >= 0 && r.daysRemaining <= 7).length,
+    },
+
+    // ── Money actually collected ─────────────────────────────────────────
+    // MRR is a projection from the plan mix; this is the invoice ledger, which
+    // is what was really charged. Keeping both visible is the point — a gap
+    // between them is exactly what an operator needs to notice.
+    payments: await (async () => {
+      const invoices = await store.getAllInvoices();
+      const paid = invoices.filter(i => i.status === 'paid');
+
+      // Customers who have paid and are still switched off. Reactivation is
+      // deliberately an operator action, so nothing clears this by itself —
+      // which is exactly why it has to be visible rather than only emailed.
+      const deactivated = new Set(
+        rows.filter(r => !r.accountActive).map(r => String(r.email).toLowerCase())
+      );
+      const awaitingReactivation = new Set(
+        paid
+          .map(i => String(i.recruiterEmail || i.customer?.email || '').toLowerCase())
+          .filter(email => email && deactivated.has(email))
+      ).size;
+      const collectedPaise = paid.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+      const monthStart = new Date();
+      monthStart.setUTCDate(1);
+      monthStart.setUTCHours(0, 0, 0, 0);
+      const thisMonth = paid.filter(i => new Date(i.issuedAt) >= monthStart);
+      const thisMonthPaise = thisMonth.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+
+      return {
+        total: paid.length,
+        awaitingReactivation,
+        collectedPaise,
+        collectedDisplay: `₹${(collectedPaise / 100).toLocaleString('en-IN')}`,
+        thisMonth: thisMonth.length,
+        thisMonthPaise,
+        thisMonthDisplay: `₹${(thisMonthPaise / 100).toLocaleString('en-IN')}`,
+        last30Days: paid.filter(i => within(i.issuedAt, 30)).length,
+        payingCustomers: new Set(paid.map(i => i.recruiterEmail).filter(Boolean)).size,
+      };
+    })(),
+
     generatedAt: new Date().toISOString(),
   });
 }));

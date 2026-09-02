@@ -3,6 +3,7 @@ import {
   PLAN_RANK, planOf, readUsage, currentPeriod,
   assessmentAllowance, candidateAllowance,
 } from '../lib/plans.js';
+import { notifyQuotaExhausted } from '../lib/quotaNotice.js';
 
 /**
  * requirePlan('growth') — 403 if the account's plan ranks below `minPlan`.
@@ -74,6 +75,10 @@ export function enforceAssessmentQuota(req, res, next) {
 
     const allowance = assessmentAllowance(user);
     if (!allowance.allowed) {
+      // The 403 below is only seen by whoever happens to be looking at the
+      // screen. Tell the account holder too, once — running out of allowance
+      // is the moment an upgrade is actually relevant to them.
+      notifyQuotaExhausted(user, 'assessment', allowance);
       return res.status(403).json({
         error:
           `The free plan includes ${allowance.limit} assessments and you have used all of them. ` +
@@ -112,6 +117,7 @@ export function enforceCandidateQuota(req, res, next) {
 
     const allowance = candidateAllowance(user);
     if (!allowance.allowed) {
+      notifyQuotaExhausted(user, 'candidate', allowance);
       return res.status(403).json({
         error:
           `Your plan includes ${allowance.limit} candidate invitations per month and you have used all of them. ` +

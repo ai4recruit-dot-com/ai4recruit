@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { useSeo } from '../lib/seo.js';
 import { candidateOfferAPI } from '../api.js';
 import { AlertIcon, CheckIcon, Spinner, XIcon } from '../components/ui.jsx';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
 
 function DetailRow({ label, value }) {
   if (!value) return null;
@@ -80,6 +82,9 @@ function DrawPad({ onChange }) {
 }
 
 export default function CandidateOffer() {
+  // Reached from a private emailed link, so it is never indexable.
+  useSeo({ title: "Your offer letter", description: "Review and sign your offer letter.", noindex: true });
+
   const { id } = useParams();
   const [offer, setOffer] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -92,6 +97,10 @@ export default function CandidateOffer() {
   const [agree, setAgree] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState('');
+  // Declining is irreversible for the candidate, so it asks first — in the
+  // product's own dialog rather than window.confirm(), which on a phone is an
+  // unlabelled system sheet that does not say who is asking.
+  const [confirmingDecline, setConfirmingDecline] = useState(false);
 
   function load() {
     candidateOfferAPI.get(id)
@@ -120,10 +129,10 @@ export default function CandidateOffer() {
   }
 
   async function handleDecline() {
-    if (!window.confirm('Are you sure you want to decline this offer?')) return;
     setSubmitting(true);
     try {
       await candidateOfferAPI.decline(id);
+      setConfirmingDecline(false);
       load();
     } catch (err) {
       setActionError(err.response?.data?.error || 'Failed to decline');
@@ -271,11 +280,27 @@ export default function CandidateOffer() {
               <button onClick={handleSign} disabled={submitting} className="btn-primary flex-1">
                 {submitting ? 'Submitting...' : 'Accept & Sign'}
               </button>
-              <button onClick={handleDecline} disabled={submitting} className="btn-secondary">
+              <button onClick={() => setConfirmingDecline(true)} disabled={submitting} className="btn-secondary">
                 Decline
               </button>
             </div>
           </div>
+        )}
+
+        {confirmingDecline && (
+          <ConfirmDialog
+            title="Decline this offer?"
+            confirmLabel={submitting ? 'Declining…' : 'Decline offer'}
+            cancelLabel="Keep it open"
+            loading={submitting}
+            onCancel={() => setConfirmingDecline(false)}
+            onConfirm={handleDecline}
+          >
+            <p className="text-sm text-ink-600 text-pretty">
+              The hiring team is told straight away and this link stops working. If you change your
+              mind afterwards you will need them to send a new offer.
+            </p>
+          </ConfirmDialog>
         )}
       </div>
     </div>

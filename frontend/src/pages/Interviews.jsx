@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { interviewAPI, errorMessage } from '../api.js';
+import { useAccountStatus } from '../lib/accountStatus.js';
+import { useToast } from '../lib/toast.jsx';
+import AppShell from '../components/AppShell.jsx';
+import { ReadOnlyNotice } from '../components/AccountStatusBanner.jsx';
+import { PlusIcon } from '../components/ui.jsx';
+
+// Moved into AppShell so this screen has the same sidebar, account block and
+// help widget as Billing and Offers, rather than its own one-off header with a
+// "← Dashboard" link standing in for navigation. The scheduling flow below is
+// unchanged.
 
 export default function Interviews() {
   const [interviews, setInterviews] = useState([]);
@@ -10,6 +19,11 @@ export default function Interviews() {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(null);
   const [copyMsg, setCopyMsg] = useState('');
+  const toast = useToast();
+  // Rooms already scheduled stay listed and stay open — an interview booked
+  // before the account lapsed still has to be able to happen. Scheduling a
+  // new one is the write, and that is what stops.
+  const { readOnly } = useAccountStatus();
 
   useEffect(() => {
     interviewAPI.list()
@@ -20,6 +34,8 @@ export default function Interviews() {
 
   async function handleCreate(e) {
     e.preventDefault();
+    // Enter in a text field submits a form even when the button is disabled.
+    if (readOnly) return;
     setCreating(true);
     try {
       const data = await interviewAPI.create(form);
@@ -28,36 +44,42 @@ export default function Interviews() {
       setShowForm(false);
       setForm({ candidateName: '', candidateEmail: '', scheduledAt: '', notes: '' });
     } catch (err) {
-      alert(errorMessage(err, 'That interview could not be created.'));
+      toast.error(errorMessage(err, 'That interview could not be created.'));
     } finally {
       setCreating(false);
     }
   }
 
   function copy(text, key) {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopyMsg(key);
-      setTimeout(() => setCopyMsg(''), 2000);
-    });
+    navigator.clipboard.writeText(text).then(
+      () => {
+        setCopyMsg(key);
+        setTimeout(() => setCopyMsg(''), 2000);
+      },
+      () => toast.error('Could not copy that link. Select it and copy manually.')
+    );
   }
 
   const statusColor = s => s === 'scheduled' ? 'badge-blue' : s === 'completed' ? 'badge-green' : 'badge-yellow';
 
   return (
-    <div className="min-h-screen bg-ink-50">
-      <header className="bg-white border-b border-ink-200 sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Link to="/recruiter" className="text-ink-400 hover:text-ink-600">← Dashboard</Link>
-            <h1 className="font-bold text-lg text-ink-900">Live Interviews</h1>
-          </div>
-          <button onClick={() => setShowForm(s => !s)} className="btn-primary">
-            + Schedule Interview
-          </button>
-        </div>
-      </header>
+    <AppShell
+      title="Live interviews"
+      description="Interview rooms you have scheduled, and the links that open them"
+      actions={
+        <button
+          onClick={() => setShowForm(s => !s)}
+          disabled={readOnly}
+          title={readOnly ? 'Scheduling interviews is paused while this account is deactivated' : undefined}
+          className="btn-primary btn-sm disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <PlusIcon /> <span className="hidden sm:inline">Schedule</span>
+        </button>
+      }
+    >
+      <div className="space-y-6">
+        <ReadOnlyNotice action="Scheduling interviews" />
 
-      <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
         {/* Created success banner */}
         {created && (
           <div className="card bg-green-50 border border-green-200">
@@ -67,9 +89,9 @@ export default function Interviews() {
                 { label: 'Interviewer Link (you)', url: created.interviewerLink },
                 { label: 'Candidate Link (share this)', url: created.candidateLink },
               ].map(({ label, url }) => (
-                <div key={label} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-green-200">
-                  <span className="text-xs text-ink-500 w-36 flex-shrink-0">{label}</span>
-                  <span className="flex-1 text-xs font-mono text-ink-700 truncate">{url}</span>
+                <div key={label} className="flex flex-wrap items-center gap-2 rounded-lg border border-green-200 bg-white p-2">
+                  <span className="w-full flex-shrink-0 text-xs text-ink-500 sm:w-36">{label}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-700">{url}</span>
                   <button
                     onClick={() => copy(url, label)}
                     className="text-xs btn-secondary py-1 px-2 flex-shrink-0"
@@ -85,11 +107,11 @@ export default function Interviews() {
         )}
 
         {/* Create form */}
-        {showForm && (
+        {showForm && !readOnly && (
           <div className="card">
             <h2 className="font-semibold text-ink-900 mb-4">Schedule Live Interview</h2>
             <form onSubmit={handleCreate} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="label">Candidate Name *</label>
                   <input className="input" required value={form.candidateName}
@@ -137,17 +159,17 @@ export default function Interviews() {
           ) : (
             <div className="space-y-3">
               {interviews.map(iv => (
-                <div key={iv.id} className="flex items-center justify-between p-4 border border-ink-200 rounded-xl hover:border-cobalt-200 transition-colors">
-                  <div>
+                <div key={iv.id} className="flex flex-col gap-3 rounded-xl border border-ink-200 p-4 transition-colors hover:border-cobalt-200 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
                     <p className="font-medium text-ink-900">{iv.candidateName}</p>
-                    <p className="text-sm text-ink-500">{iv.candidateEmail}</p>
+                    <p className="truncate text-sm text-ink-500">{iv.candidateEmail}</p>
                     {iv.scheduledAt && (
                       <p className="text-xs text-ink-400 mt-0.5">
                         {new Date(iv.scheduledAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-shrink-0 items-center gap-3">
                     <span className={statusColor(iv.status)}>{iv.status}</span>
                     <a
                       href={`/interview/${iv.roomId}?role=interviewer`}
@@ -176,7 +198,7 @@ export default function Interviews() {
             <li>• Interviewer ends the session with the "End Interview" button</li>
           </ul>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
