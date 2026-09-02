@@ -9,7 +9,6 @@
       "destination": "https://skill-asessment-backend.onrender.com/api/$1"
     },
     {
-      "//": "Android App Links and iOS Universal Links are verified against the WEB origin, not the API's. Both documents are generated from the backend environment, so the signing fingerprint and team id stay environment values rather than checked-in files.",
       "source": "/.well-known/(.*)",
       "destination": "https://skill-asessment-backend.onrender.com/.well-known/$1"
     },
@@ -20,13 +19,22 @@
   ],
   "headers": [
     {
-      "//": "The logo, the manifest and the two crawler files are stable assets. Everything else is content-hashed by Vite and handled by Vercel's defaults.",
       "source": "/Ai4see-logo-CFFvlTlG.png",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800, must-revalidate" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, must-revalidate"
+        }
+      ]
     },
     {
       "source": "/(robots.txt|sitemap.xml|site.webmanifest)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
     }
   ]
 }
