@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import { store } from '../store.js';
-import { fixedOtpFor } from '../lib/testMode.js';
+import { fixedOtpFor, isTestAccount } from '../lib/testMode.js';
 import { runCode } from '../codeRunner.js';
 import { scoreCode } from '../codeScorer.js';
 import { sendEmail, emailShell, mailerConfigured } from '../mailer.js';
@@ -40,8 +40,20 @@ function hashesMatch(a, b) {
  * moment a candidate starts, so the presence of *any* session for this email —
  * whether still in progress or already completed — means the attempt is used
  * up. Returns the matching session, or null if this email has not started.
+ *
+ * The exception is a store-review account. A reviewer walks the flow more than
+ * once — they retry, they hand the build to a second reviewer, the listing gets
+ * resubmitted — and "you have already completed this assessment" reads to them
+ * as a broken app rather than a rule. Reporting no prior attempt for those
+ * addresses lets them start again, and because both pre-checks read this one
+ * function, saying it here says it everywhere.
+ *
+ * Same narrow gate as the fixed OTP: only addresses named in TEST_EMAILS, only
+ * while TEST_MODE_ENABLED is on. A real candidate still gets exactly one
+ * attempt, enforced atomically at the insert.
  */
 function findAttempt(assessment, email) {
+  if (isTestAccount(email)) return null;
   const target = String(email || '').trim().toLowerCase();
   return (assessment.sessions || []).find(
     s => String(s.candidateEmail || '').trim().toLowerCase() === target
@@ -340,7 +352,15 @@ router.post('/:id/sessions', async (req, res) => {
     // Atomic insert: closes the race where two simultaneous starts both pass
     // the pre-check above. If a session for this email already slipped in, this
     // returns a conflict instead of adding a second attempt.
-    const result = await store.addSessionUnique(assessment.id, session);
+    //
+    // A store-review account skips the uniqueness constraint — that is the
+    // whole point of it being one — and takes the plain append instead. Every
+    // other field of the session is identical, so a reviewer's attempt scores,
+    // reports and appears in the pipeline exactly like a real one.
+    const result = isTestAccount(email)
+      ? { session: await store.addSession(assessment.id, session) }
+      : await store.addSessionUnique(assessment.id, session);
+
     if (result?.conflict) {
       return res.status(409).json({
         error: result.conflict.completed

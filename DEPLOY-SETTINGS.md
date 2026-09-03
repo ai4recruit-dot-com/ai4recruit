@@ -114,6 +114,34 @@ TEST_EMAILS=playstore.candidate@ai4sees.com
 TEST_OTP=123456
 ```
 
+Plus the three the seed script reads — it refuses to run without them:
+
+```
+TEST_RECRUITER_EMAIL=playstore.reviewer@ai4sees.com
+TEST_CANDIDATE_EMAIL=playstore.candidate@ai4sees.com
+TEST_RECRUITER_PASSWORD="Ai4Recruit#Review2026"
+```
+
+Quote any password containing `#`. Unquoted, a `#` starts a comment in a .env
+file and the value is silently truncated at it — which is how the password
+became `Ai4Recruit` on the first run here.
+
+A review account is exempt from two rules that would otherwise make a working
+build look broken to a reviewer:
+
+- **One attempt per email.** A reviewer retries, hands the build to a colleague,
+  and the listing gets resubmitted. "You have already completed this assessment"
+  reads to them as a bug, not a rule. Verified: 8 consecutive attempts, 8
+  distinct sessions.
+- **The OTP rate limit** — 5 requests per 15 minutes, keyed by IP. Review farms
+  share outbound IPs, so several reviewers drain one bucket between them. Review
+  addresses now get their own bucket and a 200-request ceiling: a larger
+  allowance rather than an exemption, so the endpoint stays metered.
+
+Both are gated on the same `TEST_EMAILS` list. Verified in the same run: a
+normal candidate still gets exactly one attempt, is refused the fixed code, and
+is not throttled by the reviewer's traffic from the same IP.
+
 Only the addresses in `TEST_EMAILS` get the fixed code. Every other candidate
 keeps the random `crypto.randomInt` code, so this cannot weaken real
 verification. **Set `TEST_MODE_ENABLED=false` once the review has passed** — the

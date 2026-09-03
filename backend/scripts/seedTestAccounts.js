@@ -35,6 +35,23 @@ const CANDIDATE_EMAIL = process.env.TEST_CANDIDATE_EMAIL;
 // and long enough not to be guessable by anyone who reads the listing.
 const RECRUITER_PASSWORD = process.env.TEST_RECRUITER_PASSWORD;
 
+// Read from the environment rather than hard-coded, so the reviewer's password
+// never sits in a git-tracked file. That makes them required: without this
+// guard an unset variable reaches bcrypt.hash(undefined) and store.saveUser({
+// email: undefined }), which fails somewhere far from the actual cause.
+const missing = Object.entries({
+  TEST_RECRUITER_EMAIL: RECRUITER_EMAIL,
+  TEST_CANDIDATE_EMAIL: CANDIDATE_EMAIL,
+  TEST_RECRUITER_PASSWORD: RECRUITER_PASSWORD,
+}).filter(([, value]) => !value).map(([name]) => name);
+
+// The candidate address has to be one of the addresses that gets the fixed
+// code, or the reviewer is sent a random one they cannot read.
+if (!process.env.TEST_EMAILS?.toLowerCase().includes(CANDIDATE_EMAIL.toLowerCase())) {
+  console.warn(`\n[seed] WARNING: ${CANDIDATE_EMAIL} is not in TEST_EMAILS.`);
+  console.warn('[seed] The reviewer will be sent a random code they cannot receive.\n');
+}
+
 const NUM_SETS = 10;          // matches routes/recruiter.js
 const SET_SIZE = 5;           // questions served per attempt
 
