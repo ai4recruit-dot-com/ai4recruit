@@ -125,6 +125,11 @@ export default function Login() {
               {loading ? 'Signing in' : 'Sign in'} {!loading && <ArrowRightIcon />}
             </Button>
           </form>
+
+          <p className="mt-6 text-sm text-ink-500">
+            Don't have an account?{' '}
+            <Link to="/signup" className="font-medium text-cobalt-700 hover:underline">Create one</Link>
+          </p>
         </div>
       </div>
 
