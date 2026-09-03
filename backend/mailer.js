@@ -1,9 +1,10 @@
 import { Resend } from 'resend';
-import { env, brandLogoUrl, primaryFrontendUrl } from './lib/env.js';
+import { env, primaryFrontendUrl } from './lib/env.js';
+import { currentLogoUrl } from './lib/brandAsset.js';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
-const FROM = process.env.EMAIL_FROM || 'AI4RECRUIT <hr@ai4sees.com>';
+const FROM = process.env.EMAIL_FROM || 'AI4RECRUIT <ai4recruit@ai4sees.com>';
 
 /**
  * Send an email via Resend. If no API key is configured, the send is skipped
@@ -53,6 +54,9 @@ export async function sendEmail({ to, subject, html, attachments, replyTo }) {
  */
 export function emailShell(bodyHtml) {
   const site = primaryFrontendUrl.replace(/\/$/, '');
+  // Read per call rather than captured at import: verifyBrandLogo() may have
+  // corrected it on boot, after this module was first loaded.
+  const brandLogoUrl = currentLogoUrl();
   return `
     <div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:560px;margin:auto;color:#111827">
       <div style="padding:4px 0 20px">

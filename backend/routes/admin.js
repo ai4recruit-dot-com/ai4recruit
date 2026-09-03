@@ -29,6 +29,7 @@ import {
   accountState, subscriptionSnapshot, ACCOUNT_ACTIVE, ACCOUNT_INACTIVE, DEACTIVATION_REASONS,
 } from '../lib/billingCycle.js';
 import { streamInvoicePdf } from '../lib/invoicePdf.js';
+import { summarise as diagnoseConfig } from '../lib/configDoctor.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { env, primaryFrontendUrl } from '../lib/env.js';
 
@@ -721,6 +722,18 @@ router.post('/customers/:email/activate', asyncRoute(async (req, res) => {
  * The dashboard header. Computed from the same records the customer list
  * reads, so the totals and the table can never disagree.
  */
+/**
+ * What is misconfigured on THIS deployment.
+ *
+ * Admin-only: the findings name environment variables and the hosts they point
+ * at, which is not information for a customer. It reads configuration only, and
+ * no secret value is ever included — only whether one is present and whether it
+ * looks right.
+ */
+router.get('/config-check', (req, res) => {
+  res.json(diagnoseConfig());
+});
+
 router.get('/stats', asyncRoute(async (req, res) => {
   const users = await store.getAllUsers();
   const rows = users.map(customerRow);

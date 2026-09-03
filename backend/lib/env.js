@@ -122,6 +122,21 @@ export const env = {
   supportQueryTtlDays: Number(process.env.SUPPORT_QUERY_TTL_DAYS) || 90,
   supportInboxEmail: process.env.SUPPORT_INBOX_EMAIL || process.env.SUPPORT_EMAIL || '',
 
+  // ── Store-review test accounts ─────────────────────────────────────────
+  // Google and Apple both review a build by actually using it, and both need
+  // to get past a login they have no inbox for. A reviewer cannot receive the
+  // candidate's emailed OTP, so without this the assessment flow is untestable
+  // and the submission is rejected.
+  //
+  // Narrow on purpose. The fixed code applies ONLY to addresses named in
+  // TEST_EMAILS, and only while TEST_MODE_ENABLED is exactly 'true'. Every
+  // other account keeps the crypto.randomInt code it always had — this cannot
+  // weaken a real candidate's verification even if it is left switched on.
+  testModeEnabled: process.env.TEST_MODE_ENABLED === 'true',
+  testOtp: /^\d{4,8}$/.test(process.env.TEST_OTP || '') ? process.env.TEST_OTP : '123456',
+  testEmails: (process.env.TEST_EMAILS || '')
+    .split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
+
   // ── Operator notifications ─────────────────────────────────────────────
   // Where "X paid, their account may need reactivating" goes. Falls back to
   // the support inbox, because that is already a monitored address.
@@ -235,6 +250,19 @@ export function envWarnings() {
     warn.push('ADMIN_TOKEN is not set — no new admin can be registered. Set it to a 32+ char secret to enable POST /api/admin/register.');
   } else if (env.adminRegistrationToken.length < 32) {
     warn.push('ADMIN_TOKEN is shorter than 32 characters — it is the only thing standing between the internet and an admin account.');
+  }
+  if (env.testModeEnabled) {
+    if (!env.testEmails.length) {
+      warn.push('TEST_MODE_ENABLED is true but TEST_EMAILS is empty — no address gets the fixed code, so nothing is affected.');
+    } else {
+      // Deliberately loud, and deliberately lists them: a fixed OTP left on
+      // after a store review is a real weakness, and the only defence against
+      // forgetting is saying so on every boot.
+      warn.push(
+        `TEST_MODE_ENABLED is ON — these addresses accept the fixed OTP ${env.testOtp}: `
+        + `${env.testEmails.join(', ')}. Switch it off once the store review has passed.`
+      );
+    }
   }
   if (!env.invoiceSellerGstin) {
     warn.push('INVOICE_SELLER_GSTIN is not set — invoices will be issued without our GST number on them.');

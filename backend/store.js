@@ -581,6 +581,43 @@ export const store = {
     return redis.get(`invoice:${id}`);
   },
 
+  /**
+   * Applies `updater` to a stored invoice and writes it back.
+   *
+   * Used to stamp the outcome of the invoice email onto the record, so a
+   * rejected send is visible to an operator instead of living only in a log
+   * line. Returns null when the invoice does not exist or does not belong to
+   * `email` — an id alone must not be enough to write to someone else's row.
+   */
+  async updateInvoice(email, id, updater) {
+    if (!id) return null;
+    const owner = norm(email);
+
+    return withLock(`invoice:${id}`, async () => {
+      const key = `invoice:${id}`;
+      const invoice = await redis.get(key);
+      if (!invoice) return null;
+      if (invoice.recruiterEmail && norm(invoice.recruiterEmail) !== owner) return null;
+
+      updater(invoice);
+      await redis.set(key, invoice);
+
+      // Keep the convenience copy on the user document in step, for the
+      // fields it actually holds.
+      await withLock(`user:${owner}`, async () => {
+        const userKey = `user:${owner}`;
+        const user = await redis.get(userKey);
+        if (!user?.invoices?.length) return;
+        const row = user.invoices.find(i => i.id === id);
+        if (!row) return;
+        row.status = invoice.status;
+        await redis.set(userKey, user);
+      });
+
+      return invoice;
+    });
+  },
+
   async getInvoicesFor(email) {
     const ids = await redis.smembers(`invoices:${norm(email)}`);
     if (!ids.length) return [];

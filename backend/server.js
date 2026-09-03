@@ -6,6 +6,8 @@ import app from './app.js';
 import { registerInterviewSockets } from './sockets/interview.js';
 import { activeProvider } from './lib/llm.js';
 import { startDunningScheduler, stopDunningScheduler } from './jobs/dunning.js';
+import { reportOnBoot } from './lib/configDoctor.js';
+import { verifyBrandLogo } from './lib/brandAsset.js';
 
 try {
   assertEnv();
@@ -50,6 +52,16 @@ httpServer.listen(env.port, () => {
   // mail that goes with each step. Started after listen so a slow first pass
   // over the customer index cannot delay the health check.
   startDunningScheduler();
+
+  // Settings whose failure is otherwise silent — a logo URL that serves HTML,
+  // emailed links pointing at a site that is not this one, an unverified
+  // sending domain. Printed last so it is the block still on screen.
+  reportOnBoot();
+
+  // One network check, after the port is open so it cannot delay startup: does
+  // EMAIL_LOGO_URL actually return an image? If not, fall back to this
+  // server's own copy rather than putting a broken image in every email.
+  verifyBrandLogo().catch(err => console.error('[brand] logo check failed:', err.message));
 });
 
 // ── Graceful shutdown ────────────────────────────────────────────────────

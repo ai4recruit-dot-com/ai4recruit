@@ -163,7 +163,21 @@ async function finalisePayment({ email, plan, amount, currency, paymentId, order
     attachments,
   }).then((result) => {
     if (result.sent) console.log(`[billing] invoice ${invoice.id} emailed to ${email}`);
-    else console.error(`[billing] invoice email to ${email} not sent: ${result.reason}`);
+    else console.error(`[billing] invoice email to ${email} NOT SENT: ${result.reason}`);
+
+    // Stamped on the record so the failure is visible somewhere a person
+    // looks. Best-effort: if this write fails the invoice itself is still
+    // intact and downloadable, which is the part that matters.
+    return store.updateInvoice(email, invoice.id, (stored) => {
+      stored.delivery = {
+        emailed: !!result.sent,
+        to: email,
+        at: new Date().toISOString(),
+        withAttachment: !!attachments,
+        providerId: result.id || null,
+        error: result.sent ? null : (result.reason || 'unknown'),
+      };
+    }).catch(err => console.error(`[billing] could not record delivery for ${invoice.id}:`, err.message));
   }).catch(err => console.error('[billing] invoice email failed:', err.message));
 
   // Tell an operator. Deliberately after the invoice is written and the

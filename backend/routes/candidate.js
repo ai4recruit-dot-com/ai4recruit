@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import { store } from '../store.js';
+import { fixedOtpFor } from '../lib/testMode.js';
 import { runCode } from '../codeRunner.js';
 import { scoreCode } from '../codeScorer.js';
 import { sendEmail, emailShell, mailerConfigured } from '../mailer.js';
@@ -172,7 +173,13 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
 
     // crypto.randomInt, not Math.random. Math.random is a predictable PRNG and
     // must never generate an authentication credential.
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    //
+    // fixedOtpFor() returns a code only for the handful of addresses named in
+    // TEST_EMAILS while TEST_MODE_ENABLED is on — the store-reviewer accounts,
+    // which have no inbox to receive a real one. It returns null for everybody
+    // else, so every real candidate still gets the random code.
+    const code = fixedOtpFor(email)
+      || String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     await store.saveOtp(email, assessment.id, hashOtp(assessment.id, email, code), OTP_TTL_SECONDS);
 
     const result = await sendEmail({

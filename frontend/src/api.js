@@ -261,6 +261,8 @@ export const adminAPI = {
   login: (data) => api.post('/admin/login', data, { _admin: true }).then(r => r.data),
   me: () => api.get('/admin/me', adminConfig()).then(r => r.data),
   stats: () => api.get('/admin/stats', adminConfig()).then(r => r.data),
+  /** Deployment health: settings whose failure is otherwise invisible. */
+  configCheck: () => api.get('/admin/config-check', adminConfig()).then(r => r.data),
   admins: () => api.get('/admin/admins', adminConfig()).then(r => r.data),
 
   /** Paginated, filtered and sorted server-side — see routes/admin.js. */
