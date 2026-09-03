@@ -6,6 +6,7 @@
   "description": "Technical hiring assessments you can defend",
   "scripts": {
     "install:all": "cd backend && npm install && cd ../frontend && npm install",
+    "dev": "node scripts/dev.mjs",
     "dev:backend": "cd backend && npm run dev",
     "dev:frontend": "cd frontend && npm run dev",
     "build": "cd frontend && npm run build",

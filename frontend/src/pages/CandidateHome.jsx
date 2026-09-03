@@ -450,8 +450,10 @@ export default function CandidateHome() {
                   className="mt-0.5 h-4 w-4 flex-shrink-0 accent-cobalt-600"
                 />
                 <span className="text-sm text-ink-700">
-                  I have read and understood the instructions above, and I understand this
-                  {' '}{s.role} assessment can be attempted only once.
+                  I have read and understood the instructions above
+                  {assessment?.unlimitedAttempts
+                    ? '. This is a demo assessment and can be taken as many times as you like.'
+                    : `, and I understand this ${s.role} assessment can be attempted only once.`}
                 </span>
               </label>
 
@@ -475,8 +477,10 @@ export default function CandidateHome() {
               }
             >
               <p className="text-sm text-ink-600">
-                Tick the confirmation box below the instructions before starting. This assessment can only
-                be attempted once, so it matters that you've read them.
+                Tick the confirmation box below the instructions before starting.
+                {assessment?.unlimitedAttempts
+                  ? ' This is a demo assessment, so you can retake it whenever you want.'
+                  : " This assessment can only be attempted once, so it matters that you've read them."}
               </p>
             </Modal>
           )}

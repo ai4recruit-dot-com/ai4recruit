@@ -40,20 +40,15 @@ function hashesMatch(a, b) {
  * moment a candidate starts, so the presence of *any* session for this email —
  * whether still in progress or already completed — means the attempt is used
  * up. Returns the matching session, or null if this email has not started.
- *
- * The exception is a store-review account. A reviewer walks the flow more than
- * once — they retry, they hand the build to a second reviewer, the listing gets
- * resubmitted — and "you have already completed this assessment" reads to them
- * as a broken app rather than a rule. Reporting no prior attempt for those
- * addresses lets them start again, and because both pre-checks read this one
- * function, saying it here says it everywhere.
- *
- * Same narrow gate as the fixed OTP: only addresses named in TEST_EMAILS, only
- * while TEST_MODE_ENABLED is on. A real candidate still gets exactly one
- * attempt, enforced atomically at the insert.
  */
 function findAttempt(assessment, email) {
+  // A demo assessment has no one-attempt rule, for anybody. Set only by
+  // scripts/seedTestAccounts.js; nothing in the product writes it.
+  if (assessment?.unlimitedAttempts) return null;
+  // Belt and braces for the named store-review addresses, which may also be
+  // sitting a real assessment during a review.
   if (isTestAccount(email)) return null;
+
   const target = String(email || '').trim().toLowerCase();
   return (assessment.sessions || []).find(
     s => String(s.candidateEmail || '').trim().toLowerCase() === target
@@ -120,6 +115,9 @@ router.get('/:id', async (req, res) => {
       position: assessment.position,
       expiresAt: assessment.expiresAt || null,
       cameraEnabled: assessment.cameraEnabled !== false,
+      // A demo assessment can be sat repeatedly. Exposed so the start screen
+      // can say so rather than showing the usual one-attempt warning.
+      unlimitedAttempts: !!assessment.unlimitedAttempts,
       // Context the candidate page uses to tailor what it says: the seniority
       // the questions were calibrated for, and whatever the recruiter typed
       // into "Instructions for Candidates" (which was previously stored and
@@ -353,14 +351,13 @@ router.post('/:id/sessions', async (req, res) => {
     // the pre-check above. If a session for this email already slipped in, this
     // returns a conflict instead of adding a second attempt.
     //
-    // A store-review account skips the uniqueness constraint — that is the
-    // whole point of it being one — and takes the plain append instead. Every
-    // other field of the session is identical, so a reviewer's attempt scores,
-    // reports and appears in the pipeline exactly like a real one.
-    const result = isTestAccount(email)
+    // A demo assessment skips the uniqueness constraint — that is the whole
+    // point of the flag — and takes the plain append instead. Every other field
+    // of the session is identical, so a test attempt scores, reports and shows
+    // up in the pipeline exactly like a real one.
+    const result = (assessment.unlimitedAttempts || isTestAccount(email))
       ? { session: await store.addSession(assessment.id, session) }
       : await store.addSessionUnique(assessment.id, session);
-
     if (result?.conflict) {
       return res.status(409).json({
         error: result.conflict.completed

@@ -16,10 +16,9 @@ export function rateLimit({ name, max, windowSeconds, keyFn, maxFn }) {
       const who = keyFn ? keyFn(req) : clientIp(req);
       const key = `ratelimit:${name}:${who}`;
 
-      // maxFn lets one preset raise its own ceiling for a specific request
-      // without loosening it for everyone. Deliberately a higher limit rather
-      // than an exemption: a bypass would be an unmetered endpoint, and this
-      // is still a bounded one.
+      // maxFn lets one preset raise its ceiling for a specific request without
+      // loosening it for everyone. Deliberately a bigger allowance rather than
+      // an exemption: a bypass would be an unmetered endpoint.
       const ceiling = maxFn ? maxFn(req) : max;
 
       const hits = await redis.incr(key);
@@ -61,22 +60,20 @@ function formatWait(seconds) {
 // Presets used across the API.
 export const authLimiter = rateLimit({ name: 'auth', max: 10, windowSeconds: 15 * 60 });
 export const signupLimiter = rateLimit({ name: 'signup', max: 5, windowSeconds: 60 * 60 });
-// A store reviewer walks the candidate flow over and over — they retry, they
-// hand the build to a colleague, the listing gets resubmitted — and five
-// requests per quarter hour is nowhere near enough for that. Worse, a review
-// farm shares outbound IPs, so several reviewers exhaust one bucket between
-// them and the app looks broken rather than rate-limited.
+// Testing the candidate flow means running it over and over, and five OTP
+// requests per quarter hour is nowhere near enough for that. Worse, the bucket
+// is keyed by IP: a review farm shares outbound addresses, so several reviewers
+// drain one bucket between them and a working app looks broken.
 //
-// So the named review addresses get a much larger allowance, not an exemption:
-// the endpoint stays metered, and the whole thing disappears the moment
-// TEST_MODE_ENABLED goes back to false.
+// The named review addresses therefore get a bucket of their own, keyed by
+// email, plus a much larger ceiling. Keyed separately in both directions — a
+// tester never eats the allowance a real candidate behind the same NAT needs,
+// and the shared counter never throttles a tester. Everyone else is unchanged.
 const REVIEW_ALLOWANCE = 200;
 
 const reviewerCeiling = (base) => (req) =>
   (isTestAccount(req.body?.candidateEmail) ? REVIEW_ALLOWANCE : base);
 
-// A separate key space for the review addresses, so their attempts and a real
-// candidate's never share a counter in either direction.
 const reviewerBucket = (req) => {
   const email = req.body?.candidateEmail;
   return isTestAccount(email)
@@ -85,18 +82,12 @@ const reviewerBucket = (req) => {
 };
 
 export const otpRequestLimiter = rateLimit({
-  name: 'otp-req',
-  max: 5,
-  windowSeconds: 15 * 60,
-  keyFn: reviewerBucket,
-  maxFn: reviewerCeiling(5),
+  name: 'otp-req', max: 5, windowSeconds: 15 * 60,
+  keyFn: reviewerBucket, maxFn: reviewerCeiling(5),
 });
 export const otpVerifyLimiter = rateLimit({
-  name: 'otp-verify',
-  max: 10,
-  windowSeconds: 15 * 60,
-  keyFn: reviewerBucket,
-  maxFn: reviewerCeiling(10),
+  name: 'otp-verify', max: 10, windowSeconds: 15 * 60,
+  keyFn: reviewerBucket, maxFn: reviewerCeiling(10),
 });
 export const runCodeLimiter = rateLimit({ name: 'run-code', max: 60, windowSeconds: 10 * 60 });
 export const generateLimiter = rateLimit({

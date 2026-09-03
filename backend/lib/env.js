@@ -3,6 +3,52 @@
 
 const REQUIRED = ['JWT_SECRET', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'];
 
+/**
+ * Reads an environment variable, tolerating a value that still has its own
+ * "KEY=" prefix stuck to the front.
+ *
+ * Hosting dashboards ask for the key and the value separately, but the thing
+ * being copied is usually a whole .env line. The result parses as a string
+ * either way, so nothing fails — the setting just silently does nothing.
+ */
+const pastedKeys = [];
+
+function readEnv(key) {
+  const raw = process.env[key];
+  if (raw === undefined) return undefined;
+
+  const value = String(raw).trim();
+  const prefix = `${key}=`;
+  if (value.startsWith(prefix)) {
+    pastedKeys.push(key);
+    return value.slice(prefix.length).trim();
+  }
+  return value;
+}
+
+/**
+ * Which variables were set with their own name still in the value.
+ *
+ * De-duplicated: a variable read more than once (the fingerprint list is read
+ * twice, for the valid and the invalid halves) must still be reported once.
+ */
+export const pastedEnvKeys = () => [...new Set(pastedKeys)];
+
+/**
+ * A boolean that accepts what people actually type.
+ *
+ * The old \`=== 'true'\` rejected "TRUE", "True", "1" and " true " alike, all of
+ * which anyone would reasonably expect to switch a flag on.
+ */
+function readBool(key, fallback = false) {
+  const value = readEnv(key);
+  if (value === undefined || value === '') return fallback;
+  return ['true', '1', 'yes', 'on'].includes(value.toLowerCase());
+}
+
+/** One SHA-256 fingerprint: 32 colon-separated hex pairs. */
+const FINGERPRINT = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
+
 export const env = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -151,11 +197,11 @@ export const env = {
   // An emailed assessment or interview link opens the Flutter app when it is
   // installed and the website when it is not. Every identifier lives here so
   // shipping a new app id is an environment change, not a code change.
-  appLinksEnabled: process.env.APP_LINKS_ENABLED === 'true',
+  appLinksEnabled: readBool('APP_LINKS_ENABLED'),
   appName: process.env.APP_NAME || 'AI4RECRUIT',
-  androidPackageName: process.env.ANDROID_PACKAGE_NAME || process.env.APP_PACKAGE_NAME || '',
+  androidPackageName: readEnv('ANDROID_PACKAGE_NAME') || readEnv('APP_PACKAGE_NAME') || '',
   iosBundleId: process.env.IOS_BUNDLE_ID || process.env.APP_BUNDLE_ID || '',
-  appScheme: process.env.APP_SCHEME || '',
+  appScheme: readEnv('APP_SCHEME') || '',
   // Universal / App Links host, when the app claims https links directly.
   appLinkHost: process.env.APP_LINK_HOST || '',
   playStoreUrl: process.env.PLAY_STORE_URL || '',
@@ -165,8 +211,14 @@ export const env = {
     ? process.env.APP_LINK_DEFAULT
     : 'ask',
   // Digital Asset Links / AASA verification material, served from /.well-known.
-  androidSha256Fingerprints: (process.env.ANDROID_SHA256_FINGERPRINTS || '')
-    .split(',').map(s => s.trim()).filter(Boolean),
+  // Invalid entries are dropped rather than published: assetlinks.json with a
+  // malformed fingerprint in it is worse than one without, because Android
+  // caches a failed verification.
+  androidSha256Fingerprints: (readEnv('ANDROID_SHA256_FINGERPRINTS') || '')
+    .split(',').map(s => s.trim()).filter(s => FINGERPRINT.test(s)),
+  // Kept separately so the boot check can say what was rejected and why.
+  androidFingerprintsRejected: (readEnv('ANDROID_SHA256_FINGERPRINTS') || '')
+    .split(',').map(s => s.trim()).filter(s => s && !FINGERPRINT.test(s)),
   iosTeamId: process.env.IOS_TEAM_ID || '',
 };
 
@@ -278,6 +330,21 @@ export function envWarnings() {
   }
   if (env.planGraceDays < 0 || !Number.isFinite(env.planGraceDays)) {
     warn.push('PLAN_GRACE_DAYS is not a valid number of days — expired accounts will not be suspended predictably.');
+  }
+  if (pastedEnvKeys().length) {
+    warn.push(
+      `These variables still had their own name inside the value and were repaired: `
+      + `${pastedEnvKeys().join(', ')}. It usually means a whole "KEY=value" line was `
+      + `pasted into a dashboard's value box. Fix them at the source.`
+    );
+  }
+  if (env.androidFingerprintsRejected.length) {
+    warn.push(
+      `ANDROID_SHA256_FINGERPRINTS has ${env.androidFingerprintsRejected.length} unusable `
+      + `entr${env.androidFingerprintsRejected.length === 1 ? 'y' : 'ies'} — a fingerprint must be `
+      + `32 colon-separated hex pairs. Got: "${env.androidFingerprintsRejected[0].slice(0, 60)}". `
+      + `Android App Links cannot verify until this is right.`
+    );
   }
   if (env.appLinksEnabled && !env.appScheme && !env.appLinkHost) {
     warn.push('APP_LINKS_ENABLED is true but neither APP_SCHEME nor APP_LINK_HOST is set — emailed links will always open the website.');

@@ -15,7 +15,9 @@
 // the admin panel so an operator can see the deployment's real state without
 // shell access.
 
-import { env, primaryFrontendUrl, brandLogoUrl, allowedOrigins, isProd } from './env.js';
+import {
+  env, primaryFrontendUrl, brandLogoUrl, allowedOrigins, isProd, pastedEnvKeys,
+} from './env.js';
 import { appLinksReady } from './env.js';
 import { mailerConfigured } from '../mailer.js';
 import { logoStatus } from './brandAsset.js';
@@ -131,6 +133,58 @@ export function diagnose() {
       'Only one origin is allowed by CORS',
       `Just ${allowedOrigins[0]}. A second deployment (a preview, or the app's own host) will be refused.`,
       'Add it to FRONTEND_URL as a comma-separated entry. The FIRST entry is the one used in emails.',
+    ));
+  }
+
+  /* ── Values pasted with their own key still attached ─────────────────── */
+  // Its own finding because the symptom is never an error — the setting simply
+  // does nothing, and the feature looks broken instead of misconfigured.
+  const pasted = pastedEnvKeys();
+  if (pasted.length) {
+    findings.push(fail(
+      'env.pasted',
+      `${pasted.length} setting(s) had their own name inside the value`,
+      `${pasted.join(', ')} were set to "KEY=value" instead of "value" — the whole .env line was `
+      + 'pasted into a dashboard value box. They have been repaired in memory, but the stored '
+      + 'values are still wrong.',
+      'Edit each one in the host dashboard so the value contains only the value.',
+    ));
+  }
+
+  /* ── Android App Links fingerprints ──────────────────────────────────── */
+  if (env.androidFingerprintsRejected.length) {
+    findings.push(fail(
+      'applinks.fingerprint',
+      'A signing fingerprint is malformed and was dropped',
+      `Rejected: "${env.androidFingerprintsRejected[0].slice(0, 60)}". A fingerprint is 32 `
+      + 'colon-separated hex pairs. assetlinks.json is served without it, so Android cannot '
+      + 'verify the app and every https link opens the browser.',
+      'keytool -list -v -keystore <your.keystore> -alias <alias>  — copy the SHA-256 line only.',
+    ));
+  } else if (env.appLinksEnabled && !env.androidSha256Fingerprints.length) {
+    findings.push(warn(
+      'applinks.fingerprint',
+      'No Android signing fingerprint is configured',
+      'Without one, assetlinks.json cannot be served and Android will not open https links in '
+      + 'the app directly — the chooser page still works, but the seamless path does not.',
+      'Set ANDROID_SHA256_FINGERPRINTS from your upload key.',
+    ));
+  }
+
+  // assetlinks.json has to be served, as JSON, by the SAME host the links use.
+  // Ours is served by this API and proxied by the web app — but if the links
+  // point at a host neither of those covers, Android fetches HTML and the
+  // verification fails permanently (it caches the failure).
+  if (env.appLinksEnabled && env.androidSha256Fingerprints.length && looksLikePathHosted(primaryFrontendUrl)) {
+    let host = primaryFrontendUrl;
+    try { host = new URL(primaryFrontendUrl).origin; } catch { /* keep as-is */ }
+    findings.push(warn(
+      'applinks.assetlinks',
+      'Android will look for assetlinks.json on a host that may not serve it',
+      `Links are built from ${primaryFrontendUrl}, so Android fetches ${host}/.well-known/assetlinks.json `
+      + '— always at the domain root, never under a sub-path. If that returns HTML, App Links '
+      + 'verification fails and Android caches the failure.',
+      `Check ${host}/.well-known/assetlinks.json returns application/json, or point links at a host that serves it.`,
     ));
   }
 
