@@ -34,6 +34,18 @@ export default function TakeAssessment() {
   const [answers, setAnswers] = useState([]);
   const [selected, setSelected] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
+  // Reported by ProctorCam. 'disabled' when the recruiter turned proctoring
+  // off, in which case nothing here gates on it.
+  const [cameraStatus, setCameraStatus] = useState('starting');
+
+  // The clock stops while the camera gate is covering the questions. Blocking
+  // the screen and running the timer anyway would take time off a candidate
+  // for a camera fault rather than for thinking.
+  const cameraBlocking =
+    assessment?.cameraEnabled !== false
+    && cameraStatus !== 'live'
+    && cameraStatus !== 'starting'
+    && cameraStatus !== 'disabled';
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -196,8 +208,16 @@ export default function TakeAssessment() {
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
+      {/* requireCamera: a webcam-proctored assessment does not continue
+          without the webcam. See components/ProctorCam.jsx. */}
       {sessionId && (
-        <ProctorCam assessmentId={id} sessionId={sessionId} cameraEnabled={assessment.cameraEnabled !== false} />
+        <ProctorCam
+          assessmentId={id}
+          sessionId={sessionId}
+          cameraEnabled={assessment.cameraEnabled !== false}
+          requireCamera={assessment.cameraEnabled !== false}
+          onStatusChange={setCameraStatus}
+        />
       )}
       {/* Top bar. The role is named here too — a candidate landing mid-test
           should never have to wonder which assessment they are sitting. */}
@@ -244,6 +264,7 @@ export default function TakeAssessment() {
                 key={`${topicIndex}-${questionIndex}`}
                 seconds={timePerQuestion}
                 onExpire={handleTimerExpire}
+                paused={cameraBlocking}
               />
             </div>
 

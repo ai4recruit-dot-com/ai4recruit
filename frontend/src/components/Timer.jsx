@@ -17,7 +17,15 @@ function clockFace(seconds) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-export default function Timer({ seconds, onExpire, key: resetKey }) {
+/**
+ * `paused` stops the clock without resetting it.
+ *
+ * Added for the camera gate: when proctoring loses the camera the questions are
+ * covered, and running the clock behind a screen the candidate cannot answer
+ * through would charge them for a fault that is not theirs. Defaults to false,
+ * so every existing use ticks exactly as before.
+ */
+export default function Timer({ seconds, onExpire, paused = false, key: resetKey }) {
   const [remaining, setRemaining] = useState(seconds);
   const intervalRef = useRef(null);
   const expiredRef = useRef(false);
@@ -25,7 +33,11 @@ export default function Timer({ seconds, onExpire, key: resetKey }) {
   useEffect(() => {
     setRemaining(seconds);
     expiredRef.current = false;
+  }, [seconds, resetKey]);
+
+  useEffect(() => {
     clearInterval(intervalRef.current);
+    if (paused) return undefined;
 
     intervalRef.current = setInterval(() => {
       setRemaining(prev => {
@@ -42,7 +54,7 @@ export default function Timer({ seconds, onExpire, key: resetKey }) {
     }, 1000);
 
     return () => clearInterval(intervalRef.current);
-  }, [seconds, resetKey]);
+  }, [seconds, resetKey, paused, onExpire]);
 
   const progress = seconds > 0 ? remaining / seconds : 0;
   const dashOffset = CIRCUMFERENCE * (1 - progress);

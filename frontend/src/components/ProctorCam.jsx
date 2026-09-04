@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { candidateAPI } from '../api.js';
-import { AlertIcon } from './ui.jsx';
+import { AlertIcon, CameraOffIcon } from './ui.jsx';
 import { requestCameraStream, cameraFailure } from '../lib/camera.js';
 
 /**
@@ -58,7 +58,29 @@ function drawFaceBox(canvas, video, box, color) {
   ctx.strokeRect(box.x * scale + ox, box.y * scale + oy, box.width * scale, box.height * scale);
 }
 
-export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = true }) {
+/**
+ * `requireCamera` turns proctoring from advisory into a gate.
+ *
+ * This component's original contract was that it warns and records but never
+ * blocks. That is the right default for a nudge, and the wrong one for a
+ * proctored exam: allow the camera at the consent screen, revoke it once the
+ * questions load, and the rest of the attempt was unwatched. The events were
+ * recorded, but the paper still got answered.
+ *
+ * With `requireCamera`, losing the camera covers the questions until it comes
+ * back. Off by default, so nothing that mounts this today changes behaviour.
+ *
+ * `onStatusChange` reports 'starting' | 'requesting' | 'live' | 'denied' so the
+ * page can pause its clock — blocking the screen while the timer runs would
+ * charge the candidate for a fault that is not theirs.
+ */
+export default function ProctorCam({
+  assessmentId,
+  sessionId,
+  cameraEnabled = true,
+  requireCamera = false,
+  onStatusChange,
+}) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   // Why the camera is not running, when it is not. Null while it is fine.
@@ -106,6 +128,12 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
 
   // Kept current so requestCamera, which is defined earlier, can reach it.
   useEffect(() => { reportViolationRef.current = reportViolation; }, [reportViolation]);
+
+  // Tell the page, so it can pause a timer it would otherwise run behind a
+  // screen the candidate cannot answer through.
+  useEffect(() => {
+    onStatusChange?.(cameraEnabled ? status : 'disabled');
+  }, [status, cameraEnabled, onStatusChange]);
 
   // Auto-dismiss the warning banner.
   useEffect(() => {
@@ -386,9 +414,62 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
         </div>
       )}
 
-      {/* Camera trouble. Above the widget rather than inside it, because a
-          message nobody can read is not a message. */}
-      {cameraEnabled && status === 'denied' && cameraError && !errorDismissed && (
+      {/* The gate. Covers the questions while the camera is not running, for a
+          proctored assessment that asked for one. */}
+      {cameraEnabled && requireCamera && status !== 'live' && status !== 'starting' && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-ink-900/80 px-4 backdrop-blur-sm"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="camera-gate-title"
+        >
+          <div className="w-full max-w-md rounded-card bg-white p-6 shadow-lg">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-warn-50 text-warn-600">
+              <CameraOffIcon className="h-5 w-5" />
+            </span>
+
+            <h2 id="camera-gate-title" className="mt-4 font-display text-lg font-semibold text-ink-900">
+              {status === 'requesting'
+                ? 'Waiting for camera permission'
+                : cameraError?.title || 'Camera access is required'}
+            </h2>
+
+            <p className="mt-2 text-sm leading-relaxed text-ink-600 text-pretty">
+              {status === 'requesting'
+                ? 'Your browser is asking for permission. Choose Allow to carry on.'
+                : cameraError?.detail
+                  || 'This assessment is webcam-proctored, so it cannot continue without a camera.'}
+            </p>
+
+            <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-xs leading-relaxed text-ink-600">
+              Your timer is paused while this is open. The assessment continues as soon as the camera
+              is back.
+            </p>
+
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              {cameraError?.canRetry !== false && (
+                <button
+                  type="button"
+                  onClick={requestCamera}
+                  disabled={status === 'requesting'}
+                  className="btn-primary flex-1 justify-center disabled:opacity-60"
+                >
+                  {status === 'requesting' ? 'Asking…' : 'Allow camera'}
+                </button>
+              )}
+            </div>
+
+            <p className="mt-4 text-xs text-ink-400 text-pretty">
+              Stuck? Reply to your invitation email and the recruiter can switch proctoring off or
+              send a fresh invitation.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Camera trouble, when it is only advisory. Above the widget rather than
+          inside it, because a message nobody can read is not a message. */}
+      {cameraEnabled && !requireCamera && status === 'denied' && cameraError && !errorDismissed && (
         <div
           role="alert"
           className="fixed bottom-4 left-4 right-4 z-[55] sm:left-auto sm:right-4 sm:w-80"

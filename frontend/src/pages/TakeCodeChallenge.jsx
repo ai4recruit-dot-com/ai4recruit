@@ -11,14 +11,18 @@ import { formatRole, pluralize } from '../lib/assessmentInfo.js';
 
 const PHASE = { LOADING: 'loading', CHALLENGE: 'challenge', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
 
-function CountdownTimer({ totalSeconds, onExpire }) {
+// `paused` holds the countdown where it is, for the camera gate: covering the
+// questions while the clock keeps running would charge the candidate for a
+// camera fault rather than for thinking.
+function CountdownTimer({ totalSeconds, onExpire, paused = false }) {
   const [remaining, setRemaining] = useState(totalSeconds);
 
   useEffect(() => {
-    if (remaining <= 0) { onExpire(); return; }
+    if (remaining <= 0) { onExpire(); return undefined; }
+    if (paused) return undefined;
     const t = setTimeout(() => setRemaining(r => r - 1), 1000);
     return () => clearTimeout(t);
-  }, [remaining]);
+  }, [remaining, paused]);
 
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;
@@ -53,6 +57,17 @@ export default function TakeCodeChallenge() {
   const assessment = state?.assessment || (() => {
     try { return JSON.parse(sessionStorage.getItem(`assessment_${id}`)); } catch { return null; }
   })();
+
+  // Reported by ProctorCam. 'disabled' when the recruiter turned proctoring
+  // off, in which case nothing here gates on it.
+  const [cameraStatus, setCameraStatus] = useState('starting');
+
+  // The clock stops while the camera gate covers the editor.
+  const cameraBlocking =
+    assessment?.cameraEnabled !== false
+    && cameraStatus !== 'live'
+    && cameraStatus !== 'starting'
+    && cameraStatus !== 'disabled';
 
   const [phase, setPhase] = useState(PHASE.LOADING);
   const [topicIndex, setTopicIndex] = useState(0);
@@ -216,8 +231,16 @@ export default function TakeCodeChallenge() {
 
   return (
     <div className="h-screen flex flex-col bg-ink-900 overflow-hidden">
+      {/* requireCamera: a webcam-proctored assessment does not continue
+          without the webcam. See components/ProctorCam.jsx. */}
       {sessionId && (
-        <ProctorCam assessmentId={id} sessionId={sessionId} cameraEnabled={assessment.cameraEnabled !== false} />
+        <ProctorCam
+          assessmentId={id}
+          sessionId={sessionId}
+          cameraEnabled={assessment.cameraEnabled !== false}
+          requireCamera={assessment.cameraEnabled !== false}
+          onStatusChange={setCameraStatus}
+        />
       )}
       {/* Header */}
       <header className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-ink-700 bg-ink-800 px-4 py-2">
@@ -256,6 +279,7 @@ export default function TakeCodeChallenge() {
           <CountdownTimer
             totalSeconds={topicData.timeLimit || 45 * 60}
             onExpire={handleSubmitAll}
+            paused={cameraBlocking}
           />
           <button
             onClick={handleSubmitAll}
