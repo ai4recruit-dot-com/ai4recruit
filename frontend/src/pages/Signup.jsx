@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { authAPI, errorMessage } from '../api.js';
-import { saveAuth } from '../lib/auth.js';
+import { saveAuth, isLoggedIn } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
 import { useSeo } from '../lib/seo.js';
 import SupportWidget from '../components/support/SupportWidget.jsx';
@@ -35,6 +35,14 @@ const INCLUDED = [
 
 export default function Signup() {
   const navigate = useNavigate();
+  // Already signed in? The form cannot do anything useful, so hand them to
+  // their dashboard instead of showing it. Read once: it only has to be true
+  // on arrival.
+  const [alreadySignedIn] = useState(() => isLoggedIn());
+
+  useEffect(() => {
+    if (alreadySignedIn) navigate('/recruiter', { replace: true });
+  }, [alreadySignedIn, navigate]);
 
   useSeo({
     title: 'Create an account',
@@ -109,9 +117,9 @@ export default function Signup() {
   }
 
   return (
-    <div className="grid min-h-screen bg-paper lg:grid-cols-2">
-      <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-16">
-        <div className="mx-auto w-full max-w-md">
+    <div className="grid min-h-screen bg-paper lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
+      <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-14 xl:px-16">
+        <div className="mx-auto w-full max-w-[27rem]">
           <Logo size="md" className="mb-10" />
 
           <h1 className="font-display text-2xl font-semibold text-ink-900">Create your account</h1>
@@ -231,23 +239,45 @@ export default function Signup() {
         </div>
       </div>
 
-      <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-16">
+      <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-14 xl:px-20">
         <div className="pointer-events-none absolute inset-0 bg-dots opacity-40" aria-hidden="true" />
+        {/* A soft anchor behind the panel, so the column has depth rather than
+            being a flat white half. */}
+        <div
+          className="pointer-events-none absolute -right-24 top-1/2 h-[26rem] w-[26rem] -translate-y-1/2 rounded-full bg-cobalt-400/10 blur-3xl"
+          aria-hidden="true"
+        />
+
         <div className="relative max-w-md">
-          <p className="eyebrow">Included on the free plan</p>
-          <ul className="mt-5 space-y-3">
-            {INCLUDED.map(item => (
-              <li key={item} className="flex items-start gap-2.5 text-ink-700">
-                <CheckIcon className="mt-1 flex-shrink-0 text-pass-600" />
-                <span className="text-pretty">{item}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-8 text-sm text-ink-500 text-pretty">
-            {brand.name} publishes its full scoring and fairness method, including its limitations.
+          <p className="eyebrow">Start free</p>
+          <p className="mt-4 font-display text-2xl font-semibold leading-snug tracking-[-0.02em] text-ink-900 text-balance">
+            Know more before you interview.
           </p>
-          <Link to="/transparency" className="mt-3 inline-flex text-sm font-medium text-cobalt-700 hover:underline">
-            Read the method →
+          <p className="mt-3 text-ink-600 text-pretty">
+            Create role-specific assessments, run them proctored in the browser, and shortlist on
+            evidence rather than a CV.
+          </p>
+
+          <div className="mt-8 border-t border-ink-100 pt-6">
+            <p className="font-mono text-2xs font-semibold uppercase tracking-eyebrow text-ink-400">
+              Included on the free plan
+            </p>
+            <ul className="mt-4 space-y-3">
+              {INCLUDED.map(item => (
+                <li key={item} className="flex items-start gap-2.5 text-sm text-ink-700">
+                  <CheckIcon className="mt-0.5 flex-shrink-0 text-pass-600" />
+                  <span className="text-pretty">{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="mt-8 text-sm text-ink-500 text-pretty">
+            No card required. {brand.name} publishes its full scoring and fairness method, including
+            its limitations.
+          </p>
+          <Link to="/privacy" className="mt-3 inline-flex text-sm font-medium text-cobalt-700 hover:underline">
+            Read our privacy policy →
           </Link>
         </div>
       </aside>

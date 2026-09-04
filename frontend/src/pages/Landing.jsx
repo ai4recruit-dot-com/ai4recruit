@@ -7,6 +7,7 @@ import SupportWidget from '../components/support/SupportWidget.jsx';
 import {
   Logo, Badge, Meter, ArrowRightIcon, CheckIcon,
   ShieldIcon, CameraIcon, SparkIcon, ClockIcon,
+  FileTextIcon, UsersIcon, ClipboardIcon, MailIcon, ListIcon, AlertIcon,
 } from '../components/ui.jsx';
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -182,37 +183,103 @@ function Scorecard() {
 
 /* ────────────────────────────────────────────────────────────────────────── */
 
+/* What hiring feels like without this, in the words the design uses. */
+const PAIN_POINTS = [
+  { Icon: FileTextIcon, label: 'Too many\napplications' },
+  { Icon: ClockIcon, label: 'Hours spent in\nscreening & interviews' },
+  { Icon: UsersIcon, label: 'Inconsistent\nevaluation' },
+  { Icon: AlertIcon, label: 'Uncertain hiring\ndecisions' },
+];
+
 const STEPS = [
   {
-    title: 'Describe the role',
-    body: 'Job title, seniority, and the topics that matter. Questions are generated for that specific role, not pulled from a puzzle bank.',
+    Icon: ClipboardIcon,
+    title: 'Tell Us About the Role',
+    body: 'Define the position you\u2019re hiring for and the key skills and competencies required.',
   },
   {
-    title: 'Send one link',
-    body: 'Candidates verify their email with a code, grant camera access, and answer in the browser. Each question is timed and submits itself.',
+    Icon: SparkIcon,
+    title: 'Generate Assessment',
+    body: 'AI4RECRUIT creates a role-specific assessment tailored to the skills that matter.',
   },
   {
-    title: 'Read the evidence',
-    body: 'Scores per topic, the reasoning behind every wrong answer, integrity flags, and a PDF you can forward to the hiring manager.',
+    Icon: MailIcon,
+    title: 'Invite Candidates',
+    body: 'Send assessment invites to your candidates. They can complete it online from any device.',
+  },
+  {
+    Icon: ListIcon,
+    title: 'Review Results',
+    body: 'Get detailed scores, answer analysis and reasoning to identify the best candidates.',
   },
 ];
 
 const DIFFERENTIATORS = [
   {
-    Icon: SparkIcon,
-    title: 'Questions about the actual job',
-    body: 'You set the seniority and the focus area, and get questions calibrated to them. Nobody inverts a binary tree to prove they can maintain a Rails app.',
+    Icon: CheckIcon,
+    title: 'Role-Focused Assessments',
+    body: 'Assess candidates on the actual skills required for the role.',
   },
   {
-    Icon: CameraIcon,
-    title: 'Proctoring without a plugin',
-    body: 'Email verification, periodic webcam snapshots, and tab-switch tracking, all in the browser. Flags are reported as counts, never as a verdict.',
+    Icon: SparkIcon,
+    title: 'AI-Assisted Creation',
+    body: 'Create relevant assessments in minutes, not hours.',
   },
   {
     Icon: ShieldIcon,
-    title: 'A fairness method you can read',
-    body: 'The scoring rubric, the bias audit, and its limitations are published in full. Every assessment can export an AI disclosure document.',
+    title: 'Online & Proctored Assessments',
+    body: 'Secure browser-based assessments with proctoring.',
   },
+  {
+    Icon: FileTextIcon,
+    title: 'Detailed Insights',
+    body: 'Scores with reasoning behind every answer for better decisions.',
+  },
+  {
+    Icon: UsersIcon,
+    title: 'Consistent Evaluation',
+    body: 'Standardize your screening process across your team.',
+  },
+  {
+    Icon: ClockIcon,
+    title: 'Save Time & Reduce Cost',
+    body: 'Shortlist faster and interview only the right candidates.',
+  },
+];
+
+/* The four audiences the product is positioned for. */
+const AUDIENCES = [
+  {
+    Icon: UsersIcon,
+    tone: 'text-cobalt-600 bg-cobalt-50',
+    title: 'HR Teams',
+    body: 'Improve consistency and reduce time spent on early-stage screening.',
+  },
+  {
+    Icon: ClipboardIcon,
+    tone: 'text-pass-600 bg-pass-50',
+    title: 'Recruitment Agencies',
+    body: 'Screen more candidates efficiently and deliver better shortlists to your clients.',
+  },
+  {
+    Icon: ListIcon,
+    tone: 'text-warn-600 bg-warn-50',
+    title: 'Growing Companies',
+    body: 'Build a structured hiring process without a large internal recruitment team.',
+  },
+  {
+    Icon: SparkIcon,
+    tone: 'text-fail-600 bg-fail-50',
+    title: 'Hiring Managers',
+    body: 'Spend your interview time with candidates who\u2019ve already proven their capability.',
+  },
+];
+
+/* The three promises under the hero headline. */
+const HERO_POINTS = [
+  'Assess skills that matter for the role',
+  'Online assessments with proctoring',
+  'Clear scores with reasoning for every answer',
 ];
 
 /*
@@ -248,8 +315,9 @@ const HOME_JSON_LD = {
         question: 'What happens if a subscription payment is missed?',
         answer:
           'The plan expires at the end of the paid period and a grace period begins, during which everything '
-          + 'still works and reminders are sent. If the grace period ends without payment, the account is '
-          + 'deactivated and sign-in stops working. Nothing is deleted.',
+          + 'still works and reminders are sent. If the grace period ends without payment, the account becomes '
+          + 'read-only: you can still sign in, read everything and pay, but creating assessments and inviting '
+          + 'candidates pause until an administrator reactivates it. Nothing is deleted.',
       },
       {
         question: 'How do I reactivate a deactivated account?',
@@ -270,6 +338,12 @@ const HOME_JSON_LD = {
 
 export default function Landing() {
   const signedIn = isLoggedIn();
+
+  // "Start Hiring Smarter" means different things to the two people who click
+  // it. A customer already has an account, so it is the way back into their
+  // dashboard; a visitor does not, so it is the plans page — signup lives on
+  // the other side of choosing one.
+  const ctaHref = signedIn ? '/recruiter' : '/pricing';
 
   useSeo({
     // The home page title carries the brand already, so useSeo leaves it alone
@@ -295,13 +369,10 @@ export default function Landing() {
           <Logo />
           <nav className="flex items-center gap-1 sm:gap-2">
             <Link to="/pricing" className="btn-ghost">Plans</Link>
-            {signedIn ? (
-              <Link to="/recruiter" className="btn-primary btn-sm sm:px-5 sm:py-2.5 sm:text-sm">
-                Open dashboard
-              </Link>
-            ) : (
-              <Link to="/login" className="btn-ghost">Sign in</Link>
-            )}
+            {!signedIn && <Link to="/login" className="btn-ghost">Log in</Link>}
+            <Link to={ctaHref} className="btn-primary btn-sm sm:px-5 sm:py-2.5 sm:text-sm">
+              Start Hiring Smarter
+            </Link>
           </nav>
         </div>
       </header>
@@ -322,31 +393,53 @@ export default function Landing() {
 
           <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-16 lg:py-24">
             <div className="animate-fade-up">
-              <p className="eyebrow">Technical hiring assessments</p>
-              <h1 className="mt-4 font-display text-4xl font-semibold leading-[1.05] tracking-[-0.03em] text-ink-900 text-balance sm:text-5xl lg:text-[3.5rem]">
-                A technical score you can defend.
+              <h1 className="font-display text-4xl font-semibold leading-[1.05] tracking-[-0.03em] text-ink-900 text-balance sm:text-5xl lg:text-[3.5rem]">
+                Know More.
+                <span className="mt-1 block text-cobalt-600">Before You Interview.</span>
               </h1>
               <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-600 text-pretty">
-                {brand.name} generates assessments for the role you are actually hiring for, runs
-                them proctored in the browser, and returns a score with the reasoning behind every
-                answer attached.
+                {brand.name} helps you create role-specific assessments, evaluate candidates online,
+                and shortlist the right people with confidence.
               </p>
 
-              {signedIn && (
-                <div className="mt-8 flex flex-wrap items-center gap-3">
-                  <Link to="/recruiter" className="btn-primary btn-lg">
-                    Open dashboard <ArrowRightIcon />
-                  </Link>
-                </div>
-              )}
-
-              <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-500">
-                {['No card required', 'Pricing published', 'Candidate data exportable'].map(item => (
-                  <li key={item} className="flex items-center gap-1.5">
-                    <CheckIcon className="text-pass-600" /> {item}
+              <ul className="mt-7 space-y-2.5 text-ink-700">
+                {HERO_POINTS.map(item => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <CheckIcon className="mt-1 flex-shrink-0 text-pass-600" />
+                    <span className="text-pretty">{item}</span>
                   </li>
                 ))}
               </ul>
+
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <Link to={ctaHref} className="btn-primary btn-lg justify-center">
+                  Start Hiring Smarter <ArrowRightIcon />
+                </Link>
+                <Link to="/pricing" className="btn-secondary btn-lg justify-center">
+                  View Plans &amp; Pricing
+                </Link>
+              </div>
+
+              <div className="mt-8 flex items-center gap-3">
+                {/* Four overlapping initials rather than stock headshots: a
+                    photo of someone who is not a customer is a lie, and this
+                    says the same thing without telling one. */}
+                <span className="flex -space-x-2" aria-hidden="true">
+                  {['A', 'M', 'S', 'K'].map((letter, i) => (
+                    <span
+                      key={letter}
+                      className={`grid h-8 w-8 place-items-center rounded-full border-2 border-paper font-mono text-2xs font-semibold text-white ${
+                        ['bg-cobalt-600', 'bg-ink-500', 'bg-pass-600', 'bg-warn-600'][i]
+                      }`}
+                    >
+                      {letter}
+                    </span>
+                  ))}
+                </span>
+                <p className="text-sm leading-snug text-ink-500 text-pretty">
+                  Trusted by HR teams and recruiters<br className="hidden sm:inline" /> to make better hiring decisions
+                </p>
+              </div>
             </div>
 
             <div className="flex justify-center lg:justify-end">
@@ -355,52 +448,134 @@ export default function Landing() {
           </div>
         </section>
 
+        {/* ── The problem, named ── */}
+        <section className="border-b border-ink-100 bg-white">
+          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:py-16">
+            <div className="grid gap-10 lg:grid-cols-[minmax(0,22rem)_1fr] lg:items-center lg:gap-14">
+              <div className="flex items-start gap-4">
+                <span className="grid h-14 w-14 flex-shrink-0 place-items-center rounded-full bg-cobalt-50 text-cobalt-600">
+                  <UsersIcon className="h-6 w-6" />
+                </span>
+                <div>
+                  <h2 className="font-display text-2xl font-semibold leading-tight tracking-[-0.02em] text-ink-900 text-balance sm:text-[1.75rem]">
+                    Hiring Shouldn&rsquo;t<br />Feel Like Guesswork
+                  </h2>
+                  <p className="mt-3 text-sm leading-relaxed text-ink-600 text-pretty">
+                    Resumes don&rsquo;t always reflect real capability. Interviews take too much time.
+                    Generic tests don&rsquo;t match the role. Great candidates get missed. Wrong hires
+                    are costly.
+                  </p>
+                </div>
+              </div>
+
+              {/* Four costs of the status quo, divided rather than boxed —
+                  they are one idea in four parts, not four features. */}
+              <ul className="grid grid-cols-2 gap-y-8 lg:grid-cols-4 lg:divide-x lg:divide-ink-100">
+                {PAIN_POINTS.map(({ Icon, label }) => (
+                  <li key={label} className="flex flex-col items-center px-2 text-center lg:px-4">
+                    <Icon className="h-7 w-7 text-cobalt-500" />
+                    <p className="mt-3 text-sm leading-snug text-ink-600">
+                      {label.split('\n').map((line, i) => (
+                        <span key={line} className="block">{line}</span>
+                      ))}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        {/* ── The turn ── */}
+        <section className="border-b border-ink-100 bg-cobalt-50/60">
+          <div className="mx-auto max-w-3xl px-4 py-12 text-center sm:px-6">
+            <p className="font-display text-xl font-semibold leading-snug tracking-[-0.02em] text-ink-900 text-balance sm:text-2xl">
+              {brand.name} adds clarity to your hiring process.
+              <span className="mt-1 block text-cobalt-700">
+                So you can focus on the right candidates.
+              </span>
+            </p>
+          </div>
+        </section>
+
         {/* ── How it works. Numbered because it is genuinely a sequence. ── */}
         <section className="border-b border-ink-100">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-            <div className="max-w-2xl">
-              <p className="eyebrow">How it works</p>
-              <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.02em] text-ink-900">
-                Three steps, one link
-              </h2>
-            </div>
+            <h2 className="text-center font-display text-3xl font-semibold tracking-[-0.02em] text-ink-900">
+              How {brand.name} Works
+            </h2>
 
-            <ol className="mt-10 grid gap-8 sm:grid-cols-3 sm:gap-6">
-              {STEPS.map((step, i) => (
-                <li key={step.title} className="relative">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-sm font-medium text-cobalt-600 tabular-nums">
-                      {String(i + 1).padStart(2, '0')}
+            <ol className="mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
+              {STEPS.map(({ Icon, title, body }, i) => (
+                <li key={title} className="relative flex flex-col items-center text-center">
+                  {/* The connector belongs between steps, so the last one does
+                      not trail a line into nothing. */}
+                  {i < STEPS.length - 1 && (
+                    <span
+                      className="pointer-events-none absolute left-[calc(50%+3.5rem)] right-[calc(-50%+3.5rem)] top-9 hidden border-t border-dashed border-ink-200 lg:block"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative grid h-[4.5rem] w-[4.5rem] place-items-center rounded-full bg-cobalt-50 text-cobalt-600">
+                    <Icon className="h-7 w-7" />
+                  </span>
+                  <span className="mt-4 inline-flex items-center gap-2">
+                    <span className="grid h-5 w-5 place-items-center rounded-full bg-cobalt-600 font-mono text-[10px] font-semibold text-white tabular-nums">
+                      {i + 1}
                     </span>
-                    <span className="h-px flex-1 bg-ink-100" aria-hidden="true" />
-                  </div>
-                  <h3 className="mt-4 font-display text-lg font-semibold text-ink-900">{step.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-ink-600 text-pretty">{step.body}</p>
+                    <h3 className="font-display text-base font-semibold text-ink-900">{title}</h3>
+                  </span>
+                  <p className="mt-2 max-w-[16rem] text-sm leading-relaxed text-ink-600 text-pretty">
+                    {body}
+                  </p>
                 </li>
               ))}
             </ol>
           </div>
         </section>
 
-        {/* ── Differentiators ── */}
+        {/* ── Why choose ── */}
         <section className="border-b border-ink-100 bg-white">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-            <div className="max-w-2xl">
-              <p className="eyebrow">Why this instead</p>
-              <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.02em] text-ink-900 text-balance">
-                Built for the part of hiring that has to hold up later
-              </h2>
-              <p className="mt-4 text-ink-600 text-pretty">
-                A rejected candidate can ask why. A hiring manager can disagree with a score. Both
-                conversations go better when the assessment kept its receipts.
-              </p>
-            </div>
+            <h2 className="text-center font-display text-3xl font-semibold tracking-[-0.02em] text-ink-900">
+              Why Choose <span className="text-cobalt-600">{brand.name}</span>?
+            </h2>
 
-            <div className="mt-10 grid gap-6 md:grid-cols-3">
+            {/* Divided rather than carded: six boxes in a row reads as a
+                specification sheet, and these are meant to be scanned. */}
+            <div className="mt-12 grid gap-y-10 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-0 lg:divide-x lg:divide-ink-100">
               {DIFFERENTIATORS.map(({ Icon, title, body }) => (
-                <div key={title} className="group rounded-card border border-ink-100 bg-paper p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-ink-200 hover:shadow-md">
-                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-cobalt-50 text-cobalt-600 transition-colors duration-200 group-hover:bg-cobalt-100">
-                    <Icon />
+                <div key={title} className="flex flex-col items-center px-6 text-center">
+                  <span className="grid h-12 w-12 place-items-center rounded-xl bg-cobalt-50 text-cobalt-600">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <h3 className="mt-4 font-display text-base font-semibold text-ink-900 text-balance">
+                    {title}
+                  </h3>
+                  <p className="mt-2 max-w-[15rem] text-sm leading-relaxed text-ink-600 text-pretty">
+                    {body}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ── Who it is for ── */}
+        <section className="border-b border-ink-100">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+            <h2 className="text-center font-display text-3xl font-semibold tracking-[-0.02em] text-ink-900">
+              Built for People Who Hire
+            </h2>
+
+            <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {AUDIENCES.map(({ Icon, tone, title, body }) => (
+                <div
+                  key={title}
+                  className="group rounded-card border border-ink-100 bg-white p-6 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-ink-200 hover:shadow-md"
+                >
+                  <span className={`mx-auto grid h-12 w-12 place-items-center rounded-xl ${tone}`}>
+                    <Icon className="h-5 w-5" />
                   </span>
                   <h3 className="mt-4 font-display text-base font-semibold text-ink-900">{title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-ink-600 text-pretty">{body}</p>
@@ -416,15 +591,18 @@ export default function Landing() {
             Run your first assessment this afternoon
           </h2>
           <p className="mx-auto mt-4 max-w-lg text-ink-600 text-pretty">
-            Add a role and its topics, and send the link.
+            Add a role and its topics, and send the link. The Starter plan is free and needs no card.
           </p>
-          {signedIn && (
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <Link to="/recruiter" className="btn-primary btn-lg">
-                Open dashboard <ArrowRightIcon />
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
+            <Link to={ctaHref} className="btn-primary btn-lg justify-center">
+              {signedIn ? 'Open dashboard' : 'Start Hiring Smarter'} <ArrowRightIcon />
+            </Link>
+            {!signedIn && (
+              <Link to="/signup" className="btn-secondary btn-lg justify-center">
+                Create a free account
               </Link>
-            </div>
-          )}
+            )}
+          </div>
         </section>
       </main>
 
@@ -434,7 +612,11 @@ export default function Landing() {
           <Logo size="sm" />
           <nav className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink-500">
             <Link to="/pricing" className="hover:text-ink-900">Plans</Link>
-            <Link to="/login" className="hover:text-ink-900">Sign in</Link>
+            {/* Offering "Sign in" to somebody who is already signed in is
+                noise at best and confusing at worst. */}
+            {signedIn
+              ? <Link to="/recruiter" className="hover:text-ink-900">Dashboard</Link>
+              : <Link to="/login" className="hover:text-ink-900">Sign in</Link>}
             <Link to="/privacy" className="hover:text-ink-900">Privacy</Link>
             <a href={`mailto:${brand.supportEmail}`} className="hover:text-ink-900">Contact</a>
           </nav>

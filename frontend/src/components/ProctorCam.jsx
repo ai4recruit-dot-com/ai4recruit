@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { candidateAPI } from '../api.js';
 import { AlertIcon } from './ui.jsx';
+import { requestCameraStream, cameraFailure } from '../lib/camera.js';
 
 /**
  * ProctorCam — live webcam preview + integrity monitoring for a proctored
@@ -29,6 +30,8 @@ const MESSAGES = {
   'multiple-faces': 'More than one person is visible to the camera.',
   'camera-dark': 'Your camera is dark or covered.',
   'head-deviation': 'Please face the camera directly — you are looking away too much.',
+  'camera-denied': 'The camera could not be started. This assessment is proctored, so this is recorded.',
+  'camera-lost': 'Camera access stopped during the assessment. This has been recorded.',
 };
 
 // Face-detection model weights, served from a CDN. If this fails to load the
@@ -58,13 +61,26 @@ function drawFaceBox(canvas, video, box, color) {
 export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = true }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  // Why the camera is not running, when it is not. Null while it is fine.
+  const [cameraError, setCameraError] = useState(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
+  // A ref rather than a local, because requestCamera outlives the effect that
+  // first called it and still has to know if the component went away.
+  const cancelledRef = useRef(false);
+  // True once the camera has worked at least once, so a failure on the very
+  // first attempt — while the permission dialog may still be open — is not
+  // recorded as a violation.
+  const hasHadCameraRef = useRef(false);
+  // reportViolation is declared below this point; the ref lets the acquisition
+  // path call it without reordering hooks.
+  const reportViolationRef = useRef(null);
   const overlayCanvasRef = useRef(null);
   const streamRef = useRef(null);
   const faceapiRef = useRef(null);
   const faceReadyRef = useRef(false);
   const landmarksReadyRef = useRef(false);
 
-  const [status, setStatus] = useState('starting'); // starting | live | denied
+  const [status, setStatus] = useState('starting'); // starting | requesting | live | denied
   const [flags, setFlags] = useState(0);
   const [headTurns, setHeadTurns] = useState(0);
   const [headDeviating, setHeadDeviating] = useState(false);
@@ -88,6 +104,9 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
     }
   }, [assessmentId, sessionId]);
 
+  // Kept current so requestCamera, which is defined earlier, can reach it.
+  useEffect(() => { reportViolationRef.current = reportViolation; }, [reportViolation]);
+
   // Auto-dismiss the warning banner.
   useEffect(() => {
     if (!warning) return;
@@ -96,28 +115,83 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
   }, [warning]);
 
   // Acquire the camera (skipped entirely when camera proctoring is off).
+  //
+  // Extracted from the effect so the retry button can call the same code. On a
+  // phone that button is not a nicety: once a permission prompt has been
+  // dismissed, no browser will raise it again by itself, and several mobile
+  // browsers only prompt at all when the request comes from a real tap.
+  const requestCamera = useCallback(async () => {
+    setStatus('requesting');
+    setCameraError(null);
+    setErrorDismissed(false);
+
+    try {
+      const stream = await requestCameraStream({ width: 320, height: 240 });
+
+      if (cancelledRef.current) {
+        stream.getTracks().forEach(t => t.stop());
+        return false;
+      }
+
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
+      setStatus('live');
+      return true;
+    } catch (err) {
+      // Kept, not discarded: the reason is the whole point.
+      const failure = cameraFailure(err);
+      setCameraError(failure);
+      setStatus('denied');
+
+      // Recorded only once the assessment is genuinely running. The first
+      // attempt happens on mount, while the candidate may still be looking at
+      // the permission dialog, and flagging that would punish hesitation.
+      if (hasHadCameraRef.current) reportViolationRef.current?.('camera-denied');
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
     if (!cameraEnabled) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } });
-        if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => {});
-        }
-        setStatus('live');
-      } catch {
-        setStatus('denied');
-      }
-    })();
+    cancelledRef.current = false;
+    requestCamera();
     return () => {
-      cancelled = true;
+      cancelledRef.current = true;
       if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
     };
-  }, [cameraEnabled]);
+  }, [cameraEnabled, requestCamera]);
+
+  // Watch the live track. Revoking camera permission from the address bar, or
+  // another app seizing the device, ends the track — and that is the only
+  // notice the browser gives. Without this the widget goes dark and the
+  // recruiter's report shows nothing at all.
+  useEffect(() => {
+    if (status !== 'live') return;
+    hasHadCameraRef.current = true;
+
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track) return;
+
+    const onEnded = () => {
+      // Not on the way out: unmounting stops the tracks itself, and that is
+      // not something the candidate did.
+      if (cancelledRef.current) return;
+      setStatus('denied');
+      setCameraError({
+        title: 'The camera stopped',
+        detail: 'Camera access ended during the assessment. Allow it again to continue being proctored.',
+        canRetry: true,
+      });
+      setErrorDismissed(false);
+      reportViolation('camera-lost');
+    };
+
+    track.addEventListener('ended', onEnded);
+    return () => track.removeEventListener('ended', onEnded);
+  }, [status, reportViolation]);
 
   // Load the face-detection + landmark models once (best effort).
   useEffect(() => {
@@ -312,6 +386,50 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
         </div>
       )}
 
+      {/* Camera trouble. Above the widget rather than inside it, because a
+          message nobody can read is not a message. */}
+      {cameraEnabled && status === 'denied' && cameraError && !errorDismissed && (
+        <div
+          role="alert"
+          className="fixed bottom-4 left-4 right-4 z-[55] sm:left-auto sm:right-4 sm:w-80"
+        >
+          <div className="rounded-card border border-warn-100 bg-warn-50 p-3.5 shadow-lg">
+            <div className="flex items-start gap-2.5">
+              <AlertIcon className="mt-0.5 h-4 w-4 flex-shrink-0 text-warn-600" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-warn-700">{cameraError.title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-warn-700 text-pretty">
+                  {cameraError.detail}
+                </p>
+                <p className="mt-1.5 text-xs text-warn-700/80">
+                  You can carry on with the assessment either way — this is recorded for the recruiter.
+                </p>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {cameraError.canRetry && (
+                    <button
+                      type="button"
+                      onClick={requestCamera}
+                      disabled={status === 'requesting'}
+                      className="rounded-lg bg-warn-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-warn-700 disabled:opacity-60"
+                    >
+                      {status === 'requesting' ? 'Asking…' : 'Allow camera'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setErrorDismissed(true)}
+                    className="rounded-lg px-2 py-1.5 text-xs font-medium text-warn-700 hover:bg-warn-100"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Live camera widget — hidden entirely when camera proctoring is off */}
       {cameraEnabled && (
         <div className="fixed bottom-4 right-4 z-50">
@@ -330,10 +448,22 @@ export default function ProctorCam({ assessmentId, sessionId, cameraEnabled = tr
                   }`}
                 />
                 <span className="font-mono text-[10px] font-medium tracking-eyebrow text-white">
-                  {status === 'live' ? 'REC' : status === 'denied' ? 'NO CAM' : '···'}
+                  {status === 'live' ? 'REC' : status === 'denied' ? 'NO CAM' : status === 'requesting' ? 'ASK…' : '···'}
                 </span>
               </div>
             </div>
+            {/* Dismissing the panel should not be a one-way door — the badge
+                brings it back, which is also the only affordance a candidate
+                has if they change their mind about the camera. */}
+            {status === 'denied' && errorDismissed && (
+              <button
+                type="button"
+                onClick={() => setErrorDismissed(false)}
+                className="w-full border-t border-warn-100 bg-warn-50 px-2 py-1.5 text-[10px] font-semibold text-warn-700 hover:bg-warn-100"
+              >
+                Camera off — fix
+              </button>
+            )}
             <div className="flex items-center justify-between gap-1 border-t border-ink-100 px-2 py-1.5 text-[10px]">
               <span className="font-mono uppercase tracking-eyebrow text-ink-400">Proctoring</span>
               <span className="flex items-center gap-1.5 font-medium tabular-nums">

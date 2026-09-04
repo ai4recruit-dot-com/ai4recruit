@@ -5,7 +5,7 @@ import { getToken, saveUser, getUser } from '../lib/auth.js';
 import { useToast } from '../lib/toast.jsx';
 import { useSeo, softwareApplicationJsonLd, faqJsonLd } from '../lib/seo.js';
 import SupportWidget from '../components/support/SupportWidget.jsx';
-import { Logo } from '../components/ui.jsx';
+import { Logo, ShieldIcon } from '../components/ui.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 
 const RAZORPAY_SDK = 'https://checkout.razorpay.com/v1/checkout.js';
@@ -42,23 +42,24 @@ const TIER_COPY = {
     order: 0,
     sub: 'No credit card required',
     features: [
-      'AI-generated MCQ questions',
-      'Timed assessments with auto-submit',
-      'Candidate score & explanation review',
-      'Proctoring with webcam snapshots',
-      'Email invitations',
+      'AI-generated question sets',
+      'Limited assessment customization',
+      'Candidate score & basic report',
+      'Proctoring & basic anti-cheating',
+      'Email support',
     ],
     highlight: false,
   },
   growth: {
     order: 1,
-    sub: 'per month',
+    sub: '/ month',
+    tagline: 'Perfect for growing teams',
     features: [
       'Everything in Starter',
-      'Candidate pipeline (Kanban view)',
-      'PDF candidate reports',
-      'Role-specific topic suggestions',
-      'Assessment link expiry',
+      'Role-based question libraries',
+      'Full customization of assessments',
+      'AI-powered insights & analytics',
+      'Assessment link expiry controls',
       'Priority support',
     ],
     highlight: true,
@@ -66,16 +67,34 @@ const TIER_COPY = {
   },
   scale: {
     order: 2,
-    sub: 'per month',
+    sub: '/ month',
+    tagline: 'For high-volume hiring',
     features: [
       'Everything in Growth',
       'ATS integrations',
       'API access',
+      'Advanced analytics & reports',
       'Dedicated account manager',
+      'Priority phone & email support',
     ],
     highlight: false,
   },
 };
+
+/* The comparison table, row by row.
+ *
+ * Assessment and candidate counts are deliberately absent here — they come
+ * from the API further down, so the table cannot claim a limit the server does
+ * not actually enforce. */
+const COMPARE_ROWS = [
+  { label: 'AI-generated question sets', free: true, growth: true, scale: true },
+  { label: 'Assessment customization', free: 'Limited', growth: 'Full', scale: 'Full + Advanced' },
+  { label: 'Anti-cheating & proctoring', free: 'Basic', growth: 'Advanced', scale: 'Advanced + Custom rules' },
+  { label: 'Reports & analytics', free: 'Basic', growth: 'Advanced', scale: 'Advanced' },
+  { label: 'ATS integrations', free: false, growth: false, scale: true },
+  { label: 'API access', free: false, growth: false, scale: true },
+  { label: 'Support', free: 'Email', growth: 'Priority Email', scale: 'Phone, Email & Priority' },
+];
 
 const FAQS = [
   {
@@ -92,11 +111,25 @@ const FAQS = [
   },
   {
     q: 'Can candidates retake an assessment?',
-    a: 'No — each invited email gets exactly one attempt. The limit is enforced server-side, so it holds even against simultaneous starts.',
+    a: 'No — each invited email gets exactly one attempt. The limit is enforced on the server, so it holds even '
+      + 'against two simultaneous starts. If someone genuinely needs another go, invite them again from a new '
+      + 'assessment.',
+  },
+  {
+    q: 'What counts against the plan\u2019s candidate limit?',
+    a: 'Candidate invitations you send in the calendar month. The allowance resets at the start of each month, '
+      + 'and unused invitations do not carry over.',
   },
   {
     q: 'Which payment methods do you accept?',
-    a: 'Payments are processed by Razorpay: UPI, credit and debit cards, net banking and wallets. We never see or store your card details.',
+    a: 'Payments are processed by Razorpay: UPI, credit and debit cards, net banking and wallets. We never see '
+      + 'or store your card details.',
+  },
+  {
+    q: 'Is my data secure?',
+    a: 'Candidate answers, scores and proctoring records are stored against your account and are never shared '
+      + 'with third parties or used to train models. Every assessment can export an AI disclosure document, and '
+      + 'you can delete an assessment and its candidate data at any time.',
   },
 ];
 
@@ -337,8 +370,7 @@ export default function Pricing() {
         <div className="text-center mb-12">
           <h1 className="text-4xl font-extrabold text-ink-900 mb-4">Simple, transparent pricing</h1>
           <p className="text-lg text-ink-500 max-w-2xl mx-auto">
-            No sales calls. No hidden fees. No &ldquo;contact us for pricing.&rdquo;
-            Start free, upgrade when you&rsquo;re ready.
+            No hidden fees. No lock-in contracts. Start free, upgrade when you&rsquo;re ready.
           </p>
         </div>
 
@@ -562,7 +594,91 @@ export default function Pricing() {
           })}
         </div>
 
-        <div className="max-w-2xl mx-auto">
+        {/* ── Side by side ──
+            Scrolls inside its own container rather than widening the page: four
+            columns of prose does not fit a phone, and a horizontally scrolling
+            document is worse than a horizontally scrolling table. */}
+        {!loading && tiers.length > 0 && (
+          <div className="mt-16 overflow-hidden rounded-2xl border border-ink-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[40rem] text-sm">
+                <caption className="sr-only">Feature comparison across plans</caption>
+                <thead>
+                  <tr className="border-b border-ink-200">
+                    <th scope="col" className="px-5 py-4 text-left font-bold text-ink-900">Compare plans</th>
+                    {tiers.map(tier => (
+                      <th
+                        key={tier.id}
+                        scope="col"
+                        className={`px-4 py-4 text-center font-semibold ${
+                          TIER_COPY[tier.id]?.highlight ? 'bg-cobalt-50/60 text-cobalt-700' : 'text-ink-900'
+                        }`}
+                      >
+                        {tier.name}
+                        <span className="mt-0.5 block text-xs font-normal text-ink-500">
+                          {tier.amount === 0 ? 'Free' : `${tier.amountDisplay} / month`}
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {/* The two quota rows come from the API, so the table cannot
+                      claim a limit the server does not enforce. */}
+                  <tr className="border-b border-ink-100">
+                    <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">Assessments</th>
+                    {tiers.map(tier => (
+                      <td key={tier.id} className={`px-4 py-3 text-center text-ink-700 ${TIER_COPY[tier.id]?.highlight ? 'bg-cobalt-50/40' : ''}`}>
+                        {tier.assessmentQuota === null ? 'Unlimited' : tier.assessmentQuota}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr className="border-b border-ink-100">
+                    <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">Candidates / month</th>
+                    {tiers.map(tier => (
+                      <td key={tier.id} className={`px-4 py-3 text-center text-ink-700 ${TIER_COPY[tier.id]?.highlight ? 'bg-cobalt-50/40' : ''}`}>
+                        {tier.candidatesPerMonth === null ? 'Unlimited' : tier.candidatesPerMonth}
+                      </td>
+                    ))}
+                  </tr>
+
+                  {COMPARE_ROWS.map(row => (
+                    <tr key={row.label} className="border-b border-ink-100 last:border-0">
+                      <th scope="row" className="px-5 py-3 text-left font-medium text-ink-700">{row.label}</th>
+                      {tiers.map((tier) => {
+                        const value = row[tier.id];
+                        return (
+                          <td key={tier.id} className={`px-4 py-3 text-center ${TIER_COPY[tier.id]?.highlight ? 'bg-cobalt-50/40' : ''}`}>
+                            {value === true ? (
+                              <span className="text-pass-600" aria-label="Included">✓</span>
+                            ) : value === false ? (
+                              <span className="text-ink-300" aria-label="Not included">✕</span>
+                            ) : (
+                              <span className="text-ink-700">{value}</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ── Reassurance ── */}
+        <div className="mt-6 flex flex-col items-center gap-2.5 rounded-2xl border border-cobalt-200 bg-cobalt-50/60 px-5 py-5 text-center sm:flex-row sm:justify-center sm:text-left">
+          <ShieldIcon className="h-5 w-5 flex-shrink-0 text-cobalt-600" />
+          <div>
+            <p className="font-semibold text-ink-900">Risk-free. Cancel anytime.</p>
+            <p className="mt-0.5 text-sm text-ink-600">
+              Upgrade, downgrade or cancel your plan at any time. No lock-in contracts.
+            </p>
+          </div>
+        </div>
+
+        <div className="max-w-2xl mx-auto mt-20">
           <h2 className="text-2xl font-bold text-ink-900 text-center mb-8">Frequently asked questions</h2>
           <div className="space-y-5">
             {FAQS.map(({ q, a }) => (

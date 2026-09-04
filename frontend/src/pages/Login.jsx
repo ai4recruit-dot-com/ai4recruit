@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authAPI, errorMessage } from '../api.js';
-import { saveAuth } from '../lib/auth.js';
+import { saveAuth, isLoggedIn } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
 import { useSeo } from '../lib/seo.js';
 import SupportWidget from '../components/support/SupportWidget.jsx';
-import { Logo, Button, Field, Input, Alert, ArrowRightIcon } from '../components/ui.jsx';
+import { Logo, Button, Field, Input, Alert, ArrowRightIcon, CheckIcon } from '../components/ui.jsx';
 
 export default function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const next = searchParams.get('next');
+  // Someone who is already signed in has no use for a sign-in form. Read once
+  // rather than watched: this only has to be true on arrival.
+  const [alreadySignedIn] = useState(() => isLoggedIn());
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
@@ -25,6 +28,12 @@ export default function Login() {
     description: `Sign in to ${brand.name} to reach your assessments, candidate pipeline and interviews.`,
     path: '/login',
   });
+
+  // Declared before any early return, because hooks cannot be conditional.
+  useEffect(() => {
+    if (!alreadySignedIn) return;
+    navigate(next && next.startsWith('/') ? next : '/recruiter', { replace: true });
+  }, [alreadySignedIn, navigate, next]);
 
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
 
@@ -47,9 +56,9 @@ export default function Login() {
   }
 
   return (
-    <div className="grid min-h-screen bg-paper lg:grid-cols-2">
-      <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-16">
-        <div className="mx-auto w-full max-w-sm">
+    <div className="grid min-h-screen bg-paper lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
+      <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-14 xl:px-16">
+        <div className="mx-auto w-full max-w-[25rem]">
           <Logo size="md" className="mb-10" />
 
           <h1 className="font-display text-2xl font-semibold text-ink-900">Sign in</h1>
@@ -134,8 +143,13 @@ export default function Login() {
       </div>
 
       {/* Quiet supporting panel — no second hero competing with the form. */}
-      <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-16">
+      <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-14 xl:px-20">
         <div className="pointer-events-none absolute inset-0 bg-dots opacity-40" aria-hidden="true" />
+        <div
+          className="pointer-events-none absolute -right-24 top-1/2 h-[26rem] w-[26rem] -translate-y-1/2 rounded-full bg-cobalt-400/10 blur-3xl"
+          aria-hidden="true"
+        />
+
         <div className="relative max-w-md">
           <p className="eyebrow">{brand.name}</p>
           <p className="mt-4 font-display text-2xl font-semibold leading-snug tracking-[-0.02em] text-ink-900 text-balance">
@@ -145,6 +159,21 @@ export default function Login() {
             Role-specific questions, browser proctoring, and a report that shows the reasoning behind
             every answer.
           </p>
+
+          {/* Three lines of substance rather than a lone paragraph — the panel
+              was mostly empty space at this width. */}
+          <ul className="mt-8 space-y-3 border-t border-ink-100 pt-6">
+            {[
+              'Assessments generated for the role you are hiring for',
+              'Proctored in the browser, with nothing to install',
+              'A score with the evidence behind every answer',
+            ].map(item => (
+              <li key={item} className="flex items-start gap-2.5 text-sm text-ink-700">
+                <CheckIcon className="mt-0.5 flex-shrink-0 text-pass-600" />
+                <span className="text-pretty">{item}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </aside>
 

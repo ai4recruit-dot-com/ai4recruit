@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSeo } from '../lib/seo.js';
+import { requestCameraStream, cameraFailure } from '../lib/camera.js';
 import { candidateAPI } from '../api.js';
 import {
   AlertIcon,
@@ -134,6 +135,9 @@ export default function CandidateHome() {
   const [devMode, setDevMode] = useState(false);
   const [camReady, setCamReady] = useState(false);
   const [camError, setCamError] = useState('');
+  // The structured version of the same failure: a title, what to do about it,
+  // and whether trying again could possibly help.
+  const [camFailure, setCamFailure] = useState(null);
   // Set when this email has already used its single attempt; drives a dedicated
   // "already completed / already attempted" screen instead of the start form.
   const [attempted, setAttempted] = useState(null); // { completed: boolean } | null
@@ -215,8 +219,11 @@ export default function CandidateHome() {
 
   async function enableCamera() {
     setCamError('');
+    setCamFailure(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      // facingMode 'user' via the shared helper: `{ video: true }` let Android
+      // hand over the rear camera, which is no use for proctoring.
+      const stream = await requestCameraStream();
       previewStreamRef.current = stream;
       setCamReady(true);
       // The <video> only exists once camReady flips, so attach on the next frame.
@@ -226,8 +233,15 @@ export default function CandidateHome() {
           previewRef.current.play().catch(() => {});
         }
       });
-    } catch {
-      setCamError('Camera access is required for this proctored assessment. Allow access in your browser, then try again.');
+    } catch (err) {
+      // The old code discarded the error and always said "allow access in your
+      // browser, then try again". On a phone the usual causes are an insecure
+      // origin or an email app's in-app browser — and in both of those no
+      // prompt ever appears, so that advice describes a dialog that does not
+      // exist. Which is precisely how it gets reported as "it never asks".
+      const failure = cameraFailure(err);
+      setCamFailure(failure);
+      setCamError(`${failure.title}. ${failure.detail}`);
     }
   }
 
@@ -613,12 +627,31 @@ export default function CandidateHome() {
                   <button type="button" onClick={enableCamera} className="btn-primary btn-lg w-full">
                     <CameraIcon /> Enable camera
                   </button>
-                  {camError && (
+                  {camFailure ? (
+                    <div className="alert alert-error" role="alert">
+                      <AlertIcon className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-medium">{camFailure.title}</p>
+                        <p className="mt-1 text-sm leading-relaxed opacity-90 text-pretty">
+                          {camFailure.detail}
+                        </p>
+                        {camFailure.canRetry && (
+                          <button
+                            type="button"
+                            onClick={enableCamera}
+                            className="btn-secondary btn-sm mt-2.5"
+                          >
+                            Try again
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : camError ? (
                     <div className="alert alert-error" role="alert">
                       <AlertIcon className="mt-0.5 h-4 w-4" />
                       <span>{camError}</span>
                     </div>
-                  )}
+                  ) : null}
                 </>
               ) : (
                 <>

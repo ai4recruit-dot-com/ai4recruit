@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { recruiterAPI, interviewAPI, offerAPI, errorMessage } from '../api.js';
+import {
+  recruiterAPI, interviewAPI, offerAPI, candidateOfferAPI, errorMessage,
+} from '../api.js';
 import { useAccountStatus } from '../lib/accountStatus.js';
 import { useToast } from '../lib/toast.jsx';
 import AppShell, { PageBack } from '../components/AppShell.jsx';
@@ -217,7 +219,27 @@ function OfferModal({ session, assessmentId, position, onClose }) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  const [downloading, setDownloading] = useState(false);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  // The recruiter's own copy of the letter. Goes through the api client rather
+  // than a plain <a href>, so the request is authenticated the same way every
+  // other download on this page is.
+  async function downloadOffer() {
+    const offerId = result?.offerId || result?.offer?.id || result?.id;
+    if (!offerId) {
+      setError('That offer has no id to download yet. Reload the pipeline and try from Offers.');
+      return;
+    }
+    setDownloading(true);
+    try {
+      await candidateOfferAPI.download(offerId, session.candidateName);
+    } catch (err) {
+      setError(errorMessage(err, 'That offer letter could not be generated.'));
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   async function submit() {
     setLoading(true); setError('');
@@ -244,13 +266,52 @@ function OfferModal({ session, assessmentId, position, onClose }) {
           <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
             🎉 Offer created{result.emailSent ? ' and emailed to the candidate' : ' (email not configured — share link manually)'}.
           </div>
+          {/* The recruiter's own copy. Reading and keeping the letter needs no
+              access to the page the candidate signs on. */}
           <div>
-            <p className="text-xs font-medium text-ink-500 mb-1">Candidate offer link</p>
-            <div className="flex gap-2">
-              <input readOnly value={result.offerLink} className="input text-xs flex-1" />
-              <button onClick={() => navigator.clipboard.writeText(result.offerLink)} className="btn-secondary text-xs py-1 px-2">Copy</button>
-            </div>
+            <p className="text-xs font-medium text-ink-500 mb-1">Your copy of the offer letter</p>
+            <button
+              onClick={downloadOffer}
+              disabled={downloading}
+              className="btn-secondary w-full text-sm disabled:opacity-60"
+            >
+              {downloading ? 'Preparing…' : 'Download offer letter (PDF)'}
+            </button>
+            <p className="mt-1.5 text-xs text-ink-400">
+              The same document the candidate received. It shows their signature once they sign.
+            </p>
           </div>
+
+          {/* Only when the email did not go out. Otherwise the candidate has
+              the link and the recruiter has no reason to hold it. */}
+          {result.emailSent === false && (
+            <div>
+              <p className="text-xs font-medium text-ink-500 mb-1">
+                Send this to {session.candidateName}
+              </p>
+              <div className="flex gap-2">
+                <input readOnly value={result.offerLink} className="input text-xs flex-1" />
+                <button
+                  onClick={() => navigator.clipboard.writeText(result.offerLink)}
+                  className="btn-secondary text-xs py-1 px-2"
+                >
+                  Copy
+                </button>
+              </div>
+              <p className="mt-1.5 text-xs text-ink-400">
+                The email could not be sent, so pass this on yourself. It is the candidate&rsquo;s
+                signing link — only they can sign the offer.
+              </p>
+            </div>
+          )}
+
+          {result.emailSent !== false && (
+            <p className="text-xs text-ink-400">
+              The signing link went to {session.candidateEmail} and is not shown here — only the
+              candidate can sign the offer.
+            </p>
+          )}
+
           <button onClick={onClose} className="btn-primary w-full text-sm mt-2">Done</button>
         </div>
       ) : (
