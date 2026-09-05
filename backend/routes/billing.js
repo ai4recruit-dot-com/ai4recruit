@@ -311,12 +311,37 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
   // Only that one case is let through. `expired` is false for a plan still
   // running and false for the free tier, so an ordinary duplicate upgrade is
   // still refused, and a live subscription still cannot be paid for twice.
-  const renewing = check.samePlan && subscriptionState(user).expired;
+  const state = subscriptionState(user);
+  const renewing = check.samePlan && state.expired;
 
   if (!check.allowed && !renewing) {
     return res.status(409).json({
       error: check.reason,
       code: check.samePlan ? 'ALREADY_ON_PLAN' : 'PLAN_CHANGE_REFUSED',
+    });
+  }
+
+  // Swapping one paid plan for another cannot be bought mid-cycle either.
+  //
+  // Blocking it in /plan/change and leaving it purchasable here would be no
+  // block at all — the customer would simply pay and land on the new plan on
+  // day 20 with the month's candidate allowance already half spent, which is
+  // exactly the state the boundary rule exists to prevent. Both doors have to
+  // agree, so this one points at the other.
+  //
+  // A lapsed plan is not affected: there is no allowance in flight, so paying
+  // for a different plan is just a renewal onto it.
+  if (check.timing === 'next-cycle' && state.paid && !state.expired) {
+    const when = state.expiresAt
+      ? new Date(state.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+      : 'the end of your current period';
+    return res.status(409).json({
+      error: `You are on ${PLANS[planOf(user).id].name} until ${when}. `
+        + `A switch to ${PLANS[plan].name} takes effect from your next billing cycle — `
+        + 'schedule it and your next payment will be for that plan.',
+      code: 'PLAN_CHANGE_NEXT_CYCLE',
+      effectiveAt: state.expiresAt || null,
+      scheduleEndpoint: '/api/billing/plan/change',
     });
   }
 
@@ -536,38 +561,27 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
     });
   }
 
-  // Moving UP a tier has to be paid for, and takes effect the moment it is.
-  if (PLAN_RANK[target] > PLAN_RANK[planOf(user).id]) {
+  // Joining a paid plan is a purchase, not a preference — it goes through
+  // Razorpay, and lands the moment the payment does.
+  if (target !== 'free' && planOf(user).id === 'free') {
     return res.status(402).json({
-      error: `Upgrading to ${PLANS[target].name} requires payment. Start a Razorpay order instead.`,
+      error: `Moving to ${PLANS[target].name} requires payment. Start a Razorpay order instead.`,
       code: 'PAYMENT_REQUIRED',
       orderEndpoint: '/api/billing/razorpay/order',
     });
   }
 
   /*
-   * Moving DOWN takes effect at the end of the period already paid for.
+   * Leaving a paid plan for the free one happens straight away.
    *
-   * "Changes will be reflected in your next billing cycle" — so a customer who
-   * downgrades on day 3 of a 30-day month keeps what they bought for the
-   * remaining 27 days, and lands on the lower plan when the period rolls over
-   * rather than losing features they have already paid for.
-   *
-   * It is also what makes the downgrade unconditional. The old code refused to
-   * return an account to free once its three lifetime assessments were spent,
-   * because dropping it there immediately would have left it unusable. Nothing
-   * is taken away early any more, so there is nothing to protect against.
+   * Free's three assessments are a LIFETIME allowance rather than a monthly
+   * one, so there is no half-spent month to reconcile — which is why this is
+   * the one change that does not have to wait. planChangeCheck has already
+   * refused it if none of those three are left.
    */
-  const state = subscriptionState(user);
-  const effectiveAt = state.paid && state.expiresAt && !state.expired
-    ? state.expiresAt
-    : null;
-
-  if (!effectiveAt) {
-    // Nothing left of a paid period to honour — an expired plan, or one that
-    // never had a clock. There is no next cycle to wait for, so it applies now.
+  if (target === 'free') {
     const updated = await store.applyPlanChange(req.user.email, {
-      plan: target,
+      plan: 'free',
       provider: null,
       reference: 'self-service-downgrade',
     });
@@ -575,12 +589,52 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
     const remaining = check.remaining ?? 0;
     return res.json({
       ok: true,
-      plan: target,
+      plan: 'free',
       effectiveAt: null,
       scheduled: false,
-      message: target === 'free' && remaining
+      message: remaining
         ? `You are back on the free plan with ${remaining} assessment${remaining === 1 ? '' : 's'} remaining.`
-        : `You are now on the ${PLANS[target].name} plan.`,
+        : 'You are back on the free plan.',
+      ...usageSnapshot(updated),
+    });
+  }
+
+  /*
+   * Swapping one paid plan for another waits for the period boundary.
+   *
+   * Growth and Enterprise both carry a MONTHLY candidate allowance, and there
+   * is no honest way to split one mid-cycle. Move Growth→Enterprise on day 20
+   * having already sent 45 of 50 invitations and either the customer gets a
+   * second full allowance inside the same month, or Enterprise→Growth strands
+   * them past a limit nobody warned them about. Waiting for the boundary makes
+   * the question disappear, and it is what the pricing page promises:
+   * "changes will be reflected in your next billing cycle".
+   */
+  const state = subscriptionState(user);
+  const effectiveAt = state.paid && state.expiresAt && !state.expired
+    ? state.expiresAt
+    : null;
+
+  if (!effectiveAt) {
+    // The paid period has already lapsed, so there is no allowance left in
+    // flight and no boundary to wait for. Record the choice; the renewal
+    // payment lands them on it.
+    const updated = await store.updateUser(req.user.email, (u) => {
+      u.pendingPlanChange = {
+        plan: target,
+        effectiveAt: null,
+        requestedAt: new Date().toISOString(),
+        reason: 'plan-switch-on-renewal',
+      };
+    });
+
+    return res.json({
+      ok: true,
+      plan: planOf(updated).id,
+      pendingPlan: target,
+      effectiveAt: null,
+      scheduled: true,
+      message: `Your plan has expired, so your next payment will put you on ${PLANS[target].name}.`,
       ...usageSnapshot(updated),
     });
   }

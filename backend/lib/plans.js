@@ -125,11 +125,32 @@ export function candidateAllowance(user, now = new Date()) {
 }
 
 /**
- * Is a move from `user`'s current plan to `target` permitted?
+ * Is a move from `user`'s current plan to `target` permitted, and when?
  *
- * Downgrading to free is refused once the three free assessments have been
- * spent — there would be no allowance left to come back to, so the account
- * would land on a plan it cannot use. Upgrades are always permitted.
+ * Three rules, and the middle one is the reason this is not just a field
+ * write:
+ *
+ *   free → paid        immediately. Nothing is in flight, they are paying for
+ *                      what they are about to use.
+ *
+ *   paid → other paid  at the end of the current period, never mid-month.
+ *                      Both plans carry a MONTHLY candidate allowance, and
+ *                      swapping mid-cycle has no honest answer for the
+ *                      allowance already spent: move Growth→Enterprise on day
+ *                      20 having sent 45 of 50 invitations and either the
+ *                      customer gets a second full allowance for the same
+ *                      month, or Enterprise→Growth strands them over a limit
+ *                      they were never warned about. Waiting for the boundary
+ *                      makes the question disappear.
+ *
+ *   paid → free        immediately, provided the free plan still has
+ *                      assessments left. Free's three are a LIFETIME
+ *                      allowance, not monthly, so there is no mid-cycle
+ *                      arithmetic to get wrong — but there is also nothing to
+ *                      return to once all three are spent.
+ *
+ * `timing` is 'immediate' or 'next-cycle'; the caller decides what to do with
+ * it, but the rule lives here so every caller agrees.
  */
 export function planChangeCheck(user, target, now = new Date()) {
   if (!isPlanId(target)) {
@@ -141,20 +162,28 @@ export function planChangeCheck(user, target, now = new Date()) {
     return { allowed: false, reason: `You are already on the ${PLANS[target].name} plan.`, samePlan: true };
   }
 
-  if (target !== 'free') return { allowed: true };
+  // ── Leaving a paid plan for the free one ──
+  if (target === 'free') {
+    const allowance = assessmentAllowance({ ...user, plan: 'free' }, now);
+    if (allowance.remaining > 0) {
+      return { allowed: true, timing: 'immediate', remaining: allowance.remaining };
+    }
+    return {
+      allowed: false,
+      timing: 'immediate',
+      remaining: 0,
+      reason:
+        `You have used all ${PLANS.free.assessmentQuota} assessments included with the free plan, `
+        + `so there is no free allowance to return to. Stay on ${PLANS[current].name} to keep `
+        + 'creating assessments.',
+    };
+  }
 
-  // A downgrade to free is always permitted now.
-  //
-  // It used to be refused once the three lifetime free assessments were spent,
-  // on the grounds that there was "no free allowance to return to". That made
-  // sense while a downgrade took effect immediately — it would have dropped
-  // someone onto a plan they could not use.
-  //
-  // Downgrades are now scheduled for the end of the period the customer has
-  // already paid for (see routes/billing.js), so nothing is taken away early
-  // and there is nothing left to protect them from. Refusing would only trap a
-  // customer on a paid plan they have said they want to leave, which is the
-  // opposite of "cancel anytime".
-  const allowance = assessmentAllowance({ ...user, plan: 'free' }, now);
-  return { allowed: true, remaining: allowance.remaining };
+  // ── Joining a paid plan from free ──
+  if (current === 'free') {
+    return { allowed: true, timing: 'immediate' };
+  }
+
+  // ── Swapping one paid plan for another ──
+  return { allowed: true, timing: 'next-cycle' };
 }

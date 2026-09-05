@@ -338,6 +338,29 @@ export default function Pricing() {
     setConfirmingDowngrade(true);
   }
 
+  /**
+   * Swapping one paid plan for another.
+   *
+   * Not a purchase: no money moves today. Both paid plans carry a monthly
+   * candidate allowance, and there is no honest way to split one mid-cycle, so
+   * the switch is recorded and lands when the period rolls over — at which
+   * point the renewal is billed for the new plan.
+   */
+  async function handleScheduleSwitch(planId) {
+    if (!signedIn) { navigate('/login?next=%2Fpricing'); return; }
+    setBusy(planId);
+    try {
+      const result = await billingAPI.changePlan(planId);
+      setAccount(prev => ({ ...(prev || {}), ...result }));
+      await refreshAccount();
+      toast.success(result.message || 'Your plan will change at the end of this billing period.');
+    } catch (err) {
+      toast.error(errorMessage(err, 'That plan change could not be scheduled.'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function confirmDowngrade() {
     setBusy('free');
     try {
@@ -370,6 +393,16 @@ export default function Pricing() {
   // at the end of the period they have already paid for, so until then the
   // plan on the account is still the old one — which is exactly why this has
   // to be shown separately rather than folded into the plan name.
+  // The three rules the buttons obey, mirrored from lib/plans.js so the page
+  // and the API cannot disagree about what will happen when a button is
+  // pressed. The API is still the authority — this only decides what to offer.
+  const onPaidPlan = currentPlan && currentPlan !== 'free';
+  const periodLive = onPaidPlan && subscription && !subscription.expired;
+
+  /** Swapping one paid plan for another has to wait for the boundary. */
+  const isMidCycleSwap = (tierId) =>
+    periodLive && tierId !== 'free' && tierId !== currentPlan;
+
   const pendingPlan = subscription?.pendingPlan || null;
   const pendingPlanName =
     (catalogue?.plans || []).find(p => p.id === pendingPlan)?.name || pendingPlan;
@@ -587,15 +620,20 @@ export default function Pricing() {
                   signedIn ? (
                     <button
                       onClick={handleDowngrade}
-                      disabled={busy === 'free'}
-                      title="Takes effect at the end of your current billing period"
+                      disabled={busy === 'free' || change?.allowed === false}
+                      title={change?.allowed === false
+                        ? (change.reason || '')
+                        : 'Takes effect straight away'}
                       className="btn-secondary w-full py-3 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {/* No longer gated on the free allowance. A downgrade is
-                          scheduled for the end of the paid period, so there is
-                          nothing to lose by asking for one — and refusing
-                          would contradict "downgrade anytime". */}
-                      {busy === 'free' ? 'Switching…' : 'Move to free plan'}
+                      {/* Moving to free happens immediately — its three
+                          assessments are a lifetime allowance, so there is no
+                          half-spent month to reconcile. It is refused only
+                          when none of the three are left, because then there
+                          is nothing to come back to. */}
+                      {busy === 'free' ? 'Switching…'
+                        : change?.allowed === false ? 'No free assessments left'
+                          : 'Move to free plan'}
                     </button>
                   ) : (
                     <Link to="/login?next=%2Fpricing" className="btn-secondary w-full py-3 text-center block">
@@ -604,17 +642,24 @@ export default function Pricing() {
                   )
                 ) : (
                   <button
-                    onClick={() => handleUpgrade(tier.id)}
-                    disabled={busy === tier.id || !paymentsLive}
+                    onClick={() => (isMidCycleSwap(tier.id) ? handleScheduleSwitch(tier.id) : handleUpgrade(tier.id))}
+                    disabled={busy === tier.id || (!paymentsLive && !isMidCycleSwap(tier.id))}
+                    title={isMidCycleSwap(tier.id) && renewalDate
+                      ? `Takes effect ${renewalDate.toLocaleDateString()}, when your current period ends`
+                      : ''}
                     className={`${copy.highlight ? 'btn-primary' : 'btn-secondary'} w-full py-3 disabled:opacity-60 disabled:cursor-not-allowed`}
                   >
                     {busy === tier.id
-                      ? 'Opening payment…'
+                      ? (isMidCycleSwap(tier.id) ? 'Scheduling…' : 'Opening payment…')
                       : needsRenewal
                         ? `Renew ${tier.name}`
                         : !signedIn
                           ? `Get ${tier.name}`
-                          : `Upgrade to ${tier.name}`}
+                          // Already on a paid plan: the switch is scheduled,
+                          // not bought, so the label must not promise it now.
+                          : isMidCycleSwap(tier.id)
+                            ? `Switch to ${tier.name} next cycle`
+                            : `Upgrade to ${tier.name}`}
                   </button>
                 )}
 
