@@ -299,6 +299,18 @@ export const store = {
       // Keep the last 50 changes; the history is for support, not analytics.
       user.planHistory = [...(user.planHistory || []), entry].slice(-50);
 
+      // A scheduled downgrade is answered by any plan change that actually
+      // happens, whichever way it went:
+      //
+      //   · the sweep applying it — it has landed, so it is no longer pending
+      //   · a payment moving them back up — they changed their mind, and a
+      //     downgrade firing weeks later on an account that has since renewed
+      //     would silently undo something they paid for
+      //
+      // Clearing it here rather than at each call site means neither path can
+      // forget.
+      user.pendingPlanChange = null;
+
       await redis.set(key, user);
       return user;
     });

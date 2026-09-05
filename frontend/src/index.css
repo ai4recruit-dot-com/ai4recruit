@@ -22,6 +22,52 @@
   body {
     @apply bg-paper text-ink-900 font-sans antialiased;
     font-feature-settings: 'kern' 1, 'liga' 1, 'cv05' 1;
+    /* The page itself never scrolls sideways. Anything genuinely wide — a
+       table, a diagram, a code block — scrolls inside its own container, so a
+       single long word can no longer drag the whole layout off-screen. */
+    overflow-x: hidden;
+  }
+
+  /* ── The overflow safety net ──────────────────────────────────────────
+     Assessment content is written by an AI and pasted by recruiters, so it
+     regularly contains things prose does not: `Array.prototype.map()`, a URL,
+     a 40-character identifier, a stack trace. None of those contain a space,
+     and a word with no space in it cannot wrap — it just runs off the side of
+     the screen, which is why only *some* assessments overflowed.
+
+     break-word rather than break-all: ordinary words still break at their
+     boundaries, and only an over-long token is broken mid-word. Applied to
+     text-bearing elements rather than universally, so it cannot affect the
+     sizing of a flex or grid container. */
+  p, li, td, th, h1, h2, h3, h4, h5, h6, label, span, div, button, a, dt, dd, figcaption, blockquote {
+    overflow-wrap: break-word;
+  }
+
+  /* Code is the worst offender and the least tolerant of a mid-token break,
+     so it gets to scroll instead. */
+  pre {
+    @apply overflow-x-auto;
+  }
+
+  code, kbd, samp {
+    overflow-wrap: anywhere;
+  }
+
+  /* An image or a video can never be wider than the column holding it. */
+  img, svg, video, canvas, iframe {
+    max-width: 100%;
+  }
+
+  /* <summary> draws its own disclosure triangle, and `list-style: none` alone
+     does not remove it in Safari — it needs the WebKit pseudo-element too.
+     Without this the FAQ accordions show a stray triangle beside their own
+     chevron on every Apple device. */
+  summary {
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
   }
 
   h1, h2, h3, h4 {

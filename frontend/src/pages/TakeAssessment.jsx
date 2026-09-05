@@ -249,10 +249,10 @@ export default function TakeAssessment() {
       {/* Main content */}
       <main className="flex flex-1 items-start justify-center px-4 py-6 sm:py-8">
         <div className="w-full max-w-3xl">
-          <div className="card">
+          <div className="card p-4 sm:p-6">
             {/* Timer + question number */}
-            <div className="mb-5 flex items-center justify-between gap-4">
-              <div className="flex-1">
+            <div className="mb-5 flex items-center justify-between gap-3 sm:gap-4">
+              <div className="min-w-0 flex-1">
                 <span className="badge badge-blue">
                   Question {questionIndex + 1} of {questions.length}
                 </span>

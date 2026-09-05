@@ -206,5 +206,10 @@ export function subscriptionSnapshot(user, now = new Date()) {
     inGrace: state.subscription.inGrace,
     cycleDays: env.planCycleDays,
     graceDays: env.planGraceDays,
+    // A downgrade the customer has asked for that has not landed yet. Exposed
+    // so the billing page can say "Growth until 4 October, then Starter"
+    // rather than showing a plan that is quietly about to change.
+    pendingPlan: user?.pendingPlanChange?.plan || null,
+    pendingPlanAt: user?.pendingPlanChange?.effectiveAt || null,
   };
 }

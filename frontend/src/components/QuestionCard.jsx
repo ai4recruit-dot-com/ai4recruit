@@ -10,7 +10,16 @@ export default function QuestionCard({ question, selected, onSelect, disabled })
   return (
     <fieldset className="flex flex-col gap-3" disabled={disabled}>
       <legend className="sr-only">Choose one answer</legend>
-      <p className="whitespace-pre-wrap text-base font-medium leading-relaxed text-ink-900 sm:text-lg">
+      {/* whitespace-pre-wrap keeps the deliberate line breaks a generated
+          question sometimes has. On its own it also preserves an over-long
+          token — a snippet, a URL, an identifier — which then runs off the
+          side of a phone. break-words lets exactly those break, and nothing
+          else.
+
+          The size steps up rather than down: 15px on a phone is the smallest
+          a question should be read at, and long questions are the ones that
+          need the room most. */}
+      <p className="whitespace-pre-wrap break-words text-[0.9375rem] font-medium leading-relaxed text-ink-900 sm:text-base lg:text-lg">
         {question.question}
       </p>
       <div role="radiogroup" aria-label="Answer options" className="mt-2 grid gap-2.5">
@@ -24,7 +33,7 @@ export default function QuestionCard({ question, selected, onSelect, disabled })
               aria-checked={isSelected}
               onClick={() => !disabled && onSelect(idx)}
               disabled={disabled}
-              className={`group flex items-start gap-3 rounded-lg border p-3.5 text-left transition-all duration-150
+              className={`group flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-all duration-150 sm:gap-3 sm:p-3.5
                 ${isSelected
                   ? 'border-cobalt-600 bg-cobalt-50 shadow-xs ring-1 ring-cobalt-600/20'
                   : 'border-ink-200 bg-white hover:border-cobalt-300 hover:bg-cobalt-50/40'
@@ -42,7 +51,16 @@ export default function QuestionCard({ question, selected, onSelect, disabled })
               >
                 {isSelected ? <CheckIcon className="h-4 w-4" /> : optionLabel(idx)}
               </span>
-              <span className={`text-sm leading-relaxed ${isSelected ? 'text-cobalt-900' : 'text-ink-800'}`}>
+              {/* min-w-0 is the fix, and it is not optional.
+                  A flex child defaults to min-width:auto, which means it
+                  refuses to shrink below the width of its own content — so one
+                  long option without spaces pushed this row wider than the
+                  screen no matter what wrapping the text was allowed. */}
+              <span
+                className={`min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed ${
+                  isSelected ? 'text-cobalt-900' : 'text-ink-800'
+                }`}
+              >
                 {option}
               </span>
             </button>

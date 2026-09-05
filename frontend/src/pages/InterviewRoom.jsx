@@ -5,6 +5,7 @@ import Editor from '@monaco-editor/react';
 import { interviewRoomAPI, errorMessage } from '../api.js';
 import { getToken } from '../lib/auth.js';
 import { getInterviewSocket, disconnectInterviewSocket } from '../lib/socket.js';
+import { LogoMark } from '../components/ui.jsx';
 
 /*
  * Live interview room.
@@ -630,7 +631,10 @@ export default function InterviewRoom() {
       {/* Header */}
       <header className="bg-ink-800 border-b border-ink-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-7 h-7 bg-cobalt-600 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0">A</div>
+          {/* The one ai4sees mark, as everywhere else. This was the last place
+              in the app still drawing its own logo — a cobalt box with an "A"
+              in it. */}
+          <LogoMark className="h-7 flex-shrink-0" alt="" />
           <span className="text-sm font-semibold whitespace-nowrap">Live Interview</span>
           <span className="text-ink-500 text-xs">·</span>
           <span className="text-xs text-ink-400 font-mono truncate">{roomId}</span>

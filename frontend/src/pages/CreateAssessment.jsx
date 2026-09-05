@@ -215,7 +215,7 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
 
             <div>
               <label className="label">Difficulty breakdown</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {['easy', 'medium', 'hard'].map(level => (
                   <div key={level}>
                     <span className="block text-[11px] text-ink-500 capitalize mb-1">{level}</span>
@@ -580,7 +580,7 @@ export default function CreateAssessment() {
                   </div>
                   <div>
                     <label className="label">Difficulty breakdown</label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       {['easy', 'medium', 'hard'].map(level => (
                         <div key={level}>
                           <span className="block text-[11px] text-ink-500 capitalize mb-1">{level}</span>

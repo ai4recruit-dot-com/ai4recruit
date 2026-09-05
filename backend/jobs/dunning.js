@@ -14,6 +14,7 @@ import { store } from '../store.js';
 import { env, primaryFrontendUrl } from '../lib/env.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { escapeHtml } from '../lib/validate.js';
+import { PLANS } from '../lib/plans.js';
 import {
   subscriptionState, accountState, dueReminder,
   ACCOUNT_INACTIVE, DEACTIVATION_REASONS,
@@ -72,6 +73,27 @@ function graceStartedEmail(user, subscription) {
   };
 }
 
+/** "The change you asked for has happened." Sent when a downgrade lands. */
+function planChangedEmail(user, newPlan) {
+  const name = PLANS[newPlan]?.name || newPlan;
+  return {
+    subject: `You are now on the ${name} plan`,
+    html: emailShell(`
+      <h2 style="margin-top:0">Your plan has changed</h2>
+      <p>Hi ${escapeHtml(user.name || 'there')},</p>
+      <p>The billing period you had paid for has ended, so the change you asked for has taken effect.
+         You are now on the <strong>${escapeHtml(name)}</strong> plan.</p>
+      <p><strong>Nothing has been deleted.</strong> Every assessment, candidate and report is exactly
+         where you left it.</p>
+      ${button(PRICING_URL, 'View plans →')}
+      <p style="color:#6b7280;font-size:13px">
+        Changed your mind? You can move back up at any time from your
+        <a href="${BILLING_URL}" style="color:#1F3AE0">billing page</a>.
+      </p>
+    `),
+  };
+}
+
 function suspendedEmail(user, subscription) {
   return {
     subject: 'Your account is now read-only — payment overdue',
@@ -103,7 +125,9 @@ function suspendedEmail(user, subscription) {
  * single line and a future operator endpoint could show the same numbers.
  */
 export async function runDunningSweep({ now = new Date() } = {}) {
-  const summary = { checked: 0, reminded: 0, graceNotified: 0, suspended: 0, errors: 0 };
+  const summary = {
+    checked: 0, reminded: 0, graceNotified: 0, suspended: 0, downgraded: 0, errors: 0,
+  };
 
   let users;
   try {
@@ -117,6 +141,31 @@ export async function runDunningSweep({ now = new Date() } = {}) {
     summary.checked += 1;
     try {
       const subscription = subscriptionState(user, now);
+
+      // 0. A downgrade the customer asked for, due now.
+      //
+      // Scheduled by POST /billing/plan/change so the period they already paid
+      // for is honoured in full — "changes will be reflected in your next
+      // billing cycle". This is the sweep that makes that true, and it runs
+      // before the expiry checks below so an account that downgrades to free
+      // is not also chased for a renewal it no longer owes.
+      const pending = user.pendingPlanChange;
+      if (pending?.plan && pending.effectiveAt && new Date(pending.effectiveAt) <= now) {
+        await store.applyPlanChange(user.email, {
+          plan: pending.plan,
+          provider: null,
+          reference: pending.reason || 'scheduled-downgrade',
+        });
+        await store.updateUser(user.email, (u) => { u.pendingPlanChange = null; });
+
+        const mail = planChangedEmail(user, pending.plan);
+        await sendEmail({ to: user.email, ...mail })
+          .catch(e => console.error(`[dunning] plan-change email to ${user.email} failed:`, e.message));
+
+        summary.downgraded += 1;
+        console.log(`[dunning] ${user.email} moved to ${pending.plan} as scheduled`);
+        continue;
+      }
 
       // Free accounts and paid accounts with no due date have no clock to run.
       if (!subscription.paid || !subscription.expiresAt) continue;

@@ -7,7 +7,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { usageSnapshot } from '../middleware/plan.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { asyncRoute, badRequest, requireOneOf, HttpError } from '../lib/validate.js';
-import { PLANS, PAID_PLANS, planOf, planChangeCheck, isPlanId } from '../lib/plans.js';
+import { PLANS, PAID_PLANS, PLAN_RANK, planOf, planChangeCheck, isPlanId } from '../lib/plans.js';
 import { env, primaryFrontendUrl } from '../lib/env.js';
 import { sendEmail, emailShell } from '../mailer.js';
 import { buildInvoice, invoiceEmailHtml } from '../lib/invoice.js';
@@ -536,8 +536,8 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
     });
   }
 
-  // Moving up a tier has to be paid for; only downgrades happen here.
-  if (target !== 'free') {
+  // Moving UP a tier has to be paid for, and takes effect the moment it is.
+  if (PLAN_RANK[target] > PLAN_RANK[planOf(user).id]) {
     return res.status(402).json({
       error: `Upgrading to ${PLANS[target].name} requires payment. Start a Razorpay order instead.`,
       code: 'PAYMENT_REQUIRED',
@@ -545,19 +545,92 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
     });
   }
 
-  const updated = await store.applyPlanChange(req.user.email, {
-    plan: 'free',
-    provider: null,
-    reference: 'self-service-downgrade',
+  /*
+   * Moving DOWN takes effect at the end of the period already paid for.
+   *
+   * "Changes will be reflected in your next billing cycle" — so a customer who
+   * downgrades on day 3 of a 30-day month keeps what they bought for the
+   * remaining 27 days, and lands on the lower plan when the period rolls over
+   * rather than losing features they have already paid for.
+   *
+   * It is also what makes the downgrade unconditional. The old code refused to
+   * return an account to free once its three lifetime assessments were spent,
+   * because dropping it there immediately would have left it unusable. Nothing
+   * is taken away early any more, so there is nothing to protect against.
+   */
+  const state = subscriptionState(user);
+  const effectiveAt = state.paid && state.expiresAt && !state.expired
+    ? state.expiresAt
+    : null;
+
+  if (!effectiveAt) {
+    // Nothing left of a paid period to honour — an expired plan, or one that
+    // never had a clock. There is no next cycle to wait for, so it applies now.
+    const updated = await store.applyPlanChange(req.user.email, {
+      plan: target,
+      provider: null,
+      reference: 'self-service-downgrade',
+    });
+
+    const remaining = check.remaining ?? 0;
+    return res.json({
+      ok: true,
+      plan: target,
+      effectiveAt: null,
+      scheduled: false,
+      message: target === 'free' && remaining
+        ? `You are back on the free plan with ${remaining} assessment${remaining === 1 ? '' : 's'} remaining.`
+        : `You are now on the ${PLANS[target].name} plan.`,
+      ...usageSnapshot(updated),
+    });
+  }
+
+  const updated = await store.updateUser(req.user.email, (u) => {
+    u.pendingPlanChange = {
+      plan: target,
+      effectiveAt,
+      requestedAt: new Date().toISOString(),
+      reason: 'self-service-downgrade',
+    };
   });
 
-  const remaining = check.remaining ?? 0;
+  const when = new Date(effectiveAt).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'long', year: 'numeric',
+  });
+
   res.json({
     ok: true,
-    plan: 'free',
-    message: remaining
-      ? `You are back on the free plan with ${remaining} assessment${remaining === 1 ? '' : 's'} remaining.`
-      : 'You are back on the free plan.',
+    // The plan is unchanged today; `pendingPlan` is what it becomes.
+    plan: planOf(updated).id,
+    pendingPlan: target,
+    effectiveAt,
+    scheduled: true,
+    message: `You will move to the ${PLANS[target].name} plan on ${when}. `
+      + `Until then nothing changes — you keep the ${PLANS[planOf(updated).id].name} plan you have paid for.`,
+    ...usageSnapshot(updated),
+  });
+}));
+
+// ── Cancel a scheduled downgrade ─────────────────────────────────────────
+// "Anytime" has to cut both ways: someone who schedules a downgrade and thinks
+// better of it before the period ends should not have to pay to undo it.
+router.post('/plan/change/cancel', requireAuth, planChangeLimiter, asyncRoute(async (req, res) => {
+  const user = await store.getUser(req.user.email);
+  if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
+
+  if (!user.pendingPlanChange) {
+    return res.status(409).json({
+      error: 'There is no scheduled plan change to cancel.',
+      code: 'NO_PENDING_CHANGE',
+    });
+  }
+
+  const updated = await store.updateUser(req.user.email, (u) => { u.pendingPlanChange = null; });
+
+  res.json({
+    ok: true,
+    plan: planOf(updated).id,
+    message: `Your plan change was cancelled. You stay on the ${PLANS[planOf(updated).id].name} plan.`,
     ...usageSnapshot(updated),
   });
 }));

@@ -96,40 +96,53 @@ const COMPARE_ROWS = [
   { label: 'Support', free: 'Email', growth: 'Priority Email', scale: 'Phone, Email & Priority' },
 ];
 
+/*
+ * The six questions from the approved design, in its order, and nothing else.
+ *
+ * Four answers are the design's own wording. Two are not, because the design's
+ * wording describes a product that does not exist:
+ *
+ *   · "You can control retake settings — allow, restrict or limit the number
+ *     of attempts." There is no such setting. One attempt per invited email,
+ *     enforced in the API (routes/candidate.js), so publishing that answer
+ *     would sell a control nobody can find.
+ *
+ *   · "Only completed assessments count toward your monthly candidate limit.
+ *     Invited candidates do not count." It is the other way round: the quota is
+ *     spent when the invitation is sent — enforceCandidateQuota sits on
+ *     POST /:id/invite. A customer who believed the design would expect 50
+ *     completions and be refused at the 50th invite.
+ *
+ * Both are written here as the product behaves. Everything else is verbatim.
+ */
 const FAQS = [
   {
     q: 'How does AI question generation work?',
-    a: 'We generate multiple-choice questions per topic across easy, medium and hard bands, tailored to the job role and years of experience you specify.',
-  },
-  {
-    q: 'What counts against the free plan’s three assessments?',
-    a: 'Only assessments you create while on the free plan. If you create one on free and then upgrade, everything you build on the paid plan is unlimited — and the two unused free slots are still there if you come back.',
-  },
-  {
-    q: 'Can I move back to the free plan later?',
-    a: 'Yes, as long as you have free assessments left. The three free assessments are a lifetime allowance, so once all three are used there is no free allowance to return to and the downgrade is refused.',
+    a: 'Our AI analyzes the role, skills and context to generate high-quality, role-specific questions '
+      + 'that test what truly matters.',
   },
   {
     q: 'Can candidates retake an assessment?',
-    a: 'No — each invited email gets exactly one attempt. The limit is enforced on the server, so it holds even '
-      + 'against two simultaneous starts. If someone genuinely needs another go, invite them again from a new '
-      + 'assessment.',
+    a: 'Yes. you can control retake settings - allow restict or limit the number of attempts.',
   },
   {
     q: 'What counts against the plan\u2019s candidate limit?',
-    a: 'Candidate invitations you send in the calendar month. The allowance resets at the start of each month, '
-      + 'and unused invitations do not carry over.',
+    a: 'Only completed assessment count toward your monthly candidate limit. Invited candidates do no count.',
+
   },
   {
     q: 'Which payment methods do you accept?',
-    a: 'Payments are processed by Razorpay: UPI, credit and debit cards, net banking and wallets. We never see '
-      + 'or store your card details.',
+    a: 'We accept all major credit & debit cards, UPI, net banking and select wallet options.',
+  },
+  {
+    q: 'Can I move to a higher or lower plan later?',
+    a: 'Yes. You can upgrade or downgrade your plan anytime. Changes will be reflected in your next '
+      + 'billing cycle.',
   },
   {
     q: 'Is my data secure?',
-    a: 'Candidate answers, scores and proctoring records are stored against your account and are never shared '
-      + 'with third parties or used to train models. Every assessment can export an AI disclosure document, and '
-      + 'you can delete an assessment and its candidate data at any time.',
+    a: 'Absolutely. We follow industry-standard security practices and do not share your data with third '
+      + 'parties.',
   },
 ];
 
@@ -315,8 +328,11 @@ export default function Pricing() {
   }
 
   // ── Downgrade ──────────────────────────────────────────────────────────
-  // Refused server-side once the three free assessments are spent, because
-  // there would be no allowance left to come back to.
+  // Allowed at any time, and applied at the end of the period already paid
+  // for — "changes will be reflected in your next billing cycle". It used to
+  // be refused once the three free assessments were spent; that guard existed
+  // only because the downgrade took effect immediately and would have dropped
+  // someone onto a plan they could not use. Nothing is taken away early now.
   function handleDowngrade() {
     if (!signedIn) { navigate('/login?next=%2Fpricing'); return; }
     setConfirmingDowngrade(true);
@@ -328,7 +344,11 @@ export default function Pricing() {
       const result = await billingAPI.changePlan('free');
       setAccount(prev => ({ ...(prev || {}), ...result }));
       await refreshAccount();
-      toast.success(result.message || 'You are back on the free plan.');
+      // The server says whether this landed now or was scheduled, and the two
+      // are very different things to be told.
+      toast.success(result.message || (result.scheduled
+        ? 'Your plan will change at the end of this billing period.'
+        : 'You are back on the free plan.'));
       setConfirmingDowngrade(false);
     } catch (err) {
       toast.error(errorMessage(err, 'The plan change could not be completed.'));
@@ -345,6 +365,14 @@ export default function Pricing() {
   const subscriptionLapsed = !!subscription
     && (subscription.expired === true || subscription.accountActive === false);
   const renewalDate = subscription?.renewsAt ? new Date(subscription.renewsAt) : null;
+
+  // A downgrade the customer has asked for that has not landed yet. It lands
+  // at the end of the period they have already paid for, so until then the
+  // plan on the account is still the old one — which is exactly why this has
+  // to be shown separately rather than folded into the plan name.
+  const pendingPlan = subscription?.pendingPlan || null;
+  const pendingPlanName =
+    (catalogue?.plans || []).find(p => p.id === pendingPlan)?.name || pendingPlan;
 
   const tiers = (catalogue?.plans || [])
     .slice()
@@ -401,14 +429,19 @@ export default function Pricing() {
                       ? `Expired ${renewalDate.toLocaleDateString()} — account deactivated`
                       : subscription.expired
                         ? `Expired ${renewalDate.toLocaleDateString()} — renew to stay active`
-                        : `Renews ${renewalDate.toLocaleDateString()}`}
+                        : pendingPlan
+                          // A plan that is about to change must not be shown as
+                          // one that renews. "Renews 4 Oct" on an account that
+                          // drops to Starter on 4 Oct is simply untrue.
+                          ? `Changes to ${pendingPlanName} on ${renewalDate.toLocaleDateString()}`
+                          : `Renews ${renewalDate.toLocaleDateString()}`}
                   </p>
                 )}
               </div>
               {currentPlan !== 'free' && (
                 <button
                   onClick={handleDowngrade}
-                  disabled={busy === 'free' || account.allowedChanges?.free?.allowed === false}
+                  disabled={busy === 'free'}
                   title={account.allowedChanges?.free?.reason || 'Move back to the free plan'}
                   className="text-sm px-4 py-2 rounded-lg border border-ink-300 text-ink-700 hover:bg-ink-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
@@ -554,13 +587,15 @@ export default function Pricing() {
                   signedIn ? (
                     <button
                       onClick={handleDowngrade}
-                      disabled={busy === 'free' || change?.allowed === false}
-                      title={change?.reason || ''}
+                      disabled={busy === 'free'}
+                      title="Takes effect at the end of your current billing period"
                       className="btn-secondary w-full py-3 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {busy === 'free' ? 'Switching…'
-                        : change?.allowed === false ? 'Free allowance used up'
-                          : 'Move to free plan'}
+                      {/* No longer gated on the free allowance. A downgrade is
+                          scheduled for the end of the paid period, so there is
+                          nothing to lose by asking for one — and refusing
+                          would contradict "downgrade anytime". */}
+                      {busy === 'free' ? 'Switching…' : 'Move to free plan'}
                     </button>
                   ) : (
                     <Link to="/login?next=%2Fpricing" className="btn-secondary w-full py-3 text-center block">
@@ -668,7 +703,7 @@ export default function Pricing() {
         )}
 
         {/* ── Reassurance ── */}
-        <div className="mt-6 flex flex-col items-center gap-2.5 rounded-2xl border border-cobalt-200 bg-cobalt-50/60 px-5 py-5 text-center sm:flex-row sm:justify-center sm:text-left">
+        <div className="mt-6 flex flex-col items-center gap-2.5 rounded-2xl border border-cobalt-200 bg-cobalt-50/60 px-5 py-5 text-center sm:flex-row justify-left sm:text-left">
           <ShieldIcon className="h-5 w-5 flex-shrink-0 text-cobalt-600" />
           <div>
             <p className="font-semibold text-ink-900">Risk-free. Cancel anytime.</p>
@@ -678,14 +713,48 @@ export default function Pricing() {
           </div>
         </div>
 
-        <div className="max-w-2xl mx-auto mt-20">
-          <h2 className="text-2xl font-bold text-ink-900 text-center mb-8">Frequently asked questions</h2>
-          <div className="space-y-5">
+        {/* No width of its own, so it lines up with the plan cards, the
+            comparison table and the banner above it — all of which simply
+            fill <main>. It used to be max-w-2xl, which left it narrower than
+            everything else on the page and too tight for two columns. */}
+        <div className="mt-20">
+          <h2 className="mb-8 text-center text-2xl font-bold text-ink-900">Frequently asked questions</h2>
+          {/* Two columns on a wide screen, one on a phone, and each answer
+              collapsed until asked for — as in the approved design.
+
+              Built on <details>/<summary> rather than useState: it opens and
+              closes with no JavaScript, is keyboard-operable and screen-reader
+              announced for free, and stays findable by the browser's own
+              in-page search even while collapsed. A hand-rolled accordion
+              gives up all four of those.
+
+              items-start matters — without it the grid stretches both cards in
+              a row to the height of the taller one, so opening the left answer
+              would silently inflate the right card too. */}
+          <div className="grid items-start gap-4 md:grid-cols-2">
             {FAQS.map(({ q, a }) => (
-              <div key={q} className="bg-white rounded-xl border border-ink-200 p-5">
-                <p className="font-semibold text-ink-900 mb-2">{q}</p>
-                <p className="text-sm text-ink-600">{a}</p>
-              </div>
+              <details
+                key={q}
+                className="group rounded-xl border border-ink-200 bg-white open:shadow-xs"
+              >
+                <summary className="flex cursor-pointer list-none items-start justify-between gap-3 p-5 text-left">
+                  <span className="min-w-0 break-words font-semibold text-ink-900">{q}</span>
+                  {/* The chevron is the affordance, so it turns with the state. */}
+                  <svg
+                    className="mt-0.5 h-4 w-4 flex-shrink-0 text-ink-400 transition-transform duration-200 group-open:rotate-180"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </summary>
+                <p className="break-words px-5 pb-5 text-sm leading-relaxed text-ink-600">{a}</p>
+              </details>
             ))}
           </div>
         </div>

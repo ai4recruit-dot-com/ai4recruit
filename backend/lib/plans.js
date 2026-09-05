@@ -143,16 +143,18 @@ export function planChangeCheck(user, target, now = new Date()) {
 
   if (target !== 'free') return { allowed: true };
 
+  // A downgrade to free is always permitted now.
+  //
+  // It used to be refused once the three lifetime free assessments were spent,
+  // on the grounds that there was "no free allowance to return to". That made
+  // sense while a downgrade took effect immediately — it would have dropped
+  // someone onto a plan they could not use.
+  //
+  // Downgrades are now scheduled for the end of the period the customer has
+  // already paid for (see routes/billing.js), so nothing is taken away early
+  // and there is nothing left to protect them from. Refusing would only trap a
+  // customer on a paid plan they have said they want to leave, which is the
+  // opposite of "cancel anytime".
   const allowance = assessmentAllowance({ ...user, plan: 'free' }, now);
-  if (allowance.remaining > 0) {
-    return { allowed: true, remaining: allowance.remaining };
-  }
-
-  return {
-    allowed: false,
-    reason:
-      `You have used all ${PLANS.free.assessmentQuota} assessments included with the free plan, ` +
-      `so there is no free allowance to return to. Stay on ${PLANS[current].name} to keep creating assessments.`,
-    remaining: 0,
-  };
+  return { allowed: true, remaining: allowance.remaining };
 }
