@@ -115,7 +115,7 @@ function loggerWithoutProxyNoise() {
 export default defineConfig({
   // The app is served at ai4sees.com/ai4recruit — sitemap.xml, robots.txt and
   // the og:url already declare that mount, so assets have to resolve there too.
-  base: '/ai4recruit/',
+  base: '/',
   customLogger: loggerWithoutProxyNoise(),
   plugins: [react()],
   server: {

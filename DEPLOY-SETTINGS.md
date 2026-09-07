@@ -32,7 +32,7 @@ EMAIL_LOGO_URL=https://skill-asessment-backend.onrender.com/logo.png
 PUBLIC_API_URL=https://skill-asessment-backend.onrender.com
 ```
 
-The old value pointed at `https://www.ai4sees.com/ai4recruit/Ai4see-logo-CFFvlTlG.png`.
+The old value pointed at `https://www.ai4sees.com/Ai4see-logo-CFFvlTlG.png`.
 That URL returns **HTML, not an image** — the site there is a single-page app
 whose catch-all answers every path with its own shell. That is exactly why the
 logo never appeared.

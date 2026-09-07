@@ -7,7 +7,7 @@ import { brand } from '../config/brand.js';
 /* The ai4sees mark, served as-is from public/. The source PNG is transparent
    and slightly wider than tall (308x272), so callers set the height and let
    the width follow rather than forcing it into a square box. */
-const LOGO_SRC = '/ai4recruit/Ai4see-logo-CFFvlTlG.png';
+const LOGO_SRC = '/Ai4see-logo-CFFvlTlG.png';
 
 export function LogoMark({ className = '', alt = '' }) {
   return (

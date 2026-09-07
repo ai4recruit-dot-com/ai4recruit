@@ -8,7 +8,7 @@
 //
 // That is exactly what happened here:
 //
-//   https://www.ai4sees.com/ai4recruit/Ai4see-logo-CFFvlTlG.png
+//   https://www.ai4sees.com/Ai4see-logo-CFFvlTlG.png
 //     -> 200  text/html  493 bytes        (the parent site's shell)
 //
 //   https://<this api>/logo.png
