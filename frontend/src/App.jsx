@@ -4,6 +4,9 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 import PrivateRoute from './components/PrivateRoute.jsx';
 import { ToastProvider } from './lib/toast.jsx';
 import { LoadingScreen } from './components/ui.jsx';
+// Keeps the host page's address bar in step when this app is embedded at
+// ai4sees.com/ai4recruit. A no-op outside an iframe.
+import EmbedRouteSync from './lib/embed.js';
 
 // Eager: the public entry points, so first paint is not gated on a chunk.
 import Landing from './pages/Landing.jsx';
@@ -51,11 +54,18 @@ function guarded(element) {
   return <PrivateRoute>{element}</PrivateRoute>;
 }
 
+// Vite's BASE_URL keeps a trailing slash, which makes react-router reject the
+// bare "/ai4recruit" path. Strip it so both /ai4recruit and /ai4recruit/ match.
+const basename = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL.slice(0, -1) || '/'
+  : import.meta.env.BASE_URL;
+
 export default function App() {
   return (
     <ErrorBoundary>
       <ToastProvider>
-        <BrowserRouter>
+        <BrowserRouter basename={basename}>
+          <EmbedRouteSync />
           <Suspense fallback={<LoadingScreen />}>
             <Routes>
               {/* Public. "/" is now a real landing page — it previously
