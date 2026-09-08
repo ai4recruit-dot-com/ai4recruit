@@ -1,0 +1,39 @@
+
+── TC-043 offer identity ──
+PASS  a stranger holding the link cannot sign  -> HTTP 403 — Verify your email before you sign this offer. Request a code and enter it to confirm it is you.
+PASS  a stranger holding the link cannot decline  -> HTTP 403 — Verify your email before you decline this offer. Request a code and enter it to confirm it is you.
+PASS  the offer is untouched after both attempts  -> sent
+PASS  no code is minted for an address that is not on the offer
+PASS  and the response does not reveal that the address was wrong  -> HTTP 200
+PASS  a code IS minted for the invited address
+PASS  a wrong code is refused  -> HTTP 401 — That code is not correct.
+PASS  the correct code verifies  -> HTTP 200
+PASS  the verified candidate can now sign  -> HTTP 200
+PASS  the offer is now signed
+
+── TC-045/046 terminal states ──
+PASS  signing an already-signed offer is refused  -> HTTP 409 — This offer has already been signed
+PASS  declining an already-declined offer is refused (was allowed twice)  -> HTTP 409 — This offer was already declined
+
+── TC-044 email escaping ──
+PASS  offer.js has email templates to check  -> 4 found
+PASS  no candidate-supplied value is interpolated raw into an email  -> all escaped
+PASS  escapeHtml neutralises a script tag  -> &lt;script&gt;alert(1)&lt;/script&gt;
+PASS  escapeHtml survives an ampersand in a company name
+
+── Quota race condition ──
+PASS  exactly one of ten concurrent creations is granted  -> 1 granted
+PASS  the other nine are refused with a quota answer  -> 9 refused
+PASS  the stored counter lands exactly on the limit, never past it  -> 3
+PASS  an unlimited plan grants every concurrent request  -> 5/5
+
+── Rate limiting ──
+PASS  sign-in is limited by email as well as IP
+PASS  sign-up is limited by email as well as IP
+PASS  sign-up has a global ceiling so mass creation cannot fill the store
+PASS  forgot-password is limited by the targeted address
+PASS  reset is limited by the token being guessed
+PASS  the tighter bucket stops the request even when the looser one allows it  -> 3 of 5 blocked (expected 3)
+PASS  test keys cleaned up  -> 10/10
+
+27/27 passed

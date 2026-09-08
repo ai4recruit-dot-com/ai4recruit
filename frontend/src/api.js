@@ -173,6 +173,19 @@ export const offerAPI = {
 // ── Offers (public candidate side) ──────────────────────────────────────
 export const candidateOfferAPI = {
   get: (id) => api.get(`/offers/${id}`).then(r => r.data),
+  /**
+   * Identity check before signing.
+   *
+   * Reading an offer needs only the link, as it always has. Signing one now
+   * needs proof the caller is the invited candidate — a code sent to the
+   * address the offer was issued to, which is the same proof the assessment
+   * flow asks for. Without it anyone holding the link could sign on their
+   * behalf, and the record would look identical to a real signature.
+   */
+  requestOtp: (id, candidateEmail) =>
+    api.post(`/offers/${id}/otp/request`, { candidateEmail }).then(r => r.data),
+  verifyOtp: (id, candidateEmail, code) =>
+    api.post(`/offers/${id}/otp/verify`, { candidateEmail, code }).then(r => r.data),
   sign: (id, payload) => api.post(`/offers/${id}/sign`, payload).then(r => r.data),
   decline: (id) => api.post(`/offers/${id}/decline`).then(r => r.data),
   download: (id, candidateName) =>

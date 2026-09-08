@@ -6,8 +6,7 @@ import { getUser, saveAuth, saveUser, clearAuth } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
 import { useToast } from '../lib/toast.jsx';
 import {
-  Card, CardHeader, Button, Field, Input, Textarea, Select, Alert, Badge, Spinner,
-} from '../components/ui.jsx';
+  Card, CardHeader, Button, Field, Input, Textarea, Select, Alert, Badge, Spinner, PasswordInput } from '../components/ui.jsx';
 
 // The billing block collected at signup is editable here — a company moves, a
 // GST registration comes through, an invoice needs to be addressed to someone
@@ -356,26 +355,26 @@ export default function Settings() {
           <form onSubmit={changePassword} className="mt-5 space-y-4">
             <Field label="Current password" required error={passwordErrors.currentPassword}>
               {(props) => (
-                <Input {...props} type="password" autoComplete="current-password"
-                  error={passwordErrors.currentPassword}
-                  value={passwords.currentPassword}
-                  onChange={e => setPasswords(p => ({ ...p, currentPassword: e.target.value }))} />
+                <PasswordInput {...props} autoComplete="current-password"
+ error={passwordErrors.currentPassword}
+ value={passwords.currentPassword}
+ onChange={e => setPasswords(p => ({ ...p, currentPassword: e.target.value }))} />
               )}
             </Field>
             <Field label="New password" required error={passwordErrors.newPassword}>
               {(props) => (
-                <Input {...props} type="password" autoComplete="new-password"
-                  error={passwordErrors.newPassword}
-                  value={passwords.newPassword}
-                  onChange={e => setPasswords(p => ({ ...p, newPassword: e.target.value }))} />
+                <PasswordInput {...props} autoComplete="new-password"
+ error={passwordErrors.newPassword}
+ value={passwords.newPassword}
+ onChange={e => setPasswords(p => ({ ...p, newPassword: e.target.value }))} />
               )}
             </Field>
             <Field label="Confirm new password" required error={passwordErrors.confirm}>
               {(props) => (
-                <Input {...props} type="password" autoComplete="new-password"
-                  error={passwordErrors.confirm}
-                  value={passwords.confirm}
-                  onChange={e => setPasswords(p => ({ ...p, confirm: e.target.value }))} />
+                <PasswordInput {...props} autoComplete="new-password"
+ error={passwordErrors.confirm}
+ value={passwords.confirm}
+ onChange={e => setPasswords(p => ({ ...p, confirm: e.target.value }))} />
               )}
             </Field>
             <div className="flex justify-end">

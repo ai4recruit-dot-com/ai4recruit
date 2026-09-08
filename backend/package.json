@@ -5,7 +5,10 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "seed:test-accounts": "node scripts/seedTestAccounts.js"
+    "seed:test-accounts": "node scripts/seedTestAccounts.js",
+    "test:security": "node tests/security.test.mjs",
+    "test:integrity": "node tests/integrity.test.mjs",
+    "test": "node tests/security.test.mjs && node tests/integrity.test.mjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",

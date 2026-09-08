@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useRef } from 'react';
+import { forwardRef, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { brand } from '../config/brand.js';
 
@@ -141,6 +141,51 @@ export function Field({ label, hint, error, required, children, className = '' }
 
 export const Input = forwardRef(function Input({ error, className = '', ...rest }, ref) {
   return <input ref={ref} className={`input ${error ? 'input-error' : ''} ${className}`} {...rest} />;
+});
+
+/**
+ * A password field with a show/hide control.
+ *
+ * Typing a password you cannot see is how people mistype them, and a mistyped
+ * password on a signup form costs a whole round trip to find out. It matters
+ * most on a phone, where a long password and a small keyboard make a typo
+ * near-certain.
+ *
+ * Built as one component rather than repeated per page: there are nine
+ * password inputs across this app, and a toggle implemented nine times is a
+ * toggle that behaves nine slightly different ways.
+ *
+ * The button is `tabIndex={-1}` deliberately — tabbing out of a password field
+ * should reach the submit button, not a decoration in between. It stays
+ * reachable by pointer and by screen reader, and announces its own state.
+ */
+export const PasswordInput = forwardRef(function PasswordInput(
+  { error, className = '', ...rest },
+  ref,
+) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <span className="relative block">
+      <input
+        ref={ref}
+        type={visible ? 'text' : 'password'}
+        className={`input pr-11 ${error ? 'input-error' : ''} ${className}`}
+        {...rest}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={() => setVisible(v => !v)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-pressed={visible}
+        title={visible ? 'Hide password' : 'Show password'}
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-lg text-ink-400 transition-colors hover:text-ink-700 focus-visible:text-cobalt-700"
+      >
+        {visible ? <EyeOffIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
+      </button>
+    </span>
+  );
 });
 
 export const Textarea = forwardRef(function Textarea({ error, className = '', ...rest }, ref) {
@@ -402,4 +447,6 @@ export const WifiIcon = icon(<><path d="M2 8.5a16 16 0 0 1 20 0" /><path d="M5 1
 export const WindowIcon = icon(<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /><path d="M7 6.5h.01" /><path d="M10 6.5h.01" /></>);
 export const CameraOffIcon = icon(<><path d="M2 2l20 20" /><path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-.4 1.2" /><path d="M18 18H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1" /><path d="M9.9 10.1a3 3 0 0 0 4.1 4.2" /></>);
 export const CardIcon = icon(<><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /><path d="M6 15h4" /></>);
+export const EyeIcon = icon(<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></>);
+export const EyeOffIcon = icon(<><path d="M2 2l20 20" /><path d="M6.7 6.7C4.1 8.3 2 12 2 12s3.6 7 10 7c2 0 3.7-.7 5.1-1.6" /><path d="M9.9 5.2A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-2.3 3.2" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>);
 export const ChatIcon = icon(<><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /><path d="M8 9h8" /><path d="M8 13h5" /></>);

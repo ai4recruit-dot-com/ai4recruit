@@ -4,11 +4,13 @@ import { authAPI, errorMessage } from '../api.js';
 import { saveAuth, isLoggedIn } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
 import { useSeo } from '../lib/seo.js';
+import { useToast } from '../lib/toast.jsx';
 import SupportWidget from '../components/support/SupportWidget.jsx';
-import { Logo, Button, Field, Input, Alert, ArrowRightIcon, CheckIcon } from '../components/ui.jsx';
+import { Logo, Button, Field, Input, Alert, ArrowRightIcon, CheckIcon, PasswordInput } from '../components/ui.jsx';
 
 export default function Login() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [searchParams] = useSearchParams();
   const next = searchParams.get('next');
   // Someone who is already signed in has no use for a sign-in form. Read once
@@ -49,8 +51,15 @@ export default function Login() {
       navigate(next && next.startsWith('/') ? next : '/recruiter', { replace: true });
     } catch (err) {
       const body = err?.response?.data;
-      if (body?.code === 'ACCOUNT_INACTIVE') setDeactivated(body);
-      else setError(errorMessage(err, 'Could not sign in. Try again.'));
+      if (body?.code === 'ACCOUNT_INACTIVE') {
+        // This one gets a panel rather than a toast: it needs more than a line,
+        // and it must stay on screen while the person reads what to do next.
+        setDeactivated(body);
+      } else {
+        const message = errorMessage(err, 'Could not sign in. Try again.');
+        setError(message);
+        toast.error(message);
+      }
       setLoading(false);
     }
   }
@@ -119,15 +128,14 @@ export default function Login() {
                   Forgot password?
                 </Link>
               </div>
-              <Input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={form.password}
-                onChange={set('password')}
-                placeholder="••••••••"
-              />
+              <PasswordInput
+ id="login-password"
+ autoComplete="current-password"
+ required
+ value={form.password}
+ onChange={set('password')}
+ placeholder="••••••••"
+ />
             </div>
 
             <Button type="submit" loading={loading} className="w-full py-3">

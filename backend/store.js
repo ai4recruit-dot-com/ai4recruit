@@ -224,6 +224,114 @@ export const store = {
    * `kind` is 'assessment' or 'candidate'. Free-plan assessment creations spend
    * the lifetime allowance; paid ones only bump the reporting total.
    */
+  /**
+   * A named lock the caller holds and releases itself.
+   *
+   * withLock() above wraps one function call, which is right for a read-modify-
+   * write against Redis. It is wrong for guarding a whole HTTP request that
+   * spends thirty seconds calling an AI provider: the lock has to outlive a
+   * single function and be released when the response finishes.
+   *
+   * `ttlSeconds` is the safety net. A process that dies mid-request must not
+   * leave a recruiter permanently unable to create anything, so the lock
+   * expires on its own even if release() is never reached.
+   *
+   * Returns a token on success and null when someone else already holds it —
+   * so the caller can tell "I have it" from "wait your turn".
+   */
+  async acquireNamedLock(name, ttlSeconds = 120) {
+    const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const ok = await redis.set(`flight:${name}`, token, { nx: true, ex: ttlSeconds });
+    return ok ? token : null;
+  },
+
+  /**
+   * Releases it, but only if the caller still owns it.
+   *
+   * The token check matters: without it a request that overran its TTL would
+   * delete the lock a *different* request had since taken, and two creations
+   * would run at once anyway — the exact thing the lock exists to prevent.
+   */
+  async releaseNamedLock(name, token) {
+    if (!token) return false;
+    const key = `flight:${name}`;
+    const current = await redis.get(key);
+    if (current !== token) return false;
+    await redis.del(key);
+    return true;
+  },
+
+  /**
+   * Checks the allowance and spends it in ONE atomic step.
+   *
+   * The middleware used to do this in two:
+   *
+   *     const allowance = assessmentAllowance(user);   // read
+   *     if (!allowance.allowed) return 403;
+   *     await store.spendQuota(email, 'assessment');   // write
+   *
+   * spendQuota is individually atomic, but the gap between the read and the
+   * write is not. Two requests arriving together on a free account with 2 of 3
+   * used both read "2", both conclude one is left, and both spend — so three
+   * becomes four. Fire ten at once and you get ten. That is a paid limit
+   * defeated by holding down a button, and no amount of rate limiting closes
+   * it, because the requests are individually legitimate.
+   *
+   * Deciding inside the lock removes the gap entirely: the second request
+   * reads the value the first one already wrote.
+   *
+   * `limitFor` is passed in rather than imported so this file keeps knowing
+   * nothing about plans — the caller owns the rule, the store owns the atomicity.
+   *
+   * Returns { ok, used, limit, remaining }. ok:false means nothing was spent.
+   */
+  async reserveQuota(email, kind, limitFor, period) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return { ok: false, missing: true };
+
+      const usage = user.usage && typeof user.usage === 'object' ? { ...user.usage } : {};
+      const limit = limitFor(user);
+
+      // Unlimited plans have nothing to reserve, but still count for reporting.
+      const unlimited = limit === null || limit === undefined || limit === Infinity;
+
+      let used;
+      if (kind === 'assessment') {
+        used = Number(usage.freeAssessmentsUsed) || 0;
+      } else {
+        const current = period || null;
+        used = usage.candidatePeriod === current ? (Number(usage.candidatesInPeriod) || 0) : 0;
+      }
+
+      if (!unlimited && used >= limit) {
+        return { ok: false, used, limit, remaining: 0 };
+      }
+
+      if (kind === 'assessment') {
+        usage.assessmentsCreated = (Number(usage.assessmentsCreated) || 0) + 1;
+        if ((user.plan || 'free') === 'free') {
+          usage.freeAssessmentsUsed = used + 1;
+        }
+      } else {
+        usage.candidatePeriod = period || null;
+        usage.candidatesInPeriod = used + 1;
+      }
+
+      user.usage = usage;
+      await redis.set(key, user);
+
+      return {
+        ok: true,
+        user,
+        used: used + 1,
+        limit: unlimited ? null : limit,
+        remaining: unlimited ? null : Math.max(0, limit - used - 1),
+      };
+    });
+  },
+
   async spendQuota(email, kind, period) {
     return withLock(`user:${norm(email)}`, async () => {
       const key = `user:${norm(email)}`;
@@ -509,16 +617,65 @@ export const store = {
   // ── Password reset tokens ──────────────────────────────────────────────
   // Stored as a hash keyed by the token, with a short TTL, so a database read
   // never exposes a usable reset link and stale tokens clean themselves up.
+  /**
+   * Issues a reset token, and retires whatever the account had before.
+   *
+   * Tokens used to be stored by hash alone, with nothing tying one to its
+   * account. So every request minted another independently valid token and
+   * left the previous ones alive for their full thirty minutes. Ask for three
+   * links and all three work.
+   *
+   * That is backwards from what a person asking for a second link means. They
+   * ask because the first did not arrive, went to the wrong place, or they
+   * think someone else has seen it — and in every one of those cases the old
+   * link is the one that should stop working. Leaving it live keeps an
+   * attacker's copy valid precisely when the user is trying to shut them out.
+   *
+   * So: a pointer per account holds the current hash, the previous one is
+   * deleted on issue, and the whole thing happens under the account's lock so
+   * two simultaneous requests cannot each think they are the current one.
+   */
   async savePasswordReset(tokenHash, email, ttlSeconds = 1800) {
-    await redis.set(`pwreset:${tokenHash}`, { email: norm(email), createdAt: Date.now() }, { ex: ttlSeconds });
+    const owner = norm(email);
+
+    return withLock(`pwreset:${owner}`, async () => {
+      const pointerKey = `pwreset:current:${owner}`;
+
+      // Retire the outstanding token, if there is one.
+      const previous = await redis.get(pointerKey);
+      if (previous && previous !== tokenHash) {
+        await redis.del(`pwreset:${previous}`);
+      }
+
+      await redis.set(`pwreset:${tokenHash}`, { email: owner, createdAt: Date.now() }, { ex: ttlSeconds });
+      // The pointer expires with the token it points at, so a stale pointer
+      // cannot outlive the thing it names.
+      await redis.set(pointerKey, tokenHash, { ex: ttlSeconds });
+
+      return { superseded: !!previous && previous !== tokenHash };
+    });
   },
 
   async getPasswordReset(tokenHash) {
     return redis.get(`pwreset:${tokenHash}`);
   },
 
+  /**
+   * Consumes a token.
+   *
+   * The pointer goes too, so a used token leaves nothing behind that a later
+   * request could mistake for an outstanding one.
+   */
   async clearPasswordReset(tokenHash) {
+    const record = await redis.get(`pwreset:${tokenHash}`);
     await redis.del(`pwreset:${tokenHash}`);
+    if (record?.email) {
+      const pointerKey = `pwreset:current:${record.email}`;
+      const current = await redis.get(pointerKey);
+      // Only if it still points at this token: a newer request may already
+      // have replaced it, and that one must survive.
+      if (current === tokenHash) await redis.del(pointerKey);
+    }
   },
 
   // ── Offers ─────────────────────────────────────────────────────────────

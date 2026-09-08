@@ -14,6 +14,7 @@
 //   POST /login     — ordinary credentials, checked against the admin record.
 
 import bcrypt from 'bcryptjs';
+import { compareDummyPassword } from '../lib/password.js';
 import { Router } from 'express';
 import { store } from '../store.js';
 import {
@@ -101,7 +102,7 @@ router.post('/login', adminLoginLimiter, asyncRoute(async (req, res) => {
   // Same message and comparable timing whether the admin exists or the password
   // is wrong, so this cannot be used to discover which addresses are admins.
   if (!admin) {
-    await bcrypt.compare(password, '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidin');
+    await compareDummyPassword(password);
     return res.status(401).json({ error: 'That email and password combination is not correct.' });
   }
   if (!(await bcrypt.compare(password, admin.passwordHash))) {

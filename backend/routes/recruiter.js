@@ -6,6 +6,7 @@ import { generateQuestions } from '../questionGenerator.js';
 import { selectChallenges, getChallengesForTopic } from '../questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
 import { enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures } from '../middleware/plan.js';
+import { singleFlight } from '../middleware/singleFlight.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { primaryFrontendUrl } from '../lib/env.js';
 import { smartLink } from '../lib/appLinks.js';
@@ -203,7 +204,21 @@ async function buildTopics(topics, position, defaults) {
 // Quota is checked and reserved before the route body runs. Generation makes
 // several AI calls and takes tens of seconds, so counting afterwards would
 // leave the whole window open for a second request to slip through.
-router.post('/', requireTopicFeatures, enforceAssessmentQuota, async (req, res) => {
+router.post(
+  '/',
+  // One generation at a time per account, ahead of the quota check so a
+  // request refused for being second never spends (and then refunds) a slot.
+  // Generation takes tens of seconds, and a second tab was enough to buy two
+  // assessments — or, on an unlimited plan, to pay for two AI runs — for one
+  // deliberate action.
+  singleFlight('assessment-create', {
+    ttlSeconds: 180,
+    message: 'An assessment is already being generated on this account. '
+      + 'It takes up to a minute — wait for it to finish before starting another.',
+  }),
+  requireTopicFeatures,
+  enforceAssessmentQuota,
+  async (req, res) => {
   const {
     position,
     topics,

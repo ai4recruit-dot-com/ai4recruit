@@ -3,6 +3,9 @@ import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import { store } from '../store.js';
 import { fixedOtpFor, isTestAccount } from '../lib/testMode.js';
+import {
+  topicAccessError, topicAllowanceSeconds, lateness, nextTopicDue,
+} from '../lib/topicGate.js';
 import { runCode } from '../codeRunner.js';
 import { scoreCode } from '../codeScorer.js';
 import { sendEmail, emailShell, mailerConfigured } from '../mailer.js';
@@ -425,13 +428,33 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const idx = parseInt(topicIndex, 10);
+
+    // Sections must be taken in order, checked here rather than trusted from
+    // the client. The session already carried currentTopicIndex and nothing
+    // ever read it, so a candidate could request the last topic first and
+    // collect the whole paper before answering any of it.
+    const gate = topicAccessError(assessment, session, idx);
+    if (gate) {
+      const { status, ...body } = gate;
+      return res.status(status).json(body);
+    }
+
     const topic = assessment.topics[idx];
-    if (!topic) return res.status(404).json({ error: 'Topic not found' });
-
-    const alreadyDone = session.topicResults.some(r => r.topicIndex === idx);
-    if (alreadyDone) return res.status(400).json({ error: 'This topic has already been submitted' });
-
     const setIdx = setIndexFor(session, assessment);
+
+    // The moment the questions leave the server is the only honest start time
+    // for this topic — the countdown used to exist purely in a setTimeout in
+    // the browser, where it could be paused, reloaded or ignored.
+    //
+    // Written once: a reload must not hand back a fresh clock, which would be
+    // an unlimited extension for anyone who pressed F5.
+    if (!session.topicStartedAt?.[idx]) {
+      await store.updateSession(id, sessionId, (s) => {
+        s.topicStartedAt = { ...(s.topicStartedAt || {}), [idx]: new Date().toISOString() };
+        // Kept in step now that something reads it.
+        s.currentTopicIndex = idx;
+      }).catch(err => console.error('[assess] could not record topic start:', err.message));
+    }
 
     if (topic.type === 'code') {
       return res.json({
@@ -525,11 +548,17 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const idx = parseInt(topicIndex, 10);
-    const topic = assessment.topics[idx];
-    if (!topic) return res.status(404).json({ error: 'Topic not found' });
 
-    const alreadyDone = session.topicResults.some(r => r.topicIndex === idx);
-    if (alreadyDone) return res.status(400).json({ error: 'Already submitted' });
+    // The same order rule as the questions endpoint. Without it a candidate
+    // could submit an empty later topic to unlock it, or submit topics in a
+    // different order from the one they were served in.
+    const gate = topicAccessError(assessment, session, idx);
+    if (gate) {
+      const { status, ...body } = gate;
+      return res.status(status).json(body);
+    }
+
+    const topic = assessment.topics[idx];
 
     // Resolve this candidate's assigned set once; scoring must read the exact
     // questions/challenges they were served.
@@ -594,9 +623,17 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
         .filter(r => r.aiScore)
         .reduce((s, r) => s + r.aiScore.overall, 0) / (challengeResults.filter(r => r.aiScore).length || 1);
 
+      // Same deadline check as the MCQ path; a code topic carries its own
+      // time limit rather than a per-question one.
+      const codeLate = lateness(
+        session.topicStartedAt?.[idx],
+        topicAllowanceSeconds(topic, setChallenges.length),
+      );
+
       topicResult = {
         topicIndex: idx,
         topicName: topic.name,
+        ...(codeLate ? { timeOverrun: codeLate } : {}),
         type: 'code',
         score: totalPassed,
         total: totalTests,
@@ -609,6 +646,13 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
         s.topicResults.push(topicResult);
         s.totalScore += totalPassed;
         s.totalPossible += totalTests;
+        if (codeLate) {
+          if (!s.proctoring) s.proctoring = { enabled: false, snapshots: [], events: [], tabSwitches: 0 };
+          s.proctoring.events = [
+            ...(s.proctoring.events || []),
+            { at: new Date().toISOString(), type: 'time-overrun' },
+          ].slice(-300);
+        }
         if (s.topicResults.length === assessment.topics.length) {
           s.status = 'completed';
           s.completedAt = new Date().toISOString();
@@ -651,6 +695,19 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
       submittedAt: new Date().toISOString(),
     };
 
+    // Was this submission inside the time it was given?
+    //
+    // Measured from when the server handed the questions over, because that is
+    // the only start time the candidate cannot alter. Recorded rather than
+    // refused: a hard rejection would throw away real work over a network
+    // stall, and a recruiter looking at the flag next to the score is better
+    // placed to judge than a timeout is.
+    const late = lateness(
+      session.topicStartedAt?.[idx],
+      topicAllowanceSeconds(topic, setQuestions.length),
+    );
+    if (late) topicResult.timeOverrun = late;
+
     await store.updateSession(id, sessionId, (s) => {
       s.topicResults.push(topicResult);
       s.totalScore += score;
@@ -658,6 +715,16 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
       if (s.topicResults.length === assessment.topics.length) {
         s.status = 'completed';
         s.completedAt = new Date().toISOString();
+      }
+      if (late) {
+        // Filed alongside the tab switches and camera events, so it appears in
+        // the report the recruiter already reads rather than in a new place
+        // nobody looks.
+        if (!s.proctoring) s.proctoring = { enabled: false, snapshots: [], events: [], tabSwitches: 0 };
+        s.proctoring.events = [
+          ...(s.proctoring.events || []),
+          { at: new Date().toISOString(), type: 'time-overrun' },
+        ].slice(-300);
       }
     });
 

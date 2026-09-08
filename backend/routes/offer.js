@@ -6,6 +6,12 @@ import { requireAuth } from '../middleware/auth.js';
 import { isOwningRecruiter } from '../lib/viewerRole.js';
 import { pdfSafe } from '../lib/invoice.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
+import { escapeHtml } from '../lib/validate.js';
+import { rateLimit } from '../middleware/rateLimit.js';
+import {
+  offerScope, hashOtp, generateOtp, hashesMatch, deliverableAddress, isOfferVerified,
+  OTP_TTL_SECONDS, VERIFIED_TTL_SECONDS, MAX_OTP_ATTEMPTS,
+} from '../lib/offerIdentity.js';
 import { primaryFrontendUrl } from '../lib/env.js';
 import { smartLink } from '../lib/appLinks.js';
 
@@ -64,13 +70,19 @@ router.post('/', requireAuth, async (req, res) => {
     const emailResult = await sendEmail({
       to: offer.candidateEmail,
       subject: `Your job offer — ${offer.position}`,
+      // Every interpolated value here is typed by a recruiter and none of it
+      // was escaped, so a candidate name of `<script>…</script>` — or simply a
+      // company called "Smith & Sons" — went into the HTML raw. The first is an
+      // injection path into an inbox, the second silently mangles the layout.
+      // escapeHtml is used for exactly this everywhere else in the codebase;
+      // these three routes were the ones that missed it.
       html: emailShell(`
         <h2 style="margin-top:0">🎉 You've received a job offer!</h2>
-        <p>Hi ${offer.candidateName},</p>
-        <p>Congratulations! <strong>${offer.recruiterName}</strong> has extended you an offer for the <strong>${offer.position}</strong> role.</p>
+        <p>Hi ${escapeHtml(offer.candidateName)},</p>
+        <p>Congratulations! <strong>${escapeHtml(offer.recruiterName)}</strong> has extended you an offer for the <strong>${escapeHtml(offer.position)}</strong> role.</p>
         <p>Review the full offer letter and sign it directly in your candidate portal:</p>
         ${button(link, 'Review & Sign Offer →')}
-        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${webLink}</p>
+        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${escapeHtml(webLink)}</p>
       `),
     });
 
@@ -137,6 +149,117 @@ publicOfferRouter.get('/:id', async (req, res) => {
   }
 });
 
+// Codes are cheap to request and expensive to receive, so both the asking and
+// the guessing are capped. Keyed by offer id as well as IP: one candidate on a
+// shared corporate NAT must not lock out another.
+const offerOtpRequestLimiter = rateLimit({
+  name: 'offer-otp-req',
+  max: 5,
+  windowSeconds: 15 * 60,
+  keyFn: (req) => `${req.params.id}:${req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown'}`,
+});
+const offerOtpVerifyLimiter = rateLimit({
+  name: 'offer-otp-verify',
+  max: 10,
+  windowSeconds: 15 * 60,
+  keyFn: (req) => `${req.params.id}:${req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown'}`,
+});
+
+/**
+ * Candidate: ask for a code.
+ *
+ * The code is always delivered to the address stored on the offer, never to
+ * one supplied here — otherwise this endpoint would forward an offer to any
+ * address a stranger typed. The response is identical whether the claimed
+ * address matched or not, so it cannot be used to discover who an offer
+ * belongs to.
+ */
+publicOfferRouter.post('/:id/otp/request', offerOtpRequestLimiter, async (req, res) => {
+  try {
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    const to = deliverableAddress(offer, req.body?.candidateEmail);
+
+    // Only do real work on a match, but answer the same either way.
+    if (to) {
+      const code = generateOtp();
+      await store.saveOtp(to, offerScope(offer.id), hashOtp(offer.id, to, code), OTP_TTL_SECONDS);
+
+      await sendEmail({
+        to,
+        subject: `Your verification code — ${offer.position}`,
+        html: emailShell(`
+          <h2 style="margin-top:0">Verify it is you</h2>
+          <p>Use this code to sign your offer for <strong>${escapeHtml(offer.position)}</strong>:</p>
+          <p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:18px 0">${code}</p>
+          <p style="color:#6b7280;font-size:13px">
+            It expires in 10 minutes and can be used once. If you did not ask for it, ignore this email —
+            nothing has been signed.
+          </p>
+        `),
+      }).catch(err => console.error('[offer] code email failed:', err.message));
+    }
+
+    res.json({
+      sent: true,
+      message: 'If that address matches this offer, a code is on its way.',
+      expiresInSeconds: OTP_TTL_SECONDS,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not send a verification code' });
+  }
+});
+
+/** Candidate: present the code. */
+publicOfferRouter.post('/:id/otp/verify', offerOtpVerifyLimiter, async (req, res) => {
+  try {
+    const { candidateEmail, code } = req.body || {};
+    if (!candidateEmail || !code) {
+      return res.status(400).json({ error: 'candidateEmail and code are required' });
+    }
+
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    const email = deliverableAddress(offer, candidateEmail);
+    // A wrong address gets the same answer as a wrong code, so neither reveals
+    // which of the two was wrong.
+    if (!email) {
+      return res.status(400).json({ verified: false, error: 'That code is not valid. Request a new one.' });
+    }
+
+    const record = await store.getOtp(email, offerScope(offer.id));
+    if (!record) {
+      return res.status(400).json({ verified: false, error: 'That code has expired. Request a new one.' });
+    }
+
+    // A six-digit code with unlimited guesses falls in seconds, so the attempts
+    // on one issued code are capped on top of the per-IP limit above.
+    if ((record.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+      await store.clearOtp(email, offerScope(offer.id));
+      return res.status(429).json({
+        verified: false,
+        error: 'Too many incorrect attempts. Request a new code.',
+      });
+    }
+
+    if (!hashesMatch(record.codeHash, hashOtp(offer.id, email, String(code).trim()))) {
+      await store.bumpOtpAttempts(email, offerScope(offer.id));
+      return res.status(401).json({ verified: false, error: 'That code is not correct.' });
+    }
+
+    await store.clearOtp(email, offerScope(offer.id));
+    await store.markVerified(email, offerScope(offer.id), VERIFIED_TTL_SECONDS);
+
+    res.json({ verified: true, expiresInSeconds: VERIFIED_TTL_SECONDS });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not verify that code' });
+  }
+});
+
 // Candidate: sign offer
 publicOfferRouter.post('/:id/sign', async (req, res) => {
   try {
@@ -165,6 +288,26 @@ publicOfferRouter.post('/:id/sign', async (req, res) => {
       });
     }
 
+
+    // Knowing the link is not the same as being the candidate.
+    //
+    // The link is a fine credential for READING an offer — that is the bargain
+    // every e-signature product makes, and the candidate has no account. It is
+    // not enough to sign one: the record stamps a name, a timestamp and an
+    // IP, so a forwarded or guessed link could produce a signature nobody could
+    // tell from the real thing.
+    //
+    // The proof is the same one the assessment flow already asks for — a code
+    // sent to the address the offer was issued to. See lib/offerIdentity.js.
+    if (!(await isOfferVerified(offer))) {
+      return res.status(403).json({
+        error: 'Verify your email before you sign this offer. '
+          + 'Request a code and enter it to confirm it is you.',
+        code: 'IDENTITY_NOT_VERIFIED',
+        verifyEndpoint: `/api/offers/${offer.id}/otp/request`,
+      });
+    }
+
     if (offer.status === 'signed') return res.status(409).json({ error: 'This offer has already been signed' });
     if (offer.status === 'declined') return res.status(409).json({ error: 'This offer was declined' });
 
@@ -187,7 +330,7 @@ publicOfferRouter.post('/:id/sign', async (req, res) => {
       subject: `✅ ${offer.candidateName} signed the offer — ${offer.position}`,
       html: emailShell(`
         <h2 style="margin-top:0">Offer signed</h2>
-        <p><strong>${offer.candidateName}</strong> has accepted and signed the offer for <strong>${offer.position}</strong>.</p>
+        <p><strong>${escapeHtml(offer.candidateName)}</strong> has accepted and signed the offer for <strong>${escapeHtml(offer.position)}</strong>.</p>
         <p style="color:#6b7280;font-size:13px">Signed at ${new Date(updated.signature.signedAt).toLocaleString()}.</p>
       `),
     });
@@ -216,7 +359,33 @@ publicOfferRouter.post('/:id/decline', async (req, res) => {
       });
     }
 
+
+    // Knowing the link is not the same as being the candidate.
+    //
+    // The link is a fine credential for READING an offer — that is the bargain
+    // every e-signature product makes, and the candidate has no account. It is
+    // not enough to decline one: the record stamps a name, a timestamp and an
+    // IP, so a forwarded or guessed link could produce a signature nobody could
+    // tell from the real thing.
+    //
+    // The proof is the same one the assessment flow already asks for — a code
+    // sent to the address the offer was issued to. See lib/offerIdentity.js.
+    if (!(await isOfferVerified(offer))) {
+      return res.status(403).json({
+        error: 'Verify your email before you decline this offer. '
+          + 'Request a code and enter it to confirm it is you.',
+        code: 'IDENTITY_NOT_VERIFIED',
+        verifyEndpoint: `/api/offers/${offer.id}/otp/request`,
+      });
+    }
+
     if (offer.status === 'signed') return res.status(409).json({ error: 'This offer has already been signed' });
+
+    // TC-046: declining twice used to succeed silently, overwriting the first
+    // timestamp. A terminal state is terminal in both directions.
+    if (offer.status === 'declined') {
+      return res.status(409).json({ error: 'This offer was already declined' });
+    }
 
     const updated = await store.updateOffer(req.params.id, (o) => {
       o.status = 'declined';
@@ -228,7 +397,7 @@ publicOfferRouter.post('/:id/decline', async (req, res) => {
       subject: `${offer.candidateName} declined the offer — ${offer.position}`,
       html: emailShell(`
         <h2 style="margin-top:0">Offer declined</h2>
-        <p><strong>${offer.candidateName}</strong> has declined the offer for <strong>${offer.position}</strong>.</p>
+        <p><strong>${escapeHtml(offer.candidateName)}</strong> has declined the offer for <strong>${escapeHtml(offer.position)}</strong>.</p>
       `),
     });
 

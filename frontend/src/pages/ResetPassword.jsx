@@ -2,13 +2,15 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authAPI, errorMessage } from '../api.js';
 import { saveAuth } from '../lib/auth.js';
+import { useToast } from '../lib/toast.jsx';
 import { brand } from '../config/brand.js';
-import { Logo, Button, Field, Input, Alert, ArrowLeftIcon, ArrowRightIcon } from '../components/ui.jsx';
+import { Logo, Button, Field, Input, Alert, ArrowLeftIcon, ArrowRightIcon, PasswordInput } from '../components/ui.jsx';
 
 const MIN_PASSWORD = 8;
 
 export default function ResetPassword() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token');
 
@@ -38,7 +40,13 @@ export default function ResetPassword() {
     if (form.newPassword.length < MIN_PASSWORD) errors.newPassword = `Use at least ${MIN_PASSWORD} characters.`;
     if (form.confirm !== form.newPassword) errors.confirm = 'Both passwords must match.';
     setFieldErrors(errors);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length) {
+      // "Both passwords must match" is the whole reason this form is ever
+      // resubmitted, so it is said where the person is looking rather than only
+      // beside the field they may have scrolled past.
+      toast.error(Object.values(errors)[0]);
+      return;
+    }
 
     setLoading(true);
     try {
@@ -46,9 +54,12 @@ export default function ResetPassword() {
       // The endpoint signs the user in on success, so store the token and land
       // them straight on the dashboard.
       saveAuth(data.token, data.user);
+      toast.success('Password changed. You are signed in.');
       navigate('/recruiter', { replace: true });
     } catch (err) {
-      setError(errorMessage(err, 'Could not reset your password. The link may have expired.'));
+      const message = errorMessage(err, 'Could not reset your password. The link may have expired.');
+      setError(message);
+      toast.error(message);
       setLoading(false);
     }
   }
@@ -74,34 +85,32 @@ export default function ResetPassword() {
               hint={`At least ${MIN_PASSWORD} characters.`}
             >
               {(props) => (
-                <Input
-                  {...props}
-                  type="password"
-                  autoComplete="new-password"
-                  autoFocus
-                  required
-                  disabled={missingToken}
-                  error={fieldErrors.newPassword}
-                  value={form.newPassword}
-                  onChange={set('newPassword')}
-                  placeholder="••••••••"
-                />
+                <PasswordInput
+ {...props}
+ autoComplete="new-password"
+ autoFocus
+ required
+ disabled={missingToken}
+ error={fieldErrors.newPassword}
+ value={form.newPassword}
+ onChange={set('newPassword')}
+ placeholder="••••••••"
+ />
               )}
             </Field>
 
             <Field label="Confirm new password" required error={fieldErrors.confirm}>
               {(props) => (
-                <Input
-                  {...props}
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  disabled={missingToken}
-                  error={fieldErrors.confirm}
-                  value={form.confirm}
-                  onChange={set('confirm')}
-                  placeholder="••••••••"
-                />
+                <PasswordInput
+ {...props}
+ autoComplete="new-password"
+ required
+ disabled={missingToken}
+ error={fieldErrors.confirm}
+ value={form.confirm}
+ onChange={set('confirm')}
+ placeholder="••••••••"
+ />
               )}
             </Field>
 

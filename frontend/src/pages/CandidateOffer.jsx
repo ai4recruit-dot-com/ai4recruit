@@ -96,6 +96,16 @@ export default function CandidateOffer() {
   const [fullName, setFullName] = useState('');
   const [agree, setAgree] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // ── Identity ──
+  // The server refuses a signature until the invited address has proved it is
+  // reachable. 'idle' → 'sent' → 'verified'; only the last one can sign.
+  const [verifyStage, setVerifyStage] = useState('idle');
+  const [verifyEmail, setVerifyEmail] = useState('');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyError, setVerifyError] = useState('');
+  const [verifyNote, setVerifyNote] = useState('');
   const [actionError, setActionError] = useState('');
   // Declining is irreversible for the candidate, so it asks first — in the
   // product's own dialog rather than window.confirm(), which on a phone is an
@@ -110,11 +120,53 @@ export default function CandidateOffer() {
   }
   useEffect(load, [id]);
 
+  async function requestCode() {
+    setVerifyError('');
+    setVerifyNote('');
+    const email = verifyEmail.trim();
+    if (!email) { setVerifyError('Enter the email address this offer was sent to.'); return; }
+
+    setVerifyBusy(true);
+    try {
+      await candidateOfferAPI.requestOtp(id, email);
+      setVerifyStage('sent');
+      // Deliberately non-committal: the server answers the same whether or not
+      // the address matched, so this must not claim the code is on its way to
+      // an address that was never on the offer.
+      setVerifyNote('If that address matches this offer, a 6-digit code is on its way.');
+    } catch (err) {
+      setVerifyError(err.response?.data?.error || 'Could not send a code. Try again.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
+
+  async function submitCode() {
+    setVerifyError('');
+    const code = verifyCode.trim();
+    if (!code) { setVerifyError('Enter the code from your email.'); return; }
+
+    setVerifyBusy(true);
+    try {
+      await candidateOfferAPI.verifyOtp(id, verifyEmail.trim(), code);
+      setVerifyStage('verified');
+      setVerifyNote('');
+    } catch (err) {
+      setVerifyError(err.response?.data?.error || 'That code is not correct.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
+
   async function handleSign() {
     setActionError('');
     const signatureValue = mode === 'draw' ? drawn : typed;
     if (!signatureValue || !fullName.trim() || !agree) {
       setActionError('Please complete your signature, name, and consent to continue.');
+      return;
+    }
+    if (verifyStage !== 'verified') {
+      setActionError('Verify your email first — the code confirms it is really you signing.');
       return;
     }
     setSubmitting(true);
@@ -274,13 +326,97 @@ export default function CandidateOffer() {
               <span>I agree that my electronic signature is the legal equivalent of my handwritten signature, and I accept the terms of this offer.</span>
             </label>
 
+            {/* ── Identity ──
+                Reading this page needs only the link. Signing needs proof the
+                person doing it is the candidate the offer was sent to: anyone
+                who was forwarded the link could otherwise produce a signature
+                that looks exactly like a real one. The server enforces this;
+                this step is how the candidate satisfies it. */}
+            <div className="rounded-lg border border-ink-200 bg-ink-50/60 p-4">
+              {verifyStage === 'verified' ? (
+                <p className="flex items-center gap-2 text-sm font-medium text-pass-700">
+                  <span aria-hidden="true">✓</span> Email verified — you can sign below.
+                </p>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-ink-900">Confirm it is you</p>
+                  <p className="mt-1 text-sm text-ink-600 text-pretty">
+                    A signature is binding, so we send a short code to the address this offer was
+                    issued to before accepting one.
+                  </p>
+
+                  {verifyStage === 'idle' ? (
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="email"
+                        value={verifyEmail}
+                        onChange={e => setVerifyEmail(e.target.value)}
+                        className="input flex-1"
+                        placeholder="The email this offer was sent to"
+                        autoComplete="email"
+                      />
+                      <button
+                        type="button"
+                        onClick={requestCode}
+                        disabled={verifyBusy}
+                        className="btn-secondary whitespace-nowrap"
+                      >
+                        {verifyBusy ? 'Sending…' : 'Send code'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                      <input
+                        value={verifyCode}
+                        onChange={e => setVerifyCode(e.target.value)}
+                        className="input flex-1 font-mono tracking-[0.3em]"
+                        placeholder="6-digit code"
+                        inputMode="numeric"
+                        maxLength={6}
+                        autoComplete="one-time-code"
+                      />
+                      <button
+                        type="button"
+                        onClick={submitCode}
+                        disabled={verifyBusy}
+                        className="btn-secondary whitespace-nowrap"
+                      >
+                        {verifyBusy ? 'Checking…' : 'Verify'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={requestCode}
+                        disabled={verifyBusy}
+                        className="btn-ghost whitespace-nowrap text-xs"
+                      >
+                        Resend
+                      </button>
+                    </div>
+                  )}
+
+                  {verifyNote && <p className="mt-2 text-xs text-ink-500 text-pretty">{verifyNote}</p>}
+                  {verifyError && <p className="field-error mt-2" role="alert">{verifyError}</p>}
+                </>
+              )}
+            </div>
+
             {actionError && <p className="field-error" role="alert">{actionError}</p>}
 
             <div className="flex gap-3">
-              <button onClick={handleSign} disabled={submitting} className="btn-primary flex-1">
+              <button
+                onClick={handleSign}
+                disabled={submitting || verifyStage !== 'verified'}
+                title={verifyStage !== 'verified' ? 'Verify your email first' : ''}
+                className="btn-primary flex-1 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
                 {submitting ? 'Submitting...' : 'Accept & Sign'}
               </button>
-              <button onClick={() => setConfirmingDecline(true)} disabled={submitting} className="btn-secondary">
+              <button
+                onClick={() => setConfirmingDecline(true)}
+                disabled={submitting || verifyStage !== 'verified'}
+                title={verifyStage !== 'verified' ? 'Verify your email first' : ''}
+                className="btn-secondary disabled:opacity-60 disabled:cursor-not-allowed"
+              >
                 Decline
               </button>
             </div>

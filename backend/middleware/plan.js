@@ -73,26 +73,42 @@ export function enforceAssessmentQuota(req, res, next) {
     const user = await store.getUser(email);
     if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
 
-    const allowance = assessmentAllowance(user);
-    if (!allowance.allowed) {
+    // Checked and reserved in one atomic step.
+    //
+    // This used to read the allowance, decide, and then spend it — three
+    // awaits apart. Two requests arriving together both read the same "2 of 3
+    // used", both decided one was left, and both spent it: a free account
+    // could create four assessments, or ten, by firing the requests at once.
+    // The limit now holds because the decision happens inside the same lock as
+    // the write, so the second request reads what the first one wrote.
+    const reservation = await store.reserveQuota(
+      email,
+      'assessment',
+      (fresh) => assessmentAllowance(fresh).limit,
+    );
+
+    if (reservation?.missing) {
+      return res.status(401).json({ error: 'This account no longer exists.' });
+    }
+
+    if (!reservation.ok) {
+      const allowance = assessmentAllowance(user);
       // The 403 below is only seen by whoever happens to be looking at the
       // screen. Tell the account holder too, once — running out of allowance
       // is the moment an upgrade is actually relevant to them.
       notifyQuotaExhausted(user, 'assessment', allowance);
       return res.status(403).json({
         error:
-          `The free plan includes ${allowance.limit} assessments and you have used all of them. ` +
+          `The free plan includes ${reservation.limit} assessments and you have used all of them. ` +
           `Upgrade to Growth or Scale to create more.`,
         code: 'ASSESSMENT_QUOTA_EXCEEDED',
         currentPlan: planOf(user).id,
-        usage: { used: allowance.used, limit: allowance.limit, remaining: 0 },
+        usage: { used: reservation.used, limit: reservation.limit, remaining: 0 },
         upgradeUrl: '/pricing',
       });
     }
 
-    // Reserve now; refund below if the assessment was not actually created.
-    const updated = await store.spendQuota(email, 'assessment');
-    req.account = updated || user;
+    req.account = reservation.user || user;
     req.quotaReserved = { kind: 'assessment', email };
 
     res.on('finish', () => {
@@ -115,22 +131,35 @@ export function enforceCandidateQuota(req, res, next) {
     const user = await store.getUser(email);
     if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
 
-    const allowance = candidateAllowance(user);
-    if (!allowance.allowed) {
+    // Atomic for the same reason as the assessment allowance above: a monthly
+    // 50-invitation cap that can be beaten by sending 50 invitations at once
+    // is not a cap.
+    const reservation = await store.reserveQuota(
+      email,
+      'candidate',
+      (fresh) => candidateAllowance(fresh).limit,
+      period,
+    );
+
+    if (reservation?.missing) {
+      return res.status(401).json({ error: 'This account no longer exists.' });
+    }
+
+    if (!reservation.ok) {
+      const allowance = candidateAllowance(user);
       notifyQuotaExhausted(user, 'candidate', allowance);
       return res.status(403).json({
         error:
-          `Your plan includes ${allowance.limit} candidate invitations per month and you have used all of them. ` +
+          `Your plan includes ${reservation.limit} candidate invitations per month and you have used all of them. ` +
           `Upgrade for a higher limit — the allowance resets at the start of next month.`,
         code: 'CANDIDATE_QUOTA_EXCEEDED',
         currentPlan: planOf(user).id,
-        usage: { used: allowance.used, limit: allowance.limit, remaining: 0, period: allowance.period },
+        usage: { used: reservation.used, limit: reservation.limit, remaining: 0, period },
         upgradeUrl: '/pricing',
       });
     }
 
-    const updated = await store.spendQuota(email, 'candidate', period);
-    req.account = updated || user;
+    req.account = reservation.user || user;
     req.quotaReserved = { kind: 'candidate', email, period };
 
     res.on('finish', () => {

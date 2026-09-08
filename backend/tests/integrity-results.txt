@@ -1,0 +1,50 @@
+
+── Topic sequence (image: "Real gap") ──
+PASS  a fresh session is due topic 0
+PASS  topic 0 is allowed
+PASS  jumping straight to the last topic is refused  -> HTTP 409
+PASS    with a code the client can act on
+PASS    and it says which topic is actually next  -> 0
+PASS  after topic 0, topic 1 is due
+PASS  topic 1 is now allowed
+PASS  topic 2 is still refused
+PASS  re-requesting a submitted topic is refused  -> HTTP 400
+PASS    as already-submitted, not out-of-sequence  -> TOPIC_ALREADY_SUBMITTED
+PASS  an index that is negative is a 404  -> HTTP 404
+PASS  an index that is past the end is a 404  -> HTTP 404
+PASS  an index that is not a number is a 404  -> HTTP 404
+PASS  a finished session is due nothing
+PASS  a gap in the results still points at the lowest missing topic  -> 0
+
+── Server-side deadline (image: "Real gap") ──
+PASS  an MCQ topic is priced per question  -> 600
+PASS  a code topic uses its own limit
+PASS  a code topic with no limit falls back to 45 minutes
+PASS  an MCQ topic with no per-question time has no deadline
+PASS  grace is 25%, floored at a minute  -> 150 / 60
+PASS  submitting inside the allowance is not late
+PASS  submitting inside the grace margin is not late  -> allowance 600 + grace 150
+PASS  an hour over a ten-minute topic IS late
+PASS    and reports how far over  -> 2850
+PASS    along with what it was allowed
+PASS  no recorded start time means no verdict — it cannot be held against them
+PASS  no allowance means no verdict
+PASS  a clock that ran backwards is ignored rather than flagged
+
+── Single-flight (user report: second tab) ──
+PASS  the first request takes the lock
+PASS  a second request while it is held is refused  -> refused
+PASS  releasing with the wrong token does nothing
+PASS    so the lock is still held
+PASS  releasing with the right token works
+PASS  and the next request can then proceed
+PASS  releasing a lock nobody holds is harmless
+PASS  two different accounts can generate at the same time
+PASS  the create route is guarded
+PASS  the lock runs BEFORE the quota, so a refused request spends nothing  -> flight@353 quota@600 within the route
+PASS  both topic endpoints call the gate  -> 2 call(s)
+PASS  the topic start time is written once, not on every reload
+PASS  an overrun is filed as a proctoring event
+PASS  test keys cleaned up  -> 3/3
+
+42/42 passed

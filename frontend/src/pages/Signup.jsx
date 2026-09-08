@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { authAPI, errorMessage } from '../api.js';
 import { saveAuth, isLoggedIn } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
 import { useSeo } from '../lib/seo.js';
+import { useToast } from '../lib/toast.jsx';
 import SupportWidget from '../components/support/SupportWidget.jsx';
-import { Logo, Button, Field, Input, Textarea, Alert, ArrowRightIcon, CheckIcon } from '../components/ui.jsx';
+import { Logo, Button, Field, Input, Textarea, Alert, ArrowRightIcon, CheckIcon, PasswordInput } from '../components/ui.jsx';
 
 // Billing identity is collected here rather than chased later, because the
 // first invoice is issued the moment someone upgrades — and an invoice with no
@@ -35,6 +36,11 @@ const INCLUDED = [
 
 export default function Signup() {
   const navigate = useNavigate();
+  const toast = useToast();
+  // The form is long enough that the submit button and the first invalid field
+  // are rarely on screen together, so the ref is how we get the person back to
+  // whatever they need to fix.
+  const formRef = useRef(null);
   // Already signed in? The form cannot do anything useful, so hand them to
   // their dashboard instead of showing it. Read once: it only has to be true
   // on arrival.
@@ -89,7 +95,28 @@ export default function Signup() {
 
     const errors = validate();
     setFieldErrors(errors);
-    if (Object.keys(errors).length) return;
+
+    if (Object.keys(errors).length) {
+      const count = Object.keys(errors).length;
+      // One problem is worth naming; several are not worth listing in a toast,
+      // so it says how many and the fields themselves carry the detail.
+      toast.error(count === 1
+        ? Object.values(errors)[0]
+        : `${count} fields need attention — the first one is highlighted.`);
+
+      // Focus, and scroll, the first field that is actually marked invalid.
+      // Queried from the DOM rather than mapped from the error keys: the
+      // rendered order is the order the person reads in, and it stays correct
+      // if a field is ever moved.
+      requestAnimationFrame(() => {
+        const first = formRef.current?.querySelector('.input-error');
+        if (first) {
+          first.focus({ preventScroll: true });
+          first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+      return;
+    }
 
     setLoading(true);
     try {
@@ -111,7 +138,11 @@ export default function Signup() {
       saveAuth(data.token, data.user);
       navigate('/recruiter', { replace: true });
     } catch (err) {
-      setError(errorMessage(err, 'Could not create your account. Try again.'));
+      const message = errorMessage(err, 'Could not create your account. Try again.');
+      // Both: the toast is seen from wherever the button was pressed, and the
+      // inline alert is still there when they scroll back up to the form.
+      setError(message);
+      toast.error(message);
       setLoading(false);
     }
   }
@@ -125,7 +156,7 @@ export default function Signup() {
           <h1 className="font-display text-2xl font-semibold text-ink-900">Create your account</h1>
           <p className="mt-2 text-sm text-ink-500">Free to start. No card, no sales call.</p>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+          <form ref={formRef} onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
             {error && <Alert tone="error">{error}</Alert>}
 
             <Field label="Full name" required error={fieldErrors.name}>
@@ -149,15 +180,15 @@ export default function Signup() {
               hint={`At least ${MIN_PASSWORD} characters.`}
             >
               {(props) => (
-                <Input {...props} type="password" autoComplete="new-password" required
-                  value={form.password} onChange={set('password')} placeholder="••••••••" error={fieldErrors.password} />
+                <PasswordInput {...props} autoComplete="new-password" required
+ value={form.password} onChange={set('password')} placeholder="••••••••" error={fieldErrors.password} />
               )}
             </Field>
 
             <Field label="Confirm password" required error={fieldErrors.confirm}>
               {(props) => (
-                <Input {...props} type="password" autoComplete="new-password" required
-                  value={form.confirm} onChange={set('confirm')} placeholder="••••••••" error={fieldErrors.confirm} />
+                <PasswordInput {...props} autoComplete="new-password" required
+ value={form.confirm} onChange={set('confirm')} placeholder="••••••••" error={fieldErrors.confirm} />
               )}
             </Field>
 

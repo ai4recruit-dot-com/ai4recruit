@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { compareDummyPassword } from '../lib/password.js';
 import crypto from 'crypto';
 import { store } from '../store.js';
 import { signRecruiterToken, requireAuth } from '../middleware/auth.js';
-import { authLimiter, signupLimiter, rateLimit } from '../middleware/rateLimit.js';
+import { authLimiter, signupLimiter, rateLimit, compose } from '../middleware/rateLimit.js';
 import { asyncRoute, requireEmail, requireString, badRequest, escapeHtml } from '../lib/validate.js';
 import { sendEmail, emailShell, button, mailerConfigured } from '../mailer.js';
 import { env, primaryFrontendUrl, isProd } from '../lib/env.js';
@@ -18,8 +19,35 @@ const router = Router();
 const MIN_PASSWORD = 8;
 const RESET_TTL_SECONDS = 30 * 60;
 
-const forgotLimiter = rateLimit({ name: 'pw-forgot', max: 5, windowSeconds: 15 * 60 });
-const resetLimiter = rateLimit({ name: 'pw-reset', max: 10, windowSeconds: 15 * 60 });
+const bodyEmail = (req) => String(req.body?.email || '').trim().toLowerCase() || null;
+
+// Keyed by IP *and* by the address being targeted. IP alone lets a single
+// address be hammered from a proxy pool — which both floods a real customer's
+// inbox and grinds through reset tokens; email alone lets one machine work
+// through a list. Neither figure is lower than it was, so nothing that used to
+// pass now fails.
+const forgotLimiter = compose(
+  rateLimit({ name: 'pw-forgot', max: 5, windowSeconds: 15 * 60 }),
+  rateLimit({
+    name: 'pw-forgot-email',
+    max: 5,
+    windowSeconds: 15 * 60,
+    keyFn: (req) => bodyEmail(req) || `ip:${req.ip || 'unknown'}`,
+  }),
+);
+
+// The reset call carries a token rather than an email, so the second bucket is
+// keyed on the token: a stolen or guessed token gets a handful of tries, not
+// as many as the attacker's IP pool can supply.
+const resetLimiter = compose(
+  rateLimit({ name: 'pw-reset', max: 10, windowSeconds: 15 * 60 }),
+  rateLimit({
+    name: 'pw-reset-token',
+    max: 10,
+    windowSeconds: 15 * 60,
+    keyFn: (req) => String(req.body?.token || '').slice(0, 64) || `ip:${req.ip || 'unknown'}`,
+  }),
+);
 
 // The token travels in the URL; only its hash is ever stored, so a leaked
 // database row cannot be turned back into a working reset link.
@@ -86,7 +114,7 @@ router.post('/login', authLimiter, asyncRoute(async (req, res) => {
   // Same message and comparable timing whether the account exists or the
   // password is wrong, so the response cannot be used to enumerate accounts.
   if (!user) {
-    await bcrypt.compare(password, '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidin');
+    await compareDummyPassword(password);
     return res.status(401).json({ error: 'That email and password combination is not correct.' });
   }
 

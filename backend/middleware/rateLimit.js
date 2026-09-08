@@ -57,9 +57,89 @@ function formatWait(seconds) {
   return `${mins} minute${mins === 1 ? '' : 's'}`;
 }
 
-// Presets used across the API.
-export const authLimiter = rateLimit({ name: 'auth', max: 10, windowSeconds: 15 * 60 });
-export const signupLimiter = rateLimit({ name: 'signup', max: 5, windowSeconds: 60 * 60 });
+/**
+ * Runs several limiters in order, so a request has to pass all of them.
+ *
+ * One key is never enough. A limiter keyed only by IP is beaten by changing
+ * IP — a botnet, a proxy pool, a phone toggling airplane mode — and a limiter
+ * keyed only by email is beaten by changing email. Each closes the other's
+ * hole, so the pair is what actually holds.
+ */
+export function compose(...limiters) {
+  return (req, res, next) => {
+    let i = 0;
+    const step = (err) => {
+      if (err) return next(err);
+      const limiter = limiters[i];
+      i += 1;
+      if (!limiter) return next();
+      // A limiter that has already answered (429) never calls next, so the
+      // chain stops there on its own.
+      return limiter(req, res, step);
+    };
+    step();
+  };
+}
+
+/** Normalised email from the body, for keying a limiter by who is targeted. */
+const bodyEmail = (req) => String(req.body?.email || '').trim().toLowerCase() || null;
+
+// ── Presets used across the API ──────────────────────────────────────────
+
+/**
+ * Sign-in.
+ *
+ * Two buckets, because the two attacks are different shapes:
+ *
+ *   by IP     one machine trying many accounts — credential stuffing
+ *   by email  many machines trying one account — a targeted brute force,
+ *             which the IP bucket alone does nothing about
+ *
+ * The per-IP figure is unchanged, so nothing that passed before fails now.
+ */
+export const authLimiter = compose(
+  rateLimit({ name: 'auth', max: 10, windowSeconds: 15 * 60 }),
+  rateLimit({
+    name: 'auth-email',
+    max: 10,
+    windowSeconds: 15 * 60,
+    // No email in the body means nothing to key on; the IP bucket above still
+    // applies, so the request is not unlimited.
+    keyFn: (req) => bodyEmail(req) || `ip:${clientIp(req)}`,
+  }),
+);
+
+/**
+ * Sign-up.
+ *
+ * Three buckets. The first two are the same reasoning as sign-in; the third is
+ * the one that matters for the database.
+ *
+ * Every signup writes a row, and rows are the thing an attacker is trying to
+ * manufacture. Per-IP alone does not stop that — a thousand addresses at five
+ * an hour is five thousand accounts an hour, which fills the store and buries
+ * real customers in noise. A ceiling across ALL signups bounds the damage
+ * regardless of how the requests are spread.
+ *
+ * It is set high enough that it cannot plausibly be reached by real traffic on
+ * a product of this size, so a legitimate customer never meets it; if it is
+ * ever hit, that is itself the signal worth having.
+ */
+export const signupLimiter = compose(
+  rateLimit({ name: 'signup', max: 5, windowSeconds: 60 * 60 }),
+  rateLimit({
+    name: 'signup-email',
+    max: 3,
+    windowSeconds: 60 * 60,
+    keyFn: (req) => bodyEmail(req) || `ip:${clientIp(req)}`,
+  }),
+  rateLimit({
+    name: 'signup-global',
+    max: 200,
+    windowSeconds: 60 * 60,
+    keyFn: () => 'all',
+  }),
+);
 // Testing the candidate flow means running it over and over, and five OTP
 // requests per quarter hour is nowhere near enough for that. Worse, the bucket
 // is keyed by IP: a review farm shares outbound addresses, so several reviewers
