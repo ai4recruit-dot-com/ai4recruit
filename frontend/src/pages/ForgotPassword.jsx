@@ -48,7 +48,7 @@ export default function ForgotPassword() {
               <h1 className="font-display text-2xl font-semibold text-ink-900">Check your email</h1>
               <p className="mt-3 text-sm leading-relaxed text-ink-600 text-pretty">
                 If an account exists for <span className="font-medium text-ink-800">{email.trim()}</span>,
-                a link to reset the password is on its way. It expires in 30 minutes.
+                a link to reset the password is on its way. It expires in 10 minutes.
               </p>
 
               {!emailConfigured && (
@@ -113,7 +113,7 @@ export default function ForgotPassword() {
             {brand.tagline}
           </p>
           <p className="mt-4 text-ink-600 text-pretty">
-            For your security, a reset link works only once and expires after 30 minutes. Requesting a
+            For your security, a reset link works only once and expires after 10 minutes. Requesting a
             new one immediately invalidates the old.
           </p>
         </div>

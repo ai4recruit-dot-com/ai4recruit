@@ -6,6 +6,9 @@ import { fixedOtpFor, isTestAccount } from '../lib/testMode.js';
 import {
   topicAccessError, topicAllowanceSeconds, lateness, nextTopicDue,
 } from '../lib/topicGate.js';
+import {
+  windowState, windowAccessError, isWindowClosed, closeOutSession,
+} from '../lib/assessmentWindow.js';
 import { runCode } from '../codeRunner.js';
 import { scoreCode } from '../codeScorer.js';
 import { sendEmail, emailShell, mailerConfigured } from '../mailer.js';
@@ -104,6 +107,50 @@ function topicChallenges(topic, setIndex) {
   return topic.challenges || [];
 }
 
+/**
+ * Called on every in-attempt request. If the scheduled window has closed, the
+ * attempt is finalised where it stands and the caller is told to stop.
+ *
+ * There is no background job doing this, deliberately. A sweep is another thing
+ * to run, to monitor and to get wrong, and it would still have to be repeated
+ * here in case it ran late — a candidate must never be able to keep answering
+ * past the close just because a worker was behind. Closing on contact makes the
+ * next request the candidate makes the thing that ends their attempt, which is
+ * both immediate and impossible to miss.
+ *
+ * Anything the candidate had already submitted is kept and stays scored. Topics
+ * they never reached are left absent rather than scored zero: a question never
+ * seen is not a question answered wrongly, and after the fact the two are
+ * indistinguishable.
+ *
+ * Returns a refusal to send, or null when the attempt may continue.
+ */
+async function enforceWindow(assessment, session) {
+  if (!isWindowClosed(assessment)) return null;
+
+  const closesAt = assessment.window?.closesAt || null;
+
+  // Only write the first time. A candidate who keeps refreshing after the close
+  // would otherwise re-save the assessment on every request, and there is
+  // nothing left to change after the attempt has been finalised once.
+  if (session && session.status !== 'completed') {
+    await store.updateSession(assessment.id, session.id, (s) => {
+      closeOutSession(s, closesAt);
+    });
+  }
+
+  return {
+    status: 410,
+    body: {
+      error: 'The scheduled window for this assessment has closed. '
+        + 'Everything you submitted before it closed has been saved and scored.',
+      code: 'WINDOW_CLOSED',
+      autoSubmitted: true,
+      closesAt,
+    },
+  };
+}
+
 router.get('/:id', async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -117,6 +164,11 @@ router.get('/:id', async (req, res) => {
       id: assessment.id,
       position: assessment.position,
       expiresAt: assessment.expiresAt || null,
+      // The scheduled sitting, when there is one. Returned even before it
+      // opens and after it closes: the start screen needs to say "opens at
+      // 3pm" rather than only refusing, and a candidate who arrives late is
+      // owed the reason rather than a dead link.
+      window: windowState(assessment),
       cameraEnabled: assessment.cameraEnabled !== false,
       // A demo assessment can be sat repeatedly. Exposed so the start screen
       // can say so rather than showing the usual one-attempt warning.
@@ -285,6 +337,12 @@ router.post('/:id/sessions', async (req, res) => {
       return res.status(410).json({ error: 'This assessment link has expired' });
     }
 
+    // Too early or too late for a scheduled sitting. Checked before the invite
+    // and verification checks below so an early arrival is told to come back at
+    // the right time rather than being sent round the verification loop first.
+    const closed = windowAccessError(assessment);
+    if (closed) return res.status(closed.status).json(closed);
+
     const { candidateEmail } = req.body;
     if (!candidateEmail) {
       return res.status(400).json({ error: 'candidateEmail is required' });
@@ -333,9 +391,22 @@ router.post('/:id/sessions', async (req, res) => {
       candidateName: name,
       candidateEmail: email,
       status: 'in-progress',
-      // Randomly assign one of the generated question sets. Fixed for the whole
-      // attempt, so serving and scoring stay consistent for this candidate.
-      setIndex: crypto.randomInt(0, assessmentSetCount(assessment)),
+      // Which of the generated sets this attempt sits, fixed for its whole
+      // duration so serving and scoring stay aligned.
+      //
+      // Every candidate gets the same set unless the recruiter asked for
+      // variation. Handing each person a different paper made the results
+      // incomparable — two candidates' scores measured different questions —
+      // and left no single answer key to check or to publish. Varying it is
+      // still available for anyone who would rather trade that for making
+      // answers harder to pass around.
+      //
+      // Assessments created before this option existed have no flag and so
+      // read as "same for everyone"; attempts already under way keep the set
+      // they were given, because it is stored on the session.
+      setIndex: assessment.varyQuestions === true
+        ? crypto.randomInt(0, assessmentSetCount(assessment))
+        : 0,
       currentTopicIndex: 0,
       topicResults: [],
       startedAt: new Date().toISOString(),
@@ -428,6 +499,12 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const idx = parseInt(topicIndex, 10);
+
+    // Handing over a fresh topic after the window shut would be giving out
+    // questions nobody can legitimately answer, so this is checked before the
+    // ordering gate.
+    const shut = await enforceWindow(assessment, session);
+    if (shut) return res.status(shut.status).json(shut.body);
 
     // Sections must be taken in order, checked here rather than trusted from
     // the client. The session already carried currentTopicIndex and nothing
@@ -548,6 +625,13 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const idx = parseInt(topicIndex, 10);
+
+    // Past the close the attempt is finalised and this submission is refused.
+    // The small clock allowance in windowState() means a submission genuinely
+    // in flight as the window ends still lands; one that arrives well after is
+    // work done in time nobody was given.
+    const shut = await enforceWindow(assessment, session);
+    if (shut) return res.status(shut.status).json(shut.body);
 
     // The same order rule as the questions endpoint. Without it a candidate
     // could submit an empty later topic to unlock it, or submit topics in a

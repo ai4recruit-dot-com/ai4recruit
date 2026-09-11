@@ -69,7 +69,8 @@ ACCOUNT DEACTIVATION AND ACTIVATION
 
 SIGN-IN PROBLEMS
 - Forgotten password: use "Forgot password?" on the sign-in page. The link is
-  valid for 30 minutes and works once.
+  valid for 10 minutes and works once. Asking for another one kills the
+  previous link immediately, so always open the most recent email.
 - "That email and password combination is not correct" means the credentials are
   wrong, not that the account is suspended.
 - A message naming a deactivated account means exactly that: contact support.
@@ -150,7 +151,7 @@ const SCRIPTED = [
     id: 'password',
     pattern: /(forgot|reset|change).*(password)|password.*(forgot|reset|lost)/i,
     reply:
-      'Use "Forgot password?" on the sign-in page. The reset link is valid for 30 minutes and can be used once; '
+      'Use "Forgot password?" on the sign-in page. The reset link is valid for 10 minutes and can be used once; '
       + 'signing in happens automatically once the new password is set.\n\n'
       + 'If the reset email never arrives, the address may not have an account on it — for security the site gives '
       + 'the same response either way.',

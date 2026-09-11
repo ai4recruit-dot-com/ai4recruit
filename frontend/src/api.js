@@ -153,6 +153,21 @@ export const recruiterAPI = {
   addTopics: (id, topics) => api.post(`/recruiter/assessments/${id}/topics`, { topics }).then(r => r.data),
   inviteCandidate: (id, candidateName, candidateEmail) =>
     api.post(`/recruiter/assessments/${id}/invite`, { candidateName, candidateEmail }).then(r => r.data),
+  /**
+   * Invite everyone from a parsed spreadsheet.
+   *
+   * `candidates` is [{ name, email }] — the file is read in the browser so the
+   * recruiter sees what is about to be sent before anything goes out.
+   */
+  inviteBulk: (id, candidates) =>
+    api.post(`/recruiter/assessments/${id}/invite/bulk`, { candidates }).then(r => r.data),
+  /** Set the sitting window, or pass null to remove it. */
+  setSchedule: (id, window) =>
+    api.patch(`/recruiter/assessments/${id}/schedule`, { window }).then(r => r.data),
+  getAnswerKey: (id) => api.get(`/recruiter/assessments/${id}/answer-key`).then(r => r.data),
+  /** Email reports. Pass { all: true } or { sessionIds: [...] }; resend repeats a send. */
+  sendReports: (id, body) =>
+    api.post(`/recruiter/assessments/${id}/reports/send`, body).then(r => r.data),
   getFairness: (id) => api.get(`/recruiter/assessments/${id}/fairness`).then(r => r.data),
   downloadDisclosure: (id) =>
     downloadFile(`/recruiter/assessments/${id}/disclosure.pdf`, `ai-disclosure-${id}.pdf`),

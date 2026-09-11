@@ -5,8 +5,13 @@ import {
 } from '../api.js';
 import { useAccountStatus } from '../lib/accountStatus.js';
 import { useToast } from '../lib/toast.jsx';
+import { usePlanFeatures } from '../lib/planFeatures.js';
 import AppShell, { PageBack } from '../components/AppShell.jsx';
-import { LoadingScreen, EmptyState, Select } from '../components/ui.jsx';
+import {
+  LoadingScreen, EmptyState, Select, ListIcon, MailIcon, ClockIcon,
+} from '../components/ui.jsx';
+import AnswerKey from '../components/AnswerKey.jsx';
+import SendReports from '../components/SendReports.jsx';
 
 // Rendered inside AppShell like every other recruiter screen. The kanban is
 // wide, so the shell is given `wide` — the sidebar stays, the content is not
@@ -484,11 +489,14 @@ function CandidateAnalysisModal({ session, position, onClose }) {
   );
 }
 
-function CandidateCard({ session, assessmentId, position }) {
+function CandidateCard({ session, assessmentId, position, onChanged }) {
   // Reviewing a candidate is entirely reads — scores, topics, the analysis,
   // the PDF, the proctoring evidence. Only the two shortlist actions below
   // write anything, so only those two stop.
   const { readOnly } = useAccountStatus();
+  const { has } = usePlanFeatures();
+  const canEmailReports = has('bulk-report');
+  const [emailing, setEmailing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -509,6 +517,28 @@ function CandidateCard({ session, assessmentId, position }) {
       toast.error(errorMessage(err, 'That report could not be generated.'));
     } finally {
       setDownloading(false);
+    }
+  }
+
+  /** Emails this one candidate their report. The bulk panel does the rest. */
+  async function emailReport() {
+    setEmailing(true);
+    try {
+      const res = await recruiterAPI.sendReports(assessmentId, {
+        sessionIds: [session.id],
+        // Already sent once, and the recruiter pressed it again anyway.
+        resend: !!session.reportSentAt,
+      });
+      if (res.sent) {
+        toast.success(`Report emailed to ${session.candidateEmail}.`);
+        onChanged?.();
+      } else {
+        toast.error(res.results?.[0]?.reason || 'That report could not be emailed.');
+      }
+    } catch (err) {
+      toast.error(errorMessage(err, 'That report could not be emailed.'));
+    } finally {
+      setEmailing(false);
     }
   }
 
@@ -559,6 +589,25 @@ function CandidateCard({ session, assessmentId, position }) {
               >
                 {downloading ? 'Generating...' : 'PDF report'}
               </button>
+              {canEmailReports && (
+                <>
+                  <span className="text-ink-300">·</span>
+                  <button
+                    onClick={emailReport}
+                    disabled={emailing || readOnly}
+                    title={
+                      session.reportSentAt
+                        ? `Already emailed ${new Date(session.reportSentAt).toLocaleDateString()} — sends another copy`
+                        : `Email this report to ${session.candidateEmail}`
+                    }
+                    className="text-xs text-ink-500 hover:text-ink-700 disabled:opacity-50"
+                  >
+                    {emailing
+                      ? 'Sending...'
+                      : session.reportSentAt ? 'Email again' : 'Email report'}
+                  </button>
+                </>
+              )}
               {(proctorTotal > 0 || proctorSnaps > 0) && (
                 <>
                   <span className="text-ink-300">·</span>
@@ -668,6 +717,11 @@ export default function Pipeline() {
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState('date');
+  const [showKey, setShowKey] = useState(false);
+  const [showSend, setShowSend] = useState(false);
+  const { has } = usePlanFeatures();
+
+  const reload = () => recruiterAPI.getAssessment(id).then(setAssessment);
 
   useEffect(() => {
     recruiterAPI.getAssessment(id)
@@ -717,20 +771,76 @@ export default function Pipeline() {
       title={assessment.position}
       description="Candidates"
       actions={
-        <label className="flex items-center gap-2">
-          <span className="sr-only sm:not-sr-only sm:text-xs sm:text-ink-500">Sort completed by</span>
-          <Select
-            value={sort}
-            onChange={e => setSort(e.target.value)}
-            className="w-auto py-1.5 text-xs"
-          >
-            <option value="date">Latest first</option>
-            <option value="score">Highest score</option>
-          </Select>
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {has('answer-key') && (
+            <button type="button" onClick={() => setShowKey(true)} className="btn-secondary btn-sm">
+              <ListIcon className="mr-1.5" />
+              Answer key
+            </button>
+          )}
+          {has('bulk-report') && completed.length > 0 && (
+            <button type="button" onClick={() => setShowSend(true)} className="btn-secondary btn-sm">
+              <MailIcon className="mr-1.5" />
+              Email reports
+            </button>
+          )}
+          <label className="flex items-center gap-2">
+            <span className="sr-only sm:not-sr-only sm:text-xs sm:text-ink-500">Sort completed by</span>
+            <Select
+              value={sort}
+              onChange={e => setSort(e.target.value)}
+              className="w-auto py-1.5 text-xs"
+            >
+              <option value="date">Latest first</option>
+              <option value="score">Highest score</option>
+            </Select>
+          </label>
+        </div>
       }
     >
       <PageBack to={`/recruiter/assessments/${id}`} label="Assessment details" />
+
+      {/* The sitting, when one was scheduled. Worth saying on this screen:
+          "nobody has started" reads very differently when the window has not
+          opened yet. */}
+      {assessment.window?.configured && (
+        <div
+          className={`mb-4 flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${
+            assessment.window.state === 'closed'
+              ? 'border-ink-200 bg-ink-50 text-ink-600'
+              : assessment.window.state === 'before'
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-green-200 bg-green-50 text-green-800'
+          }`}
+        >
+          <ClockIcon className="mt-0.5 flex-shrink-0" />
+          <p>
+            {assessment.window.state === 'before' && 'Opens '}
+            {assessment.window.state === 'open' && 'Open now, closes '}
+            {assessment.window.state === 'closed' && 'Closed '}
+            <strong>
+              {new Date(
+                assessment.window.state === 'before'
+                  ? assessment.window.opensAt
+                  : assessment.window.closesAt,
+              ).toLocaleString()}
+            </strong>
+            {assessment.window.state === 'closed' && ' — any attempt still running was submitted as it stood.'}
+          </p>
+        </div>
+      )}
+
+      {showKey && (
+        <AnswerKey assessmentId={id} position={assessment.position} onClose={() => setShowKey(false)} />
+      )}
+      {showSend && (
+        <SendReports
+          assessmentId={id}
+          sessions={sessions}
+          onSent={reload}
+          onClose={() => setShowSend(false)}
+        />
+      )}
 
       <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
         <Column title="Invited" color="bg-ink-400" count={invited.length + inProgress.length}>
@@ -754,7 +864,15 @@ export default function Pipeline() {
         </Column>
 
         <Column title="Completed" color="bg-green-500" count={completed.length}>
-          {completed.map(s => <CandidateCard key={s.id} session={s} assessmentId={id} position={assessment.position} />)}
+          {completed.map(s => (
+            <CandidateCard
+              key={s.id}
+              session={s}
+              assessmentId={id}
+              position={assessment.position}
+              onChanged={reload}
+            />
+          ))}
         </Column>
       </div>
     </AppShell>

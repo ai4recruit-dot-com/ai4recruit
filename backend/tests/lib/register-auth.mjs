@@ -198,11 +198,11 @@ export function authCases({ store, db, restore }) {
       id: 'TC-007',
       module: 'Auth & Account',
       description: 'Password reset token is single-use and time-limited',
-      steps: '1. Request a token\n2. Use it\n3. Reuse it\n4. Separately, use one older than 30 minutes',
-      expected: 'A reused token is rejected; a token older than 30 minutes is rejected.',
+      steps: '1. Request a token\n2. Use it\n3. Reuse it\n4. Separately, use one older than its 10-minute life',
+      expected: 'A reused token is rejected; a token older than 10 minutes is rejected.',
       priority: 'Medium',
       type: 'Negative',
-      comments: 'backend/routes/auth.js — clearPasswordReset() on success; the store row carries a 30-minute TTL.',
+      comments: 'backend/routes/auth.js — clearPasswordReset() on success; the store row carries a 10-minute TTL.',
       async run() {
         const auth = (await import('../../routes/auth.js')).default;
         const chain = chainOf(auth, 'post', '/reset-password');
@@ -224,15 +224,15 @@ export function authCases({ store, db, restore }) {
         }));
 
         // The TTL itself is enforced by Redis, so what is checked here is that
-        // a 30-minute expiry is actually requested.
+        // a 10-minute expiry is actually requested.
         const src = (await import('node:fs')).readFileSync(
           new URL('../../routes/auth.js', import.meta.url), 'utf8',
         );
-        const ttl = /RESET_TTL_SECONDS = 30 \* 60/.test(src);
+        const ttl = /RESET_TTL_SECONDS = 10 \* 60/.test(src);
 
         return {
           pass: first.status === 200 && second.status >= 400 && ttl,
-          detail: `first ${first.status}, reuse ${second.status}, 30-minute TTL declared ${ttl}`,
+          detail: `first ${first.status}, reuse ${second.status}, 10-minute TTL declared ${ttl}`,
         };
       },
     },
@@ -250,7 +250,9 @@ export function authCases({ store, db, restore }) {
         + 'two simultaneous requests cannot each believe they are current. clearPasswordReset() drops the '
         + 'pointer too, but only when it still names the token being consumed. Reported by the client as a '
         + 'missing security flow; tokens were keyed by hash alone, so every request minted another '
-        + 'independently valid link and left the earlier ones live for their full 30 minutes.',
+        + 'independently valid link and left the earlier ones live for their full lifetime. The window itself '
+        + 'is now 10 minutes rather than 30: a reset link is a live credential, and its risk is measured '
+        + 'in how long a stray copy stays usable.',
       async run() {
         const auth = (await import('../../routes/auth.js')).default;
         const forgot = chainOf(auth, 'post', '/forgot-password');
@@ -278,10 +280,10 @@ export function authCases({ store, db, restore }) {
         const { env } = await import('../../lib/env.js');
         const known = crypto.randomBytes(32).toString('hex');
         const knownHash = crypto.createHmac('sha256', env.jwtSecret).update(known).digest('hex');
-        await store.savePasswordReset(knownHash, email, 1800);
+        await store.savePasswordReset(knownHash, email, 600);
         const newer = crypto.randomBytes(32).toString('hex');
         const newerHash = crypto.createHmac('sha256', env.jwtSecret).update(newer).digest('hex');
-        await store.savePasswordReset(newerHash, email, 1800);
+        await store.savePasswordReset(newerHash, email, 600);
 
         const oldLink = await callChain(reset, makeReq({
           body: { token: known, newPassword: 'password-from-the-old-link' },
@@ -296,6 +298,67 @@ export function authCases({ store, db, restore }) {
           detail: `earlier token retired ${firstRetired}, newest live ${secondLive}, `
             + `${onlyOne ? 1 : held()} row(s) held for the account, `
             + `old link ${oldLink.status}, new link ${newLink.status}`,
+        };
+      },
+    },
+
+    {
+      id: 'TC-052',
+      module: 'Auth & Account',
+      description: 'Only the newest reset link works, whatever order the emails arrive in',
+      steps: '1. Request a link at 7:00\n2. Request another at 7:05\n3. The 7:00 email lands at 7:06, the 7:05 email at 7:07\n4. Try both',
+      expected: 'The link issued at 7:05 works. The one issued at 7:00 is dead, even though it was delivered first and is still inside its own ten minutes.',
+      priority: 'High',
+      type: 'Security',
+      comments: 'backend/store.js \u2014 savePasswordReset() retires the account\'s previous token at the moment a new one is issued, so which link is live is decided by issue order and never by delivery order. Mail delivery is unordered and unpredictable, so a scheme where the last email to land wins would hand control of the account to whichever copy arrived last \u2014 including one an attacker caused to be sent. backend/routes/auth.js \u2014 RESET_TTL_SECONDS is 10 minutes.',
+      async run() {
+        const auth = (await import('../../routes/auth.js')).default;
+        const reset = chainOf(auth, 'post', '/reset-password');
+        const { env } = await import('../../lib/env.js');
+
+        const email = `ordering-${Date.now()}@example.com`;
+        db.users.set(email, { email, name: 'ORD', plan: 'free', passwordHash: 'x' });
+
+        const mint = () => {
+          const token = crypto.randomBytes(32).toString('hex');
+          const hash = crypto.createHmac('sha256', env.jwtSecret).update(token).digest('hex');
+          return { token, hash };
+        };
+
+        // 7:00 — the first request.
+        const first = mint();
+        await store.savePasswordReset(first.hash, email, 600);
+
+        // 7:05 — nothing has arrived yet, so the user asks again.
+        const second = mint();
+        await store.savePasswordReset(second.hash, email, 600);
+
+        // 7:06 — the FIRST email lands. Its link must already be dead, even
+        // though only six minutes of its own ten have passed.
+        const oldLink = await callChain(reset, makeReq({
+          body: { token: first.token, newPassword: 'from-the-first-email' },
+        }));
+
+        // 7:07 — the second email lands, and this is the one that works.
+        const newLink = await callChain(reset, makeReq({
+          body: { token: second.token, newPassword: 'from-the-second-email' },
+        }));
+
+        // And once used it is spent, so the mail sitting in the inbox is not
+        // a standing key to the account.
+        const reuse = await callChain(reset, makeReq({
+          body: { token: second.token, newPassword: 'a-third-attempt' },
+        }));
+
+        const src = (await import('node:fs')).readFileSync(
+          new URL('../../routes/auth.js', import.meta.url), 'utf8',
+        );
+        const tenMinutes = /RESET_TTL_SECONDS = 10 \* 60/.test(src);
+
+        return {
+          pass: oldLink.status >= 400 && newLink.status === 200 && reuse.status >= 400 && tenMinutes,
+          detail: `first link ${oldLink.status}, second ${newLink.status}, reuse ${reuse.status}, `
+            + `10-minute window declared ${tenMinutes}`,
         };
       },
     },

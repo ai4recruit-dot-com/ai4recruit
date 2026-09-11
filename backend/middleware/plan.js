@@ -2,6 +2,7 @@ import { store } from '../store.js';
 import {
   PLAN_RANK, planOf, readUsage, currentPeriod,
   assessmentAllowance, candidateAllowance,
+  FEATURE_LABELS, plansWithFeature,
 } from '../lib/plans.js';
 import { notifyQuotaExhausted } from '../lib/quotaNotice.js';
 
@@ -28,6 +29,44 @@ export function requirePlan(minPlan) {
     } catch {
       res.status(500).json({ error: 'Failed to verify plan' });
     }
+  };
+}
+
+/**
+ * requireFeature('bulk-invite') — 403 unless the account's plan includes it.
+ *
+ * Ranks are the wrong tool for this. requirePlan() asks "is this account at
+ * least Growth", which happens to be true for every feature Growth has today
+ * but stops being true the moment one is added to Enterprise alone. Asking the
+ * plan whether it lists the feature keeps the catalogue in lib/plans.js as the
+ * single answer, and the refusal names the plans that would allow it rather
+ * than leaving the recruiter to work that out from the pricing page.
+ */
+export function requireFeature(feature) {
+  return (req, res, next) => {
+    (async () => {
+      const user = req.account || await store.getUser(req.user.email);
+      req.account = user;
+      const plan = planOf(user);
+      if (plan.features.includes(feature)) return next();
+
+      const upgrades = plansWithFeature(feature);
+      const names = upgrades.map(p => p.name);
+      const label = FEATURE_LABELS[feature] || 'This feature';
+
+      res.status(403).json({
+        error: names.length
+          ? `${label} is not included in the ${plan.name} plan. `
+            + `It is available on ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}.`
+          : `${label} is not included in the ${plan.name} plan.`,
+        code: 'FEATURE_NOT_IN_PLAN',
+        feature,
+        currentPlan: plan.id,
+        requiredPlan: upgrades[0]?.id || null,
+        availableOn: upgrades.map(p => p.id),
+        upgradeUrl: '/pricing',
+      });
+    })().catch(next);
   };
 }
 
@@ -181,6 +220,10 @@ export function usageSnapshot(user) {
   return {
     plan: plan.id,
     planName: plan.name,
+    // What this plan includes, so the app can show an upgrade prompt in place
+    // of a control that would only ever return 403. The server still refuses
+    // on its own account — this decides what to offer, never what to allow.
+    features: plan.features,
     planActivatedAt: user?.planActivatedAt || null,
     provider: user?.planProvider || null,
     assessments: assessmentAllowance(user),

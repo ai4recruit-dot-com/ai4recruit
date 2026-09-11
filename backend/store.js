@@ -283,9 +283,17 @@ export const store = {
    * `limitFor` is passed in rather than imported so this file keeps knowing
    * nothing about plans — the caller owns the rule, the store owns the atomicity.
    *
+   * `count` reserves several units in one decision, for a spreadsheet upload
+   * that invites thirty people at once. All or nothing: reserving whatever
+   * happens to be left would send some of the rows and silently drop the rest,
+   * and the recruiter has no way to tell which from a success response. Better
+   * to refuse with the exact number available and let them decide.
+   *
    * Returns { ok, used, limit, remaining }. ok:false means nothing was spent.
    */
-  async reserveQuota(email, kind, limitFor, period) {
+  async reserveQuota(email, kind, limitFor, period, count = 1) {
+    const units = Math.max(1, Math.floor(Number(count) || 1));
+
     return withLock(`user:${norm(email)}`, async () => {
       const key = `user:${norm(email)}`;
       const user = await redis.get(key);
@@ -305,18 +313,18 @@ export const store = {
         used = usage.candidatePeriod === current ? (Number(usage.candidatesInPeriod) || 0) : 0;
       }
 
-      if (!unlimited && used >= limit) {
-        return { ok: false, used, limit, remaining: 0 };
+      if (!unlimited && used + units > limit) {
+        return { ok: false, used, limit, remaining: Math.max(0, limit - used), requested: units };
       }
 
       if (kind === 'assessment') {
-        usage.assessmentsCreated = (Number(usage.assessmentsCreated) || 0) + 1;
+        usage.assessmentsCreated = (Number(usage.assessmentsCreated) || 0) + units;
         if ((user.plan || 'free') === 'free') {
-          usage.freeAssessmentsUsed = used + 1;
+          usage.freeAssessmentsUsed = used + units;
         }
       } else {
         usage.candidatePeriod = period || null;
-        usage.candidatesInPeriod = used + 1;
+        usage.candidatesInPeriod = used + units;
       }
 
       user.usage = usage;
@@ -325,9 +333,10 @@ export const store = {
       return {
         ok: true,
         user,
-        used: used + 1,
+        used: used + units,
+        reserved: units,
         limit: unlimited ? null : limit,
-        remaining: unlimited ? null : Math.max(0, limit - used - 1),
+        remaining: unlimited ? null : Math.max(0, limit - used - units),
       };
     });
   },
@@ -361,7 +370,9 @@ export const store = {
   },
 
   /** Releases a quota unit when the work it was reserved for then failed. */
-  async refundQuota(email, kind, period) {
+  async refundQuota(email, kind, period, count = 1) {
+    const units = Math.max(1, Math.floor(Number(count) || 1));
+
     return withLock(`user:${norm(email)}`, async () => {
       const key = `user:${norm(email)}`;
       const user = await redis.get(key);
@@ -369,12 +380,12 @@ export const store = {
 
       const usage = { ...user.usage };
       if (kind === 'assessment') {
-        usage.assessmentsCreated = Math.max(0, (Number(usage.assessmentsCreated) || 0) - 1);
+        usage.assessmentsCreated = Math.max(0, (Number(usage.assessmentsCreated) || 0) - units);
         if ((user.plan || 'free') === 'free') {
-          usage.freeAssessmentsUsed = Math.max(0, (Number(usage.freeAssessmentsUsed) || 0) - 1);
+          usage.freeAssessmentsUsed = Math.max(0, (Number(usage.freeAssessmentsUsed) || 0) - units);
         }
       } else if (kind === 'candidate' && usage.candidatePeriod === period) {
-        usage.candidatesInPeriod = Math.max(0, (Number(usage.candidatesInPeriod) || 0) - 1);
+        usage.candidatesInPeriod = Math.max(0, (Number(usage.candidatesInPeriod) || 0) - units);
       }
 
       user.usage = usage;
@@ -622,7 +633,7 @@ export const store = {
    *
    * Tokens used to be stored by hash alone, with nothing tying one to its
    * account. So every request minted another independently valid token and
-   * left the previous ones alive for their full thirty minutes. Ask for three
+   * left the previous ones alive for their full ten minutes. Ask for three
    * links and all three work.
    *
    * That is backwards from what a person asking for a second link means. They
@@ -635,7 +646,7 @@ export const store = {
    * deleted on issue, and the whole thing happens under the account's lock so
    * two simultaneous requests cannot each think they are the current one.
    */
-  async savePasswordReset(tokenHash, email, ttlSeconds = 1800) {
+  async savePasswordReset(tokenHash, email, ttlSeconds = 600) {
     const owner = norm(email);
 
     return withLock(`pwreset:${owner}`, async () => {

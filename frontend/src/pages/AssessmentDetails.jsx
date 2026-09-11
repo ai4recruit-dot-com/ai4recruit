@@ -5,6 +5,7 @@ import { useAccountStatus } from '../lib/accountStatus.js';
 import { ReadOnlyNotice } from '../components/AccountStatusBanner.jsx';
 import AppShell, { PageBack } from '../components/AppShell.jsx';
 import { LoadingScreen, EmptyState } from '../components/ui.jsx';
+import BulkInvite from '../components/BulkInvite.jsx';
 
 // Rendered inside AppShell so the sidebar, account block, status banner and
 // help widget are the same here as on every other recruiter screen. The
@@ -32,6 +33,7 @@ export default function AssessmentDetails() {
   const [audit, setAudit] = useState(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteMode, setInviteMode] = useState('one'); // 'one' | 'sheet'
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteMsg, setInviteMsg] = useState('');
@@ -190,19 +192,53 @@ export default function AssessmentDetails() {
           <ReadOnlyNotice action="Inviting candidates" className="mb-4" />
 
           {inviteOpen && !readOnly && (
-            <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-2 mb-4">
-              <input
-                type="text" value={inviteName} onChange={e => setInviteName(e.target.value)}
-                placeholder="Candidate name" className="input flex-1" required
-              />
-              <input
-                type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)}
-                placeholder="candidate@email.com" className="input flex-1" required
-              />
-              <button type="submit" disabled={inviteLoading} className="btn-primary text-sm py-2 px-4 whitespace-nowrap">
-                {inviteLoading ? 'Sending...' : 'Send Invite'}
-              </button>
-            </form>
+            <div className="mb-4">
+              {/* One at a time, or a whole list. Same section, because they are
+                  the same job — which one you want depends only on how many
+                  people you have. */}
+              <div className="mb-3 flex gap-1 rounded-lg bg-ink-50 p-1 w-fit">
+                {[
+                  { id: 'one', label: 'One at a time' },
+                  { id: 'sheet', label: 'From a spreadsheet' },
+                ].map(mode => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setInviteMode(mode.id)}
+                    className={`rounded-md px-3 py-1.5 text-sm transition ${
+                      inviteMode === mode.id
+                        ? 'bg-white font-medium text-ink-900 shadow-sm'
+                        : 'text-ink-500 hover:text-ink-800'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              {inviteMode === 'one' ? (
+                <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text" value={inviteName} onChange={e => setInviteName(e.target.value)}
+                    placeholder="Candidate name" className="input flex-1" required
+                  />
+                  <input
+                    type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)}
+                    placeholder="candidate@email.com" className="input flex-1" required
+                  />
+                  <button type="submit" disabled={inviteLoading} className="btn-primary text-sm py-2 px-4 whitespace-nowrap">
+                    {inviteLoading ? 'Sending...' : 'Send Invite'}
+                  </button>
+                </form>
+              ) : (
+                <BulkInvite
+                  assessmentId={id}
+                  alreadyInvited={(assessment.invites || []).map(i => i.candidateEmail)}
+                  onInvited={async () => setAssessment(await recruiterAPI.getAssessment(id))}
+                  disabled={readOnly}
+                />
+              )}
+            </div>
           )}
           {inviteMsg && <p className="text-sm text-ink-600 mb-3">{inviteMsg}</p>}
 

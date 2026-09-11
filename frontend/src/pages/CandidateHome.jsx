@@ -393,6 +393,60 @@ export default function CandidateHome() {
               This link expires on {expiryDate.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
             </p>
           )}
+
+          {/* A scheduled sitting. Said here rather than only on the way in: a
+              candidate who arrives early should be told when to come back, not
+              be stopped at the last step with a refusal. */}
+          {assessment.window?.configured && (
+            <div
+              className={`mt-4 flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${
+                assessment.window.state === 'open'
+                  ? 'border-green-200 bg-green-50 text-green-800'
+                  : 'border-amber-200 bg-amber-50 text-amber-900'
+              }`}
+            >
+              <ClockIcon className="mt-0.5 h-4 w-4 flex-shrink-0" />
+              <div>
+                {assessment.window.state === 'before' && (
+                  <>
+                    <p className="font-medium">This assessment has not opened yet</p>
+                    <p className="mt-0.5">
+                      It opens on{' '}
+                      {new Date(assessment.window.opensAt).toLocaleString(undefined, {
+                        dateStyle: 'medium', timeStyle: 'short',
+                      })}
+                      . Come back then — the link will work from that moment.
+                    </p>
+                  </>
+                )}
+                {assessment.window.state === 'open' && (
+                  <>
+                    <p className="font-medium">Open now — closes at{' '}
+                      {new Date(assessment.window.closesAt).toLocaleString(undefined, {
+                        dateStyle: 'medium', timeStyle: 'short',
+                      })}
+                    </p>
+                    <p className="mt-0.5">
+                      Start with enough time to finish. Whatever you have submitted when it closes is saved
+                      and marked.
+                    </p>
+                  </>
+                )}
+                {assessment.window.state === 'closed' && (
+                  <>
+                    <p className="font-medium">This assessment has closed</p>
+                    <p className="mt-0.5">
+                      The window ended on{' '}
+                      {new Date(assessment.window.closesAt).toLocaleString(undefined, {
+                        dateStyle: 'medium', timeStyle: 'short',
+                      })}
+                      . Contact the recruiter if you think this is wrong.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* The flow itself */}

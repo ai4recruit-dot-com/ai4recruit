@@ -69,6 +69,232 @@ function pct(score, total) {
   return Math.round((Number(score) || 0) / t * 100);
 }
 
+/**
+ * Draws a complete report onto an existing document.
+ *
+ * Separated from the route so the same layout serves both ways a report
+ * leaves the system: streamed to a browser download, and rendered to a buffer
+ * for an email attachment. Two copies of a 190-line layout would drift, and
+ * the emailed one is the copy nobody would notice had drifted.
+ */
+export function drawReport(doc, assessment, session) {
+  const totalPct = pct(session.totalScore, session.totalPossible);
+
+  /* ── Header ─────────────────────────────────────────────────────────── */
+  doc.fontSize(22).font('Helvetica-Bold').fillColor(INK)
+    .text('AI4RECRUIT', MARGIN, 50, { lineBreak: false });
+  doc.fontSize(10).font('Helvetica').fillColor(MUTED)
+    .text('Technical Assessment Report', MARGIN, 78, { lineBreak: false });
+  doc.moveTo(MARGIN, 96).lineTo(MARGIN + CONTENT_W, 96).stroke(RULE);
+
+  /* ── Candidate ──────────────────────────────────────────────────────── */
+  let y = 118;
+
+  doc.fontSize(16).font('Helvetica-Bold').fillColor(INK)
+    .text(pdfSafe(session.candidateName || 'Candidate'), MARGIN, y, { width: CONTENT_W, lineBreak: false });
+  y += 22;
+
+  doc.fontSize(10).font('Helvetica').fillColor(MUTED)
+    .text(pdfSafe(session.candidateEmail || ''), MARGIN, y, { width: CONTENT_W, lineBreak: false });
+  y += 15;
+
+  doc.text(pdfSafe(`Position: ${assessment.position || '-'}`), MARGIN, y, { width: CONTENT_W, lineBreak: false });
+  y += 15;
+
+  const dateLabel = session.completedAt
+    ? new Date(session.completedAt).toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' })
+    : 'In progress';
+  doc.text(`Date: ${dateLabel}`, MARGIN, y, { width: CONTENT_W, lineBreak: false });
+  y += 28;
+
+  /* ── Score panel ────────────────────────────────────────────────────── */
+  // The top is captured BEFORE anything is drawn, which is the fix for the
+  // whole overlapping header.
+  const BOX_H = 74;
+  const boxTop = y;
+
+  doc.roundedRect(MARGIN, boxTop, CONTENT_W, BOX_H, 8).fillAndStroke('#f0f9ff', '#bae6fd');
+
+  doc.fontSize(30).font('Helvetica-Bold').fillColor('#0369a1')
+    .text(`${totalPct}%`, MARGIN + 20, boxTop + 20, { width: 90, lineBreak: false });
+
+  doc.fontSize(14).font('Helvetica-Bold').fillColor('#0c4a6e')
+    .text(gradeLabel(totalPct), MARGIN + 120, boxTop + 20, { width: CONTENT_W - 140, lineBreak: false });
+
+  doc.fontSize(10).font('Helvetica').fillColor('#0369a1')
+    .text(
+      `${session.totalScore || 0} of ${session.totalPossible || 0} questions correct`,
+      MARGIN + 120, boxTop + 43, { width: CONTENT_W - 140, lineBreak: false },
+    );
+
+  y = boxTop + BOX_H + 30;
+
+  /* ── Topic breakdown ────────────────────────────────────────────────── */
+  doc.fontSize(13).font('Helvetica-Bold').fillColor(INK)
+    .text('Topic breakdown', MARGIN, y, { lineBreak: false });
+  y += 22;
+
+  for (const result of session.topicResults || []) {
+    const tp = pct(result.score, result.total);
+
+    // Two absolutely positioned runs on one baseline. The old version used
+    // `continued: true` with `align: 'right'`, which right-aligns nothing and
+    // leaves the cursor mid-line for the bar to draw through.
+    doc.fontSize(11).font('Helvetica-Bold').fillColor('#1f2937')
+      .text(pdfSafe(result.topicName || 'Topic'), MARGIN, y, { width: CONTENT_W - 110, lineBreak: false });
+
+    doc.font('Helvetica').fillColor(MUTED)
+      .text(`${result.score || 0}/${result.total || 0}  (${tp}%)`,
+        MARGIN + CONTENT_W - 110, y, { width: 110, align: 'right', lineBreak: false });
+
+    y += 18;
+
+    doc.roundedRect(MARGIN, y, CONTENT_W, 6, 3).fill('#f3f4f6');
+    const fillW = Math.round(CONTENT_W * tp / 100);
+    if (fillW > 0) doc.roundedRect(MARGIN, y, fillW, 6, 3).fill(scoreColour(tp));
+
+    y += 22;
+  }
+
+  /* ── Question review ────────────────────────────────────────────────── */
+  const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+  /**
+   * Starts a new page when `needed` points will not fit.
+   *
+   * Measured against CONTENT_BOTTOM rather than the page edge, so the footer
+   * always has its line and content never pushes into it.
+   */
+  const ensure = (needed) => {
+    if (y + needed <= CONTENT_BOTTOM) return;
+    doc.addPage();
+    y = MARGIN;
+  };
+
+  if ((session.topicResults || []).some(r => (r.results || []).length)) {
+    doc.addPage();
+    y = MARGIN;
+
+    doc.fontSize(14).font('Helvetica-Bold').fillColor(INK)
+      .text('Detailed question review', MARGIN, y, { lineBreak: false });
+    y += 26;
+
+    for (const result of session.topicResults || []) {
+      if (!(result.results || []).length) continue;
+
+      ensure(40);
+      doc.fontSize(12).font('Helvetica-Bold').fillColor('#1d4ed8')
+        .text(pdfSafe(result.topicName || 'Topic'), MARGIN, y, { width: CONTENT_W, lineBreak: false });
+      y += 20;
+
+      for (const r of result.results) {
+        // "Verdict + question" measured before drawing, so a long question
+        // wraps inside the page instead of running off the bottom of it.
+        const questionText = pdfSafe(r.question || '');
+        doc.fontSize(10).font('Helvetica');
+        const qHeight = doc.heightOfString(questionText, { width: CONTENT_W - 18 });
+
+        ensure(qHeight + 60);
+
+        // "Yes"/"No" rather than a tick and a cross: PDFKit's built-in
+        // Helvetica is WinAnsi-encoded and has no glyph for U+2713 or U+2717,
+        // so those rendered as stray characters — the same class of bug that
+        // turned the rupee sign into a superscript one on invoices.
+        doc.fontSize(9).font('Helvetica-Bold')
+          .fillColor(r.isCorrect ? '#16a34a' : '#dc2626')
+          .text(r.isCorrect ? 'OK' : 'X', MARGIN, y + 1, { width: 16, lineBreak: false });
+
+        doc.fontSize(10).font('Helvetica').fillColor('#1f2937')
+          .text(questionText, MARGIN + 18, y, { width: CONTENT_W - 18 });
+        y += qHeight + 6;
+
+        if (!r.isCorrect && r.selectedAnswer !== null && r.selectedAnswer >= 0) {
+          const chosen = pdfSafe(`Answered: ${LETTERS[r.selectedAnswer] || '?'}. ${r.options?.[r.selectedAnswer] ?? ''}`);
+          doc.fontSize(9).fillColor('#dc2626');
+          const h = doc.heightOfString(chosen, { width: CONTENT_W - 18 });
+          ensure(h + 10);
+          doc.text(chosen, MARGIN + 18, y, { width: CONTENT_W - 18 });
+          y += h + 3;
+        }
+
+        const correct = pdfSafe(`Correct: ${LETTERS[r.correctAnswer] || '?'}. ${r.options?.[r.correctAnswer] ?? ''}`);
+        doc.fontSize(9).fillColor('#16a34a');
+        const ch = doc.heightOfString(correct, { width: CONTENT_W - 18 });
+        ensure(ch + 10);
+        doc.text(correct, MARGIN + 18, y, { width: CONTENT_W - 18 });
+        y += ch + 3;
+
+        if (r.explanation) {
+          const why = pdfSafe(r.explanation);
+          doc.fontSize(9).fillColor(MUTED);
+          const eh = doc.heightOfString(why, { width: CONTENT_W - 18 });
+          ensure(eh + 10);
+          doc.text(why, MARGIN + 18, y, { width: CONTENT_W - 18 });
+          y += eh + 3;
+        }
+
+        y += 10;
+      }
+
+      y += 8;
+    }
+  }
+
+  /* ── Footer ─────────────────────────────────────────────────────────── */
+  // One line at the foot of each page, inside the content area.
+  //
+  // Drawn at FOOTER_Y — above the bottom margin — because PDFKit starts a new
+  // page for anything past it. That is what turned a two-page report into
+  // four, every spare page carrying nothing but this line.
+  //
+  // `lineBreak: false` as well, so an unexpectedly long date can never wrap
+  // onto a line that does not exist.
+  const footer = `Generated by AI4RECRUIT  ·  ${new Date().toLocaleDateString('en-GB')}`;
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i += 1) {
+    doc.switchToPage(i);
+    doc.fontSize(8).font('Helvetica').fillColor('#9ca3af')
+      .text(footer, MARGIN, FOOTER_Y, {
+        width: CONTENT_W,
+        align: 'center',
+        lineBreak: false,
+      });
+  }
+}
+
+/** A new document configured the way every report expects. */
+function newReportDoc() {
+  // bufferPages, so the footer can be stamped onto every page once the
+  // content has been laid out. switchToPage() throws without it.
+  return new PDFDocument({ margin: MARGIN, size: 'A4', bufferPages: true });
+}
+
+/** "Asha_Menon_report.pdf" — safe as a filename and as a header value. */
+export function reportFileName(session) {
+  const base = String(session?.candidateName || 'candidate')
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'candidate';
+  return `${base}_report.pdf`;
+}
+
+/**
+ * The same report as a buffer, for attaching to an email.
+ */
+export function renderReportBuffer(assessment, session) {
+  return new Promise((resolve, reject) => {
+    const doc = newReportDoc();
+    const chunks = [];
+    doc.on('data', (chunk) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+    try {
+      drawReport(doc, assessment, session);
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
 router.get('/:id/sessions/:sessionId/report', async (req, res) => {
   try {
     const { id, sessionId } = req.params;
@@ -79,198 +305,15 @@ router.get('/:id/sessions/:sessionId/report', async (req, res) => {
     const session = (assessment.sessions || []).find(s => s.id === sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
-    // bufferPages, so the footer can be stamped onto every page once the
-    // content has been laid out. switchToPage() throws without it.
-    const doc = new PDFDocument({ margin: MARGIN, size: 'A4', bufferPages: true });
+    const doc = newReportDoc();
     res.setHeader('Content-Type', 'application/pdf');
-    // A candidate with no name on record would have thrown on .replace().
-    const safeName = String(session.candidateName || 'candidate').replace(/\s+/g, '_');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeName}_report.pdf"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${reportFileName(session)}"`,
+    );
     doc.pipe(res);
 
-    const totalPct = pct(session.totalScore, session.totalPossible);
-
-    /* ── Header ─────────────────────────────────────────────────────────── */
-    doc.fontSize(22).font('Helvetica-Bold').fillColor(INK)
-      .text('AI4RECRUIT', MARGIN, 50, { lineBreak: false });
-    doc.fontSize(10).font('Helvetica').fillColor(MUTED)
-      .text('Technical Assessment Report', MARGIN, 78, { lineBreak: false });
-    doc.moveTo(MARGIN, 96).lineTo(MARGIN + CONTENT_W, 96).stroke(RULE);
-
-    /* ── Candidate ──────────────────────────────────────────────────────── */
-    let y = 118;
-
-    doc.fontSize(16).font('Helvetica-Bold').fillColor(INK)
-      .text(pdfSafe(session.candidateName || 'Candidate'), MARGIN, y, { width: CONTENT_W, lineBreak: false });
-    y += 22;
-
-    doc.fontSize(10).font('Helvetica').fillColor(MUTED)
-      .text(pdfSafe(session.candidateEmail || ''), MARGIN, y, { width: CONTENT_W, lineBreak: false });
-    y += 15;
-
-    doc.text(pdfSafe(`Position: ${assessment.position || '-'}`), MARGIN, y, { width: CONTENT_W, lineBreak: false });
-    y += 15;
-
-    const dateLabel = session.completedAt
-      ? new Date(session.completedAt).toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' })
-      : 'In progress';
-    doc.text(`Date: ${dateLabel}`, MARGIN, y, { width: CONTENT_W, lineBreak: false });
-    y += 28;
-
-    /* ── Score panel ────────────────────────────────────────────────────── */
-    // The top is captured BEFORE anything is drawn, which is the fix for the
-    // whole overlapping header.
-    const BOX_H = 74;
-    const boxTop = y;
-
-    doc.roundedRect(MARGIN, boxTop, CONTENT_W, BOX_H, 8).fillAndStroke('#f0f9ff', '#bae6fd');
-
-    doc.fontSize(30).font('Helvetica-Bold').fillColor('#0369a1')
-      .text(`${totalPct}%`, MARGIN + 20, boxTop + 20, { width: 90, lineBreak: false });
-
-    doc.fontSize(14).font('Helvetica-Bold').fillColor('#0c4a6e')
-      .text(gradeLabel(totalPct), MARGIN + 120, boxTop + 20, { width: CONTENT_W - 140, lineBreak: false });
-
-    doc.fontSize(10).font('Helvetica').fillColor('#0369a1')
-      .text(
-        `${session.totalScore || 0} of ${session.totalPossible || 0} questions correct`,
-        MARGIN + 120, boxTop + 43, { width: CONTENT_W - 140, lineBreak: false },
-      );
-
-    y = boxTop + BOX_H + 30;
-
-    /* ── Topic breakdown ────────────────────────────────────────────────── */
-    doc.fontSize(13).font('Helvetica-Bold').fillColor(INK)
-      .text('Topic breakdown', MARGIN, y, { lineBreak: false });
-    y += 22;
-
-    for (const result of session.topicResults || []) {
-      const tp = pct(result.score, result.total);
-
-      // Two absolutely positioned runs on one baseline. The old version used
-      // `continued: true` with `align: 'right'`, which right-aligns nothing and
-      // leaves the cursor mid-line for the bar to draw through.
-      doc.fontSize(11).font('Helvetica-Bold').fillColor('#1f2937')
-        .text(pdfSafe(result.topicName || 'Topic'), MARGIN, y, { width: CONTENT_W - 110, lineBreak: false });
-
-      doc.font('Helvetica').fillColor(MUTED)
-        .text(`${result.score || 0}/${result.total || 0}  (${tp}%)`,
-          MARGIN + CONTENT_W - 110, y, { width: 110, align: 'right', lineBreak: false });
-
-      y += 18;
-
-      doc.roundedRect(MARGIN, y, CONTENT_W, 6, 3).fill('#f3f4f6');
-      const fillW = Math.round(CONTENT_W * tp / 100);
-      if (fillW > 0) doc.roundedRect(MARGIN, y, fillW, 6, 3).fill(scoreColour(tp));
-
-      y += 22;
-    }
-
-    /* ── Question review ────────────────────────────────────────────────── */
-    const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
-
-    /**
-     * Starts a new page when `needed` points will not fit.
-     *
-     * Measured against CONTENT_BOTTOM rather than the page edge, so the footer
-     * always has its line and content never pushes into it.
-     */
-    const ensure = (needed) => {
-      if (y + needed <= CONTENT_BOTTOM) return;
-      doc.addPage();
-      y = MARGIN;
-    };
-
-    if ((session.topicResults || []).some(r => (r.results || []).length)) {
-      doc.addPage();
-      y = MARGIN;
-
-      doc.fontSize(14).font('Helvetica-Bold').fillColor(INK)
-        .text('Detailed question review', MARGIN, y, { lineBreak: false });
-      y += 26;
-
-      for (const result of session.topicResults || []) {
-        if (!(result.results || []).length) continue;
-
-        ensure(40);
-        doc.fontSize(12).font('Helvetica-Bold').fillColor('#1d4ed8')
-          .text(pdfSafe(result.topicName || 'Topic'), MARGIN, y, { width: CONTENT_W, lineBreak: false });
-        y += 20;
-
-        for (const r of result.results) {
-          // "Verdict + question" measured before drawing, so a long question
-          // wraps inside the page instead of running off the bottom of it.
-          const questionText = pdfSafe(r.question || '');
-          doc.fontSize(10).font('Helvetica');
-          const qHeight = doc.heightOfString(questionText, { width: CONTENT_W - 18 });
-
-          ensure(qHeight + 60);
-
-          // "Yes"/"No" rather than a tick and a cross: PDFKit's built-in
-          // Helvetica is WinAnsi-encoded and has no glyph for U+2713 or U+2717,
-          // so those rendered as stray characters — the same class of bug that
-          // turned the rupee sign into a superscript one on invoices.
-          doc.fontSize(9).font('Helvetica-Bold')
-            .fillColor(r.isCorrect ? '#16a34a' : '#dc2626')
-            .text(r.isCorrect ? 'OK' : 'X', MARGIN, y + 1, { width: 16, lineBreak: false });
-
-          doc.fontSize(10).font('Helvetica').fillColor('#1f2937')
-            .text(questionText, MARGIN + 18, y, { width: CONTENT_W - 18 });
-          y += qHeight + 6;
-
-          if (!r.isCorrect && r.selectedAnswer !== null && r.selectedAnswer >= 0) {
-            const chosen = pdfSafe(`Answered: ${LETTERS[r.selectedAnswer] || '?'}. ${r.options?.[r.selectedAnswer] ?? ''}`);
-            doc.fontSize(9).fillColor('#dc2626');
-            const h = doc.heightOfString(chosen, { width: CONTENT_W - 18 });
-            ensure(h + 10);
-            doc.text(chosen, MARGIN + 18, y, { width: CONTENT_W - 18 });
-            y += h + 3;
-          }
-
-          const correct = pdfSafe(`Correct: ${LETTERS[r.correctAnswer] || '?'}. ${r.options?.[r.correctAnswer] ?? ''}`);
-          doc.fontSize(9).fillColor('#16a34a');
-          const ch = doc.heightOfString(correct, { width: CONTENT_W - 18 });
-          ensure(ch + 10);
-          doc.text(correct, MARGIN + 18, y, { width: CONTENT_W - 18 });
-          y += ch + 3;
-
-          if (r.explanation) {
-            const why = pdfSafe(r.explanation);
-            doc.fontSize(9).fillColor(MUTED);
-            const eh = doc.heightOfString(why, { width: CONTENT_W - 18 });
-            ensure(eh + 10);
-            doc.text(why, MARGIN + 18, y, { width: CONTENT_W - 18 });
-            y += eh + 3;
-          }
-
-          y += 10;
-        }
-
-        y += 8;
-      }
-    }
-
-    /* ── Footer ─────────────────────────────────────────────────────────── */
-    // One line at the foot of each page, inside the content area.
-    //
-    // Drawn at FOOTER_Y — above the bottom margin — because PDFKit starts a new
-    // page for anything past it. That is what turned a two-page report into
-    // four, every spare page carrying nothing but this line.
-    //
-    // `lineBreak: false` as well, so an unexpectedly long date can never wrap
-    // onto a line that does not exist.
-    const footer = `Generated by AI4RECRUIT  ·  ${new Date().toLocaleDateString('en-GB')}`;
-    const range = doc.bufferedPageRange();
-    for (let i = range.start; i < range.start + range.count; i += 1) {
-      doc.switchToPage(i);
-      doc.fontSize(8).font('Helvetica').fillColor('#9ca3af')
-        .text(footer, MARGIN, FOOTER_Y, {
-          width: CONTENT_W,
-          align: 'center',
-          lineBreak: false,
-        });
-    }
-
+    drawReport(doc, assessment, session);
     doc.end();
   } catch (err) {
     console.error('[report] could not generate:', err);

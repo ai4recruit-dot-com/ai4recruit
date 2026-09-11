@@ -17,7 +17,15 @@ import { accountState, subscriptionSnapshot, ACCOUNT_INACTIVE } from '../lib/bil
 const router = Router();
 
 const MIN_PASSWORD = 8;
-const RESET_TTL_SECONDS = 30 * 60;
+// Ten minutes.
+//
+// A reset link is a live credential for whatever it can still be used on,
+// so its value is measured in how long a copy of it stays dangerous: a
+// forwarded mail, a shared screen, a mailbox someone else has access to.
+// Thirty minutes was longer than anyone needs to open an email and choose a
+// password, and every extra minute was only ever an extra minute of risk.
+// Asking again is one click, and doing so retires the previous link.
+const RESET_TTL_SECONDS = 10 * 60;
 
 const bodyEmail = (req) => String(req.body?.email || '').trim().toLowerCase() || null;
 
@@ -266,7 +274,8 @@ router.post('/forgot-password', forgotLimiter, asyncRoute(async (req, res) => {
       subject: 'Reset your AI4RECRUIT password',
       html: emailShell(`
         <h2 style="margin-top:0">Reset your password</h2>
-        <p>We received a request to reset the password for this account. This link is valid for 30 minutes and can be used once.</p>
+        <p>We received a request to reset the password for this account. This link is valid for 10 minutes and can be used once.</p>
+        <p style="color:#6b7280;font-size:13px;margin:0 0 8px">If you ask for another link, this one stops working straight away — always use the most recent email.</p>
         ${button(link, 'Choose a new password')}
         <p style="color:#6b7280;font-size:13px;margin-top:16px">If you didn't request this, you can ignore this email — your password will not change.</p>
       `),

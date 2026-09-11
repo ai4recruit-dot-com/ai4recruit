@@ -48,6 +48,9 @@ export default function TakeAssessment() {
     && cameraStatus !== 'disabled';
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Set when the scheduled window ended mid-attempt, so the closing screen
+  // says what actually happened instead of claiming a normal finish.
+  const [windowClosed, setWindowClosed] = useState(false);
 
   const answersRef = useRef([]);
   const submittingRef = useRef(false);
@@ -76,6 +79,15 @@ export default function TakeAssessment() {
       setTimerKey(k => k + 1);
       setPhase(PHASE.QUESTION);
     } catch (err) {
+      // The window can close between one topic and the next. Same reasoning as
+      // in the submit path: the attempt is finished, not broken.
+      if (err.response?.data?.code === 'WINDOW_CLOSED') {
+        sessionStorage.removeItem(`session_${id}`);
+        sessionStorage.removeItem(`assessment_${id}`);
+        setWindowClosed(true);
+        setPhase(PHASE.FINAL);
+        return;
+      }
       setError(err.response?.data?.error || 'Failed to load questions');
       setPhase(PHASE.ERROR);
     }
@@ -116,6 +128,17 @@ export default function TakeAssessment() {
         setPhase(PHASE.FINAL);
       }
     } catch (err) {
+      // A closed window is not a failure to submit — the attempt was finalised
+      // on the server with everything already answered. Sending them to the
+      // error screen would tell a candidate their work was lost when it was
+      // not, so this ends the same way finishing normally does.
+      if (err.response?.data?.code === 'WINDOW_CLOSED') {
+        sessionStorage.removeItem(`session_${id}`);
+        sessionStorage.removeItem(`assessment_${id}`);
+        setWindowClosed(true);
+        setPhase(PHASE.FINAL);
+        return;
+      }
       setError(err.response?.data?.error || 'Failed to submit answers');
       setPhase(PHASE.ERROR);
     } finally {
@@ -182,10 +205,14 @@ export default function TakeAssessment() {
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-pass-50 text-pass-600">
               <CheckIcon className="h-7 w-7" />
             </div>
-            <h1 className="font-display text-2xl font-semibold text-ink-900">Assessment submitted</h1>
+            <h1 className="font-display text-2xl font-semibold text-ink-900">
+              {windowClosed ? 'Time is up' : 'Assessment submitted'}
+            </h1>
             <p className="mt-2 text-sm text-ink-600">
-              Thanks for completing the {role} assessment. All {totalQuestions}{' '}
-              {pluralize(totalQuestions, 'answer')} have been recorded.
+              {windowClosed
+                ? `The scheduled window for the ${role} assessment has closed. Everything you submitted
+                   before it closed has been saved and will be marked.`
+                : `Thanks for completing the ${role} assessment. All ${totalQuestions} ${pluralize(totalQuestions, 'answer')} have been recorded.`}
             </p>
             <div className="alert alert-info mt-5 text-left">
               <span>

@@ -29,7 +29,8 @@ export const PLANS = {
     currency: 'INR',
     assessmentQuota: Infinity,
     candidatesPerMonth: 50,
-    features: ['mcq', 'proctoring', 'email-invite', 'pipeline', 'pdf-report', 'expiry'],
+    features: ['mcq', 'proctoring', 'email-invite', 'pipeline', 'pdf-report', 'expiry',
+               'bulk-invite', 'timed-window', 'answer-key', 'bulk-report'],
   },
   scale: {
     id: 'scale',
@@ -39,9 +40,40 @@ export const PLANS = {
     assessmentQuota: Infinity,
     candidatesPerMonth: 500,
     features: ['mcq', 'proctoring', 'email-invite', 'pipeline', 'pdf-report', 'expiry',
+               'bulk-invite', 'timed-window', 'answer-key', 'bulk-report',
                'code-challenge', 'ai-code-review', 'bias-audit', 'api-access'],
   },
 };
+
+/**
+ * What to call a feature when refusing it, so the message names the thing the
+ * recruiter was trying to do rather than an internal id.
+ */
+export const FEATURE_LABELS = {
+  'bulk-invite': 'Inviting candidates from a spreadsheet',
+  'timed-window': 'Scheduling an assessment window',
+  'answer-key': 'The answer key',
+  'bulk-report': 'Emailing reports to candidates',
+  'code-challenge': 'Code challenge assessments',
+  'pdf-report': 'PDF reports',
+  pipeline: 'The hiring pipeline',
+  expiry: 'Assessment expiry dates',
+};
+
+/** Does this account's plan include `feature`? */
+export function hasFeature(user, feature) {
+  return planOf(user).features.includes(feature);
+}
+
+/**
+ * The plans that do include `feature`, cheapest first — used to tell someone
+ * what to upgrade to instead of only what they cannot do.
+ */
+export function plansWithFeature(feature) {
+  return Object.values(PLANS)
+    .filter(p => p.features.includes(feature))
+    .sort((a, b) => PLAN_RANK[a.id] - PLAN_RANK[b.id]);
+}
 
 export const PAID_PLANS = ['growth', 'scale'];
 

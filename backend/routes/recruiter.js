@@ -5,8 +5,14 @@ import { store } from '../store.js';
 import { generateQuestions } from '../questionGenerator.js';
 import { selectChallenges, getChallengesForTopic } from '../questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
-import { enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures } from '../middleware/plan.js';
+import {
+  enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures, requireFeature,
+} from '../middleware/plan.js';
 import { singleFlight } from '../middleware/singleFlight.js';
+import { normalizeWindow, windowState } from '../lib/assessmentWindow.js';
+import { hasFeature, candidateAllowance, currentPeriod } from '../lib/plans.js';
+import { reviewCandidateRows, summarise, MAX_ROWS } from '../lib/candidateRows.js';
+import { renderReportBuffer, reportFileName } from './report.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { primaryFrontendUrl } from '../lib/env.js';
 import { smartLink } from '../lib/appLinks.js';
@@ -228,6 +234,8 @@ router.post(
     passingScore,
     jobDescription,
     cameraEnabled,
+    varyQuestions,
+    window: windowInput,
   } = req.body;
 
   if (!position || !Array.isArray(topics) || topics.length === 0) {
@@ -258,6 +266,25 @@ router.post(
 
   const jd = typeof jobDescription === 'string' ? jobDescription.trim().slice(0, JD_MAX_CHARS) : '';
 
+  // A schedule is a paid feature, but sending no schedule is not — so this
+  // refuses only an account that actually asked for one.
+  let schedule = null;
+  try {
+    schedule = normalizeWindow(windowInput);
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+  if (schedule && !hasFeature(req.account, 'timed-window')) {
+    return res.status(403).json({
+      error: 'Scheduling an assessment window is not included in your plan. '
+        + 'Create the assessment without a window, or upgrade to Growth or Enterprise.',
+      code: 'FEATURE_NOT_IN_PLAN',
+      feature: 'timed-window',
+      requiredPlan: 'growth',
+      upgradeUrl: '/pricing',
+    });
+  }
+
   const defaults = {
     experienceLevel: bucket,
     yearsOfExperience: years,
@@ -282,6 +309,13 @@ router.post(
       cameraEnabled: cameraEnabled !== false,
       topics: topicsWithQuestions,
       setCount: NUM_SETS,
+      // Everyone sits the same paper unless the recruiter deliberately asks
+      // otherwise. The sets are still generated and stored, so switching this
+      // on later costs nothing and an assessment already in flight keeps the
+      // sets it was built with — but only set 0 is served while this is false,
+      // which is what makes a single answer key meaningful.
+      varyQuestions: varyQuestions === true,
+      window: schedule,
       sessions: [],
       createdAt: new Date().toISOString(),
       expiresAt: expiresAt || null,
@@ -310,6 +344,11 @@ router.get('/:id', async (req, res) => {
       instructions: assessment.instructions || null,
       passingScore: assessment.passingScore ?? null,
       cameraEnabled: assessment.cameraEnabled !== false,
+      // Whether everyone sits the same paper, and the scheduled sitting if one
+      // was set. The pipeline needs both: the first decides whether a single
+      // answer key means anything, the second whether the link is live yet.
+      varyQuestions: assessment.varyQuestions === true,
+      window: windowState(assessment),
       createdAt: assessment.createdAt,
       topics: assessment.topics.map(t => ({
         name: t.name,
@@ -340,6 +379,12 @@ router.get('/:id', async (req, res) => {
         topicResults: s.topicResults || [],
         totalScore: s.totalScore,
         totalPossible: s.totalPossible,
+        // When the report was emailed, so the pipeline can show who has had
+        // theirs and a bulk send does not go out twice by accident.
+        reportSentAt: s.reportSentAt || null,
+        // An attempt the window ended for, rather than one the candidate
+        // finished. The difference matters when reading a partial score.
+        closedByWindow: !!s.closedByWindow,
         proctoring: s.proctoring
           ? {
               tabSwitches: s.proctoring.tabSwitches || 0,
@@ -385,6 +430,62 @@ router.post('/:id/topics', async (req, res) => {
   }
 });
 
+/**
+ * The invitation email, shared by the single invite and the bulk upload so the
+ * two cannot drift into saying different things.
+ */
+function sendInviteEmail(assessment, invite, recruiterName) {
+  // The candidate may open this on a phone with the app installed, so the
+  // emailed URL is the smart link: it offers the app and falls back to the
+  // website. With deep links switched off smartLink() returns the plain web
+  // URL, which is exactly what this line used to be.
+  const webLink = `${FRONTEND_URL}/assess/${assessment.id}`;
+  const link = smartLink(`/assess/${assessment.id}`);
+
+  return sendEmail({
+    to: invite.candidateEmail,
+    subject: `You've been invited to complete an assessment — ${assessment.position}`,
+    html: emailShell(`
+      <h2 style="margin-top:0">Assessment Invitation</h2>
+      <p>Hi ${escapeHtml(invite.candidateName)},</p>
+      <p>You've been invited by <strong>${escapeHtml(recruiterName)}</strong> to complete a technical assessment for the <strong>${escapeHtml(assessment.position)}</strong> role.</p>
+      ${assessmentBrief(assessment)}
+      ${windowNotice(assessment)}
+      <p>Click below to begin. You'll verify your email with a one-time code before starting, and the full instructions are shown on the first page.</p>
+      ${button(link, 'Start Assessment →')}
+      <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${webLink}</p>
+    `),
+  });
+}
+
+/**
+ * The sitting time, spelled out in the invitation.
+ *
+ * A scheduled assessment that does not say when it opens is a link that simply
+ * does not work when the candidate tries it, so this is not decoration.
+ */
+function windowNotice(assessment) {
+  const w = assessment.window;
+  if (!w?.opensAt || !w?.closesAt) return '';
+
+  const fmt = (iso) => new Date(iso).toLocaleString('en-US', {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  });
+
+  return `
+    <div style="border:1px solid #fde68a;background:#fffbeb;border-radius:8px;padding:12px 14px;margin:16px 0">
+      <p style="margin:0 0 4px;font-weight:600;color:#92400e">This assessment is open for a set time only</p>
+      <p style="margin:0;color:#92400e;font-size:14px">
+        Opens ${escapeHtml(fmt(w.opensAt))}<br>
+        Closes ${escapeHtml(fmt(w.closesAt))}
+      </p>
+      <p style="margin:8px 0 0;color:#92400e;font-size:13px">
+        You must start and finish inside this window. Anything you have submitted when it closes is saved and scored.
+      </p>
+    </div>`;
+}
+
 router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -403,30 +504,357 @@ router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
     };
     await store.addInvite(assessment.id, invite);
 
-    // The candidate may open this on a phone with the app installed, so the
-    // emailed URL is the smart link: it offers the app and falls back to the
-    // website. With deep links switched off smartLink() returns the plain web
-    // URL, which is exactly what this line used to be.
-    const webLink = `${FRONTEND_URL}/assess/${assessment.id}`;
-    const link = smartLink(`/assess/${assessment.id}`);
-    const emailResult = await sendEmail({
-      to: invite.candidateEmail,
-      subject: `You've been invited to complete an assessment — ${assessment.position}`,
-      html: emailShell(`
-        <h2 style="margin-top:0">Assessment Invitation</h2>
-        <p>Hi ${escapeHtml(invite.candidateName)},</p>
-        <p>You've been invited by <strong>${escapeHtml(req.user.name)}</strong> to complete a technical assessment for the <strong>${escapeHtml(assessment.position)}</strong> role.</p>
-        ${assessmentBrief(assessment)}
-        <p>Click below to begin. You'll verify your email with a one-time code before starting, and the full instructions are shown on the first page.</p>
-        ${button(link, 'Start Assessment →')}
-        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${webLink}</p>
-      `),
-    });
+    const emailResult = await sendInviteEmail(assessment, invite, req.user.name);
 
     res.status(201).json({ invite, emailSent: emailResult.sent, emailReason: emailResult.reason || null });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to invite candidate' });
+  }
+});
+
+/**
+ * Invite everyone in an uploaded spreadsheet.
+ *
+ * The whole upload is admitted or refused as one. Inviting as many as the
+ * allowance happens to cover and quietly dropping the rest would leave the
+ * recruiter believing a drive had gone out when half of it had not, and the
+ * half that did cannot be recalled.
+ */
+router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const rows = req.body?.candidates;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({ error: 'Upload a file with at least one candidate row.' });
+    }
+    if (rows.length > MAX_ROWS) {
+      return res.status(400).json({
+        error: `That file has ${rows.length} rows. Upload at most ${MAX_ROWS} at a time.`,
+        code: 'TOO_MANY_ROWS',
+      });
+    }
+
+    const already = new Set(
+      (assessment.invites || []).map(i => String(i.candidateEmail || '').trim().toLowerCase())
+    );
+    const { valid, rejected, duplicates } = reviewCandidateRows(rows, already);
+
+    if (!valid.length) {
+      return res.status(400).json({
+        error: 'No row in that file could be invited. Every row needs both a name and a valid email.',
+        code: 'NO_VALID_ROWS',
+        rejected,
+        duplicates,
+      });
+    }
+
+    // One decision for the whole batch, inside the account lock.
+    const period = currentPeriod();
+    const reservation = await store.reserveQuota(
+      req.user.email,
+      'candidate',
+      (fresh) => candidateAllowance(fresh).limit,
+      period,
+      valid.length,
+    );
+
+    if (reservation?.missing) {
+      return res.status(401).json({ error: 'This account no longer exists.' });
+    }
+    if (!reservation.ok) {
+      return res.status(403).json({
+        error: `That file would invite ${valid.length} candidates but only `
+          + `${reservation.remaining} of your monthly allowance ${reservation.remaining === 1 ? 'is' : 'are'} left. `
+          + 'Upgrade for a higher limit, or upload a shorter list — the allowance resets next month.',
+        code: 'CANDIDATE_QUOTA_EXCEEDED',
+        usage: { used: reservation.used, limit: reservation.limit, remaining: reservation.remaining, period },
+        requested: valid.length,
+        upgradeUrl: '/pricing',
+      });
+    }
+
+    const invitedAt = new Date().toISOString();
+    const results = [];
+    let sent = 0;
+    let failed = 0;
+
+    for (const row of valid) {
+      const invite = { candidateName: row.name, candidateEmail: row.email, invitedAt };
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await store.addInvite(assessment.id, invite);
+        // eslint-disable-next-line no-await-in-loop
+        const mail = await sendInviteEmail(assessment, invite, req.user.name);
+        if (mail.sent) sent += 1; else failed += 1;
+        results.push({
+          row: row.row,
+          email: row.email,
+          name: row.name,
+          status: mail.sent ? 'invited' : 'not-emailed',
+          reason: mail.reason || null,
+        });
+      } catch (err) {
+        failed += 1;
+        results.push({ row: row.row, email: row.email, name: row.name, status: 'failed', reason: err.message });
+      }
+    }
+
+    // Rows that never became an invitation give their allowance back. The
+    // reservation covered the batch as planned, not as it turned out.
+    if (failed) {
+      store.refundQuota(req.user.email, 'candidate', period, failed).catch(
+        e => console.error('[quota] bulk invite refund failed:', e.message)
+      );
+    }
+
+    res.status(201).json({
+      summary: summarise({ sent, failed, rejected: rejected.length, duplicates: duplicates.length }),
+      sent,
+      failed,
+      invited: results,
+      rejected,
+      duplicates,
+      usage: { used: reservation.used - failed, limit: reservation.limit, period },
+    });
+  } catch (err) {
+    console.error('[bulk-invite]', err);
+    res.status(500).json({ error: 'Failed to invite from that file' });
+  }
+});
+
+/**
+ * Set or clear the sitting window after the assessment exists.
+ *
+ * Recruiters routinely build the assessment first and agree the slot later, so
+ * requiring it at creation would mean rebuilding one to schedule it.
+ */
+router.patch('/:id/schedule', requireFeature('timed-window'), async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    let schedule;
+    try {
+      schedule = normalizeWindow(req.body?.window);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
+
+    // Moving the window while people are sitting the assessment would change
+    // the deadline under them, so this only applies while nobody is mid-attempt.
+    const running = (assessment.sessions || []).filter(s => s.status !== 'completed');
+    if (running.length && schedule) {
+      return res.status(409).json({
+        error: `${running.length} candidate${running.length === 1 ? ' is' : 's are'} part-way through this `
+          + 'assessment. Changing the window now would move their deadline. Wait until they finish.',
+        code: 'ATTEMPTS_IN_PROGRESS',
+        inProgress: running.length,
+      });
+    }
+
+    assessment.window = schedule;
+    await store.saveAssessment(assessment);
+
+    res.json({ window: windowState(assessment), message: schedule ? 'Window saved.' : 'Window removed.' });
+  } catch (err) {
+    console.error('[schedule]', err);
+    res.status(500).json({ error: 'Failed to save the window' });
+  }
+});
+
+/**
+ * The answer key: every question, its options and which one is right.
+ *
+ * Only meaningful because one set is served to everybody. When a recruiter has
+ * deliberately turned variation on, every set is returned and labelled, since
+ * there is then no single paper to publish.
+ */
+router.get('/:id/answer-key', requireFeature('answer-key'), async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const varied = assessment.varyQuestions === true;
+
+    const topics = (assessment.topics || []).map((t, index) => {
+      if ((t.type || 'mcq') !== 'mcq') {
+        // A coding topic has no single right answer to list; the challenges and
+        // their tests are the specification.
+        const challenges = (Array.isArray(t.challengeSets) ? t.challengeSets[0] : t.challenges) || [];
+        return {
+          index,
+          name: t.name,
+          type: 'code',
+          challenges: challenges.map(c => ({
+            id: c.id, title: c.title, difficulty: c.difficulty || null,
+          })),
+        };
+      }
+
+      const sets = Array.isArray(t.questionSets) ? t.questionSets : [t.questions || []];
+      const served = varied ? sets : sets.slice(0, 1);
+
+      return {
+        index,
+        name: t.name,
+        type: 'mcq',
+        sets: served.map((questions, setIndex) => ({
+          setIndex,
+          questions: (questions || []).map(q => ({
+            id: q.id,
+            question: q.question,
+            options: q.options || [],
+            // `correct` is the index into options, as the scorer reads it.
+            correctIndex: q.correct,
+            correctAnswer: Array.isArray(q.options) ? q.options[q.correct] ?? null : null,
+            explanation: q.explanation || null,
+            difficulty: q.difficulty || null,
+          })),
+        })),
+      };
+    });
+
+    res.json({
+      assessmentId: assessment.id,
+      position: assessment.position,
+      varyQuestions: varied,
+      // Says plainly whether this key applies to everyone, so nobody marks a
+      // paper against a set the candidate never saw.
+      appliesToEveryCandidate: !varied,
+      topics,
+    });
+  } catch (err) {
+    console.error('[answer-key]', err);
+    res.status(500).json({ error: 'Failed to load the answer key' });
+  }
+});
+
+/**
+ * Email the scored report to candidates, one or many.
+ *
+ * The same endpoint serves both: sending to one person is sending to a list of
+ * one, and a separate single-send route would be a second copy of the wording,
+ * the attachment and the "already sent" bookkeeping.
+ *
+ * Only completed attempts are eligible. A report for an attempt still in
+ * progress would be a partial score presented as a result.
+ */
+router.post('/:id/reports/send', requireFeature('bulk-report'), async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const all = req.body?.all === true;
+    const requested = Array.isArray(req.body?.sessionIds) ? req.body.sessionIds : [];
+    if (!all && !requested.length) {
+      return res.status(400).json({ error: 'Choose at least one candidate, or send to everyone.' });
+    }
+
+    const completed = (assessment.sessions || []).filter(s => s.status === 'completed');
+    const chosen = all ? completed : completed.filter(s => requested.includes(s.id));
+
+    if (!chosen.length) {
+      return res.status(400).json({
+        error: all
+          ? 'Nobody has completed this assessment yet, so there is no report to send.'
+          : 'None of those candidates has completed the assessment yet.',
+        code: 'NO_COMPLETED_SESSIONS',
+      });
+    }
+
+    // Sending again is allowed — a candidate who lost the email will ask — but
+    // it is deliberate rather than accidental, so a repeat has to say so.
+    const resend = req.body?.resend === true;
+    const alreadySent = chosen.filter(s => s.reportSentAt);
+    if (alreadySent.length && !resend) {
+      return res.status(409).json({
+        error: `${alreadySent.length} of those candidates ${alreadySent.length === 1 ? 'has' : 'have'} `
+          + 'already been sent their report. Send again to resend it.',
+        code: 'ALREADY_SENT',
+        alreadySent: alreadySent.map(s => ({ sessionId: s.id, email: s.candidateEmail, sentAt: s.reportSentAt })),
+      });
+    }
+
+    const results = [];
+    let sent = 0;
+    let failed = 0;
+
+    for (const session of chosen) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const pdf = await renderReportBuffer(assessment, session);
+        const scored = session.totalPossible
+          ? Math.round((session.totalScore / session.totalPossible) * 100)
+          : 0;
+
+        // eslint-disable-next-line no-await-in-loop
+        const mail = await sendEmail({
+          to: session.candidateEmail,
+          subject: `Your assessment report — ${assessment.position}`,
+          replyTo: req.user.email,
+          html: emailShell(`
+            <h2 style="margin-top:0">Your assessment report</h2>
+            <p>Hi ${escapeHtml(session.candidateName || 'there')},</p>
+            <p>Thank you for completing the <strong>${escapeHtml(assessment.position)}</strong> assessment.
+               Your report is attached as a PDF.</p>
+            <p style="font-size:15px">You scored <strong>${scored}%</strong>
+               (${session.totalScore} of ${session.totalPossible}).</p>
+            <p style="color:#6b7280;font-size:13px">
+              This report was sent by ${escapeHtml(req.user.name)}. Reply to this email if you have any questions
+              about it.
+            </p>
+          `),
+          attachments: [{ filename: reportFileName(session), content: pdf }],
+        });
+
+        if (mail.sent) {
+          sent += 1;
+          // eslint-disable-next-line no-await-in-loop
+          await store.updateSession(assessment.id, session.id, (s) => {
+            s.reportSentAt = new Date().toISOString();
+            s.reportSentBy = req.user.email;
+          });
+        } else {
+          failed += 1;
+        }
+
+        results.push({
+          sessionId: session.id,
+          email: session.candidateEmail,
+          name: session.candidateName,
+          status: mail.sent ? 'sent' : 'not-sent',
+          reason: mail.reason || null,
+        });
+      } catch (err) {
+        failed += 1;
+        console.error(`[reports] ${session.candidateEmail}:`, err.message);
+        results.push({
+          sessionId: session.id,
+          email: session.candidateEmail,
+          name: session.candidateName,
+          status: 'failed',
+          reason: err.message,
+        });
+      }
+    }
+
+    res.json({
+      summary: `${sent} report${sent === 1 ? '' : 's'} sent`
+        + (failed ? `, ${failed} failed` : ''),
+      sent,
+      failed,
+      results,
+    });
+  } catch (err) {
+    console.error('[reports] bulk send:', err);
+    res.status(500).json({ error: 'Failed to send those reports' });
   }
 });
 

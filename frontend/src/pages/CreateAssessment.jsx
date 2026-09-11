@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { recruiterAPI } from '../api.js';
 import { useAccountStatus } from '../lib/accountStatus.js';
+import { usePlanFeatures } from '../lib/planFeatures.js';
 import { ReadOnlyNotice } from '../components/AccountStatusBanner.jsx';
 import AppShell, { PageBack } from '../components/AppShell.jsx';
 
@@ -267,11 +268,30 @@ export default function CreateAssessment() {
   const [cameraEnabled, setCameraEnabled] = useState(true);
   const [skills, setSkills] = useState([newMcqSkill()]);
   const [expiresAt, setExpiresAt] = useState('');
+  // Off by default: everybody sits the same paper unless asked otherwise.
+  const [varyQuestions, setVaryQuestions] = useState(false);
+  const [windowOpensAt, setWindowOpensAt] = useState('');
+  const [windowClosesAt, setWindowClosesAt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   // A plan limit is not the same kind of failure as a validation slip — it has
   // a fix the recruiter can act on, so the message carries a link to it.
   const [upgradeUrl, setUpgradeUrl] = useState(null);
+
+  const { lacks, planName } = usePlanFeatures();
+  const lacksWindow = lacks('timed-window');
+
+  // Checked here as well as on the server so the recruiter finds out before
+  // waiting a minute for question generation only to be told the end is before
+  // the start.
+  const windowProblem = (() => {
+    if (lacksWindow) return '';
+    if (!windowOpensAt && !windowClosesAt) return '';
+    if (!windowOpensAt || !windowClosesAt) return 'Set both a start and an end, or leave both blank.';
+    if (new Date(windowClosesAt) <= new Date(windowOpensAt)) return 'The window must end after it starts.';
+    if (new Date(windowClosesAt) <= new Date()) return 'That window has already closed. Pick a time in the future.';
+    return '';
+  })();
 
   // Job description (optional). When a PDF is uploaded, the AI generates a block
   // of role-based questions from it, and also uses it to steer the skill questions.
@@ -377,6 +397,7 @@ export default function CreateAssessment() {
     }
 
     if (!position.trim()) return setError('Please enter a position title');
+    if (windowProblem) return setError(windowProblem);
 
     // Blank skill rows are "not added" — a JD on its own is a valid source.
     const filledSkills = skills.filter(k => k.name.trim());
@@ -443,6 +464,17 @@ export default function CreateAssessment() {
         cameraEnabled,
         topics,
         expiresAt: expiresAt || null,
+        varyQuestions,
+        // datetime-local gives a local wall-clock string with no zone. Sending
+        // it as-is would have the server read 15:00 as 15:00 UTC — the drive
+        // would open at the wrong hour for everyone. Converting here turns it
+        // into the instant the recruiter actually picked.
+        window: windowOpensAt && windowClosesAt
+          ? {
+              opensAt: new Date(windowOpensAt).toISOString(),
+              closesAt: new Date(windowClosesAt).toISOString(),
+            }
+          : null,
       });
       navigate(`/recruiter/assessments/${data.id}?created=1`);
     } catch (err) {
@@ -691,6 +723,33 @@ export default function CreateAssessment() {
                 </button>
               </div>
 
+              <div className="flex items-center justify-between gap-4 p-3 bg-ink-50 rounded-lg border border-ink-200">
+                <div>
+                  <p className="text-sm font-medium text-ink-800">Same questions for every candidate</p>
+                  <p className="text-xs text-ink-500 mt-0.5">
+                    Everyone sits the same paper, so scores are comparable and one answer key covers the
+                    whole round. Turn this off to hand each candidate a different set of questions, which
+                    makes answers harder to pass around but means no two results measure the same thing.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!varyQuestions}
+                  aria-label="Same questions for every candidate"
+                  onClick={() => setVaryQuestions(v => !v)}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
+                    !varyQuestions ? 'bg-cobalt-600' : 'bg-ink-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      !varyQuestions ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
               <div>
                 <label className="label">
                   Instructions for Candidates <span className="text-ink-400 font-normal">(optional)</span>
@@ -724,6 +783,71 @@ export default function CreateAssessment() {
               className="input max-w-xs"
               min={new Date().toISOString().slice(0, 16)}
             />
+          </div>
+
+          {/* Scheduled sitting.
+              Distinct from expiry above: expiry is how long the invitation
+              stays good for, this is the hour everybody sits it. */}
+          <div className="card">
+            <h2 className="font-semibold text-ink-900 mb-1">
+              Scheduled Window <span className="text-ink-400 font-normal text-sm">(optional)</span>
+            </h2>
+            <p className="text-xs text-ink-500 mb-3">
+              Run everybody at the same time — say 3pm to 4pm. The link will not open before the start,
+              and at the end any attempt still running is submitted with whatever has been answered.
+              Leave both blank and candidates take it whenever they like, as they do now.
+            </p>
+
+            {lacksWindow ? (
+              <div className="alert-info">
+                <div>
+                  <p className="font-medium">Scheduling is on Growth and Enterprise</p>
+                  <p className="mt-0.5 text-sm opacity-90">
+                    Your {planName || 'current'} plan can still use the link expiry above.
+                  </p>
+                  <Link to="/pricing" className="btn-secondary btn-sm mt-3 inline-flex">See plans</Link>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <div className="flex-1">
+                    <label className="label" htmlFor="window-opens">Opens</label>
+                    <input
+                      id="window-opens"
+                      type="datetime-local"
+                      value={windowOpensAt}
+                      onChange={e => setWindowOpensAt(e.target.value)}
+                      className="input"
+                      min={new Date().toISOString().slice(0, 16)}
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <label className="label" htmlFor="window-closes">Closes</label>
+                    <input
+                      id="window-closes"
+                      type="datetime-local"
+                      value={windowClosesAt}
+                      onChange={e => setWindowClosesAt(e.target.value)}
+                      className="input"
+                      min={windowOpensAt || new Date().toISOString().slice(0, 16)}
+                    />
+                  </div>
+                </div>
+
+                {windowProblem && <p className="mt-2 text-sm text-red-600">{windowProblem}</p>}
+
+                {(windowOpensAt || windowClosesAt) && (
+                  <button
+                    type="button"
+                    onClick={() => { setWindowOpensAt(''); setWindowClosesAt(''); }}
+                    className="mt-2 text-sm text-ink-500 hover:text-ink-800"
+                  >
+                    Clear the window
+                  </button>
+                )}
+              </>
+            )}
           </div>
 
           {loading && (

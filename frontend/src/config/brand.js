@@ -14,7 +14,7 @@ export const brand = {
   description:
     'Generate role-specific technical assessments, run them proctored in the browser, ' +
     'and get a score with the evidence behind it.',
-  supportEmail: 'support@ai4recruit.dev',
+  supportEmail: 'ai4recruit@ai4sees.com',
   storagePrefix: 'ai4recruit',
   copyrightYear: new Date().getFullYear(),
 };
