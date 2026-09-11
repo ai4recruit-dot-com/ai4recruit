@@ -76,9 +76,10 @@ const NOT_INVITED_MESSAGE =
   'This email has not been invited to this assessment. Use the address your invitation was sent to, or ask the recruiter to invite you.';
 
 // ── Question sets ──
-// Assessments are generated as several parallel sets; each session is assigned
-// one at random on creation. These resolve the questions/challenges for a given
-// set, falling back to the legacy single-set shape for older assessments.
+// An assessment stores its questions once. Unless the recruiter has explicitly
+// asked for variation, every candidate is served the first set and nothing
+// else — so the paper in the database is the paper people sit, and one answer
+// key is true of all of them.
 function assessmentSetCount(assessment) {
   if (Number.isInteger(assessment.setCount) && assessment.setCount > 0) return assessment.setCount;
   const t = (assessment.topics || [])[0];
@@ -87,7 +88,26 @@ function assessmentSetCount(assessment) {
   return 1;
 }
 
+/**
+ * Which set this attempt sits.
+ *
+ * The assessment decides, not the session. Sessions carry a `setIndex` that was
+ * picked at random when they were created, and honouring it was not enough:
+ * anyone who had already started — or who started before the assessment was
+ * switched to a single paper — kept whichever set they were handed, so two
+ * candidates on the same assessment still answered different questions and
+ * their scores measured different things.
+ *
+ * Reading the assessment instead makes this the one place the question applies,
+ * and both serving and scoring go through it, so they can never disagree about
+ * which paper an answer belongs to.
+ *
+ * The stored `setIndex` is still used when variation is deliberately on, which
+ * is the case it was written for.
+ */
 function setIndexFor(session, assessment) {
+  if (assessment?.varyQuestions !== true) return 0;
+
   const n = assessmentSetCount(assessment);
   const i = Number.isInteger(session?.setIndex) ? session.setIndex : 0;
   return i >= 0 && i < n ? i : 0;

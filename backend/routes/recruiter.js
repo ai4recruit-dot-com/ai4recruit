@@ -111,12 +111,16 @@ function assessmentBrief(assessment) {
     .join('')}</table>`;
 }
 
-// Every assessment is generated as several parallel sets. When a candidate
-// starts, one set is picked at random, so two candidates rarely see the same
-// questions. Rather than generate each set separately (10x the AI calls), we
-// generate one larger pool per skill and sample each set from it — cheaper, and
-// the sets still differ substantially.
+// How many parallel sets an assessment carries.
+//
+// One, normally: every candidate sits the same paper, so there is one set to
+// store and one to serve. Ten only when the recruiter has asked for variation,
+// in which case a candidate is handed one of them at random.
+//
+// Either way a single larger pool is generated per skill and the sets are
+// sampled from it, rather than making ten AI calls.
 export const NUM_SETS = 10;
+const SINGLE_SET = 1;
 const POOL_MULTIPLIER = 3;   // generate ~3x the questions, then sample sets from them
 const POOL_CAP = 40;         // don't ask the model for an unbounded pile in one go
 const JD_MAX_CHARS = 12000;  // cap on stored/forwarded job-description text
@@ -150,7 +154,18 @@ function buildChallengeSets(topicName, perSet, numSets) {
   return Array.from({ length: numSets }, () => shuffle(pool).slice(0, size));
 }
 
-async function buildTopics(topics, position, defaults) {
+/**
+ * Builds each topic's questions.
+ *
+ * `varyQuestions` decides how many sets are stored, not just which one is
+ * served. Ten sets were kept on every assessment even when nine of them could
+ * never be shown — ten times the questions in the document, and a standing
+ * invitation for something to serve one of the hidden nine by accident. One
+ * paper means one set on disk.
+ */
+export async function buildTopics(topics, position, defaults, { varyQuestions = false } = {}) {
+  const sets = varyQuestions ? NUM_SETS : SINGLE_SET;
+
   return Promise.all(
     topics.map(async (t) => {
       if (t.type === 'code') {
@@ -159,8 +174,8 @@ async function buildTopics(topics, position, defaults) {
           name: t.name,
           type: 'code',
           timeLimit: t.timeLimit || 45 * 60,
-          challengeSets: buildChallengeSets(t.name, perSet, NUM_SETS),
-          setCount: NUM_SETS,
+          challengeSets: buildChallengeSets(t.name, perSet, sets),
+          setCount: sets,
         };
       }
       // Each MCQ skill carries its own difficulty mix; its per-set question count
@@ -200,8 +215,8 @@ async function buildTopics(topics, position, defaults) {
         focusArea: focusArea || null,
         difficulty: difficulty || null,
         fromJobDescription: t.fromJobDescription || undefined,
-        questionSets: buildQuestionSets(pool, count, NUM_SETS),
-        setCount: NUM_SETS,
+        questionSets: buildQuestionSets(pool, count, sets),
+        setCount: sets,
       };
     })
   );
@@ -292,7 +307,8 @@ router.post(
   };
 
   try {
-    const topicsWithQuestions = await buildTopics(topics, position, defaults);
+    const varied = varyQuestions === true;
+    const topicsWithQuestions = await buildTopics(topics, position, defaults, { varyQuestions: varied });
 
     const assessment = {
       id: uuidv4(),
@@ -308,13 +324,13 @@ router.post(
           : Math.min(100, Math.max(0, Number(passingScore))),
       cameraEnabled: cameraEnabled !== false,
       topics: topicsWithQuestions,
-      setCount: NUM_SETS,
+      setCount: varied ? NUM_SETS : SINGLE_SET,
       // Everyone sits the same paper unless the recruiter deliberately asks
       // otherwise. The sets are still generated and stored, so switching this
       // on later costs nothing and an assessment already in flight keeps the
       // sets it was built with — but only set 0 is served while this is false,
       // which is what makes a single answer key meaningful.
-      varyQuestions: varyQuestions === true,
+      varyQuestions: varied,
       window: schedule,
       sessions: [],
       createdAt: new Date().toISOString(),
@@ -419,7 +435,9 @@ router.post('/:id/topics', async (req, res) => {
       difficulty: assessment.difficulty || undefined,
     };
 
-    const newTopics = await buildTopics(topics, assessment.position, defaults);
+    const newTopics = await buildTopics(topics, assessment.position, defaults, {
+      varyQuestions: assessment.varyQuestions === true,
+    });
 
     assessment.topics.push(...newTopics);
     await store.saveAssessment(assessment);

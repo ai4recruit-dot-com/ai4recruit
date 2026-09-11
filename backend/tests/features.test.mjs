@@ -198,6 +198,88 @@ await startFor(legacy, 'old@example.com');
 check('an assessment predating the option reads as "same for everyone"',
   db.assessments.get(legacy.id).sessions[0].setIndex === 0);
 
+/* ══ The set already written on an old session is overridden ═════════ */
+group('Questions — a session carrying an old random set');
+
+// The case that was still broken after the first attempt at this: candidates
+// who had already started, or who started before the assessment became a
+// single paper, kept whichever set was written onto their session. Two people
+// on one assessment still answered different questions. The assessment decides
+// now, so a stale setIndex on the session changes nothing.
+const stale = tenSets(`stale-${RUN}`);
+stale.invites = [{ candidateEmail: 'stale@example.com' }];
+stale.sessions = [{
+  id: 'stale-session',
+  candidateEmail: 'stale@example.com',
+  candidateName: 'Stale',
+  status: 'in-progress',
+  setIndex: 7,                       // handed out by the old random assignment
+  currentTopicIndex: 0,
+  topicResults: [],
+  startedAt: new Date().toISOString(),
+}];
+db.assessments.set(stale.id, stale);
+
+const { signCandidateToken } = await import('../middleware/auth.js');
+const questionsChain = chainOf(candidate, 'get', '/:id/sessions/:sessionId/topics/:topicIndex/questions');
+
+const served = await callChain(questionsChain, makeReq({
+  params: { id: stale.id, sessionId: 'stale-session', topicIndex: '0' },
+  headers: {
+    authorization: `Bearer ${signCandidateToken({
+      assessmentId: stale.id, sessionId: 'stale-session', email: 'stale@example.com',
+    })}`,
+  },
+}));
+
+check('a session still holding setIndex 7 is served set 0',
+  served.body?.questions?.[0]?.question === 'set 0 q1',
+  `served: ${served.body?.questions?.[0]?.question || `HTTP ${served.status}`}`);
+
+// And with variation deliberately on, the stored set is honoured — that is the
+// case it was written for.
+const staleVaried = tenSets(`stale-varied-${RUN}`);
+staleVaried.varyQuestions = true;
+staleVaried.invites = [{ candidateEmail: 'sv@example.com' }];
+staleVaried.sessions = [{
+  ...stale.sessions[0], id: 'sv-session', candidateEmail: 'sv@example.com',
+}];
+db.assessments.set(staleVaried.id, staleVaried);
+
+const servedVaried = await callChain(questionsChain, makeReq({
+  params: { id: staleVaried.id, sessionId: 'sv-session', topicIndex: '0' },
+  headers: {
+    authorization: `Bearer ${signCandidateToken({
+      assessmentId: staleVaried.id, sessionId: 'sv-session', email: 'sv@example.com',
+    })}`,
+  },
+}));
+
+check('with variation on, the set written on the session is still honoured',
+  servedVaried.body?.questions?.[0]?.question === 'set 7 q1',
+  `served: ${servedVaried.body?.questions?.[0]?.question || `HTTP ${servedVaried.status}`}`);
+
+/* ══ What actually gets stored ═══════════════════════════════════════ */
+group('Questions — one paper means one set on disk');
+
+// The coding path builds from the local challenge bank, so this exercises the
+// set-count decision without asking the model for anything.
+const { buildTopics, NUM_SETS } = await import('../routes/recruiter.js');
+const codeTopic = [{ name: 'JavaScript', type: 'code', challengeCount: 2 }];
+
+const onePaper = await buildTopics(codeTopic, 'Dev', {}, { varyQuestions: false });
+check('a single-paper assessment stores exactly one set',
+  onePaper[0].challengeSets.length === 1 && onePaper[0].setCount === 1,
+  `${onePaper[0].challengeSets.length} set(s), setCount ${onePaper[0].setCount}`);
+
+const manyPapers = await buildTopics(codeTopic, 'Dev', {}, { varyQuestions: true });
+check('asking for variation stores the full spread',
+  manyPapers[0].challengeSets.length === NUM_SETS && manyPapers[0].setCount === NUM_SETS,
+  `${manyPapers[0].challengeSets.length} set(s), setCount ${manyPapers[0].setCount}`);
+
+const byDefault = await buildTopics(codeTopic, 'Dev', {});
+check('with nothing passed it defaults to one set', byDefault[0].challengeSets.length === 1);
+
 /* ══ Window blocks a start ═══════════════════════════════════════════ */
 group('Window — starting an attempt');
 
