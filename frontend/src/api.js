@@ -165,6 +165,12 @@ export const recruiterAPI = {
   setSchedule: (id, window) =>
     api.patch(`/recruiter/assessments/${id}/schedule`, { window }).then(r => r.data),
   getAnswerKey: (id) => api.get(`/recruiter/assessments/${id}/answer-key`).then(r => r.data),
+  /** The same key as a PDF — the readable form for a coding answer. */
+  downloadAnswerKey: (id, position) =>
+    downloadFile(
+      `/recruiter/assessments/${id}/answer-key.pdf`,
+      `${String(position || 'assessment').replace(/[^A-Za-z0-9]+/g, '_')}_answer_key.pdf`,
+    ),
   /** Email reports. Pass { all: true } or { sessionIds: [...] }; resend repeats a send. */
   sendReports: (id, body) =>
     api.post(`/recruiter/assessments/${id}/reports/send`, body).then(r => r.data),

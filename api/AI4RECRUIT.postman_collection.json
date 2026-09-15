@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a4r-0001-4d2f-8b7a-ai4recruit0001",
     "name": "AI4RECRUIT API",
-    "description": "Complete API surface for AI4RECRUIT (skill-asessment).\n\n## Authorisation model\n\nEvery endpoint falls into exactly one of four buckets. Nothing is anonymous except the four public entries listed last.\n\n| Bucket | Credential | Header | Lifetime |\n|---|---|---|---|\n| Recruiter | JWT from `/api/auth/login` | `Authorization: Bearer {{recruiterToken}}` | 7 days |\n| Candidate | JWT from `POST /api/assess/:id/sessions`, scoped to one assessment **and** one session | `Authorization: Bearer {{candidateToken}}` | 6 hours |\n| Interview | JWT embedded in the emailed link as `?t=`, scoped to one room **and** one role | body `token`, or `Authorization: Bearer {{interviewSocketToken}}` | 30 days (link), 6 hours (socket) |\n| Public | none | — | — |\n\nA candidate token carrying assessment A cannot be replayed against assessment B, and an interview token minted for the `candidate` role cannot be used to join as the interviewer. Both are checked server-side against the URL, not trusted from the request body.\n\n## Running this collection in order\n\nThe requests are ordered so a top-to-bottom run works. Test scripts capture every token and id into collection variables automatically, so you never paste one by hand:\n\n1. **Auth → Sign up** or **Log in** → sets `recruiterToken`\n2. **Assessments → Create** → sets `assessmentId`\n3. **Assessments → Invite candidate** → sets `candidateEmail`\n4. **Candidate → Request OTP**, then read the code from the API server log (or the email) and put it in `otpCode`\n5. **Candidate → Verify OTP**, then **Start session** → sets `sessionId` + `candidateToken`\n6. **Candidate → Get questions / Submit answers**\n7. **Interviews → Create** → sets `roomId` and `interviewLinkToken`\n8. **Interview room → Request access** → sets `interviewSocketToken`\n\n## Environment\n\nSet `baseUrl` to your API origin — `http://localhost:5000` locally, or your deployed API host. Do not point it at the Vercel frontend: `/api/*` is rewritten there, so it works for REST but not for the WebSocket namespace.",
+    "description": "Complete API surface for AI4RECRUIT (skill-asessment).\n\n## Authorisation model\n\nEvery endpoint falls into exactly one of four buckets. Nothing is anonymous except the four public entries listed last.\n\n| Bucket | Credential | Header | Lifetime |\n|---|---|---|---|\n| Recruiter | JWT from `/api/auth/login` | `Authorization: Bearer {{recruiterToken}}` | 7 days |\n| Candidate | JWT from `POST /api/assess/:id/sessions`, scoped to one assessment **and** one session | `Authorization: Bearer {{candidateToken}}` | 6 hours |\n| Interview | JWT embedded in the emailed link as `?t=`, scoped to one room **and** one role | body `token`, or `Authorization: Bearer {{interviewSocketToken}}` | 30 days (link), 6 hours (socket) |\n| Public | none | - | - |\n\nA candidate token carrying assessment A cannot be replayed against assessment B, and an interview token minted for the `candidate` role cannot be used to join as the interviewer. Both are checked server-side against the URL, not trusted from the request body.\n\n## Running this collection in order\n\nThe requests are ordered so a top-to-bottom run works. Test scripts capture every token and id into collection variables automatically, so you never paste one by hand:\n\n1. **Auth → Sign up** or **Log in** → sets `recruiterToken`\n2. **Assessments → Create** → sets `assessmentId`\n3. **Assessments → Invite candidate** → sets `candidateEmail`\n4. **Candidate → Request OTP**, then read the code from the API server log (or the email) and put it in `otpCode`\n5. **Candidate → Verify OTP**, then **Start session** → sets `sessionId` + `candidateToken`\n6. **Candidate → Get questions / Submit answers**\n7. **Interviews → Create** → sets `roomId` and `interviewLinkToken`\n8. **Interview room → Request access** → sets `interviewSocketToken`\n\n## Environment\n\nSet `baseUrl` to your API origin - `http://localhost:5000` locally, or your deployed API host. Do not point it at the Vercel frontend: `/api/*` is rewritten there, so it works for REST but not for the WebSocket namespace.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -129,7 +129,7 @@
   "item": [
     {
       "name": "0. Admin panel",
-      "description": "Operator-facing API, behind `/admin` in the UI.\n\nThe customer of AI4RECRUIT is the **recruiter and the company they hire for**. Candidates are the recruiter's data, not ours — so nothing in this folder returns a candidate name, email, answer or score. Candidate activity appears only as counts.\n\n## Two auth paths, deliberately different\n\n| | Credential | Why |\n|---|---|---|\n| `POST /register` | `Authorization: Bearer <ADMIN_TOKEN>` — the value from the server's `.env` | There is no self-serve admin signup and no registration screen. Creating an admin requires the server secret, so whoever holds the deployment controls who becomes an operator. Anything reachable from a browser is reachable by anyone who finds the URL. |\n| `POST /login` | email + password | Ordinary credentials, checked against the admin record. This is all the panel uses. |\n\nAn admin **session** token cannot register another admin — only `ADMIN_TOKEN` can. Set `adminRegistrationToken` in the collection variables to your `.env` value before running the first request.",
+      "description": "Operator-facing API, behind `/admin` in the UI.\n\nThe customer of AI4RECRUIT is the **recruiter and the company they hire for**. Candidates are the recruiter's data, not ours - so nothing in this folder returns a candidate name, email, answer or score. Candidate activity appears only as counts.\n\n## Two auth paths, deliberately different\n\n| | Credential | Why |\n|---|---|---|\n| `POST /register` | `Authorization: Bearer <ADMIN_TOKEN>` - the value from the server's `.env` | There is no self-serve admin signup and no registration screen. Creating an admin requires the server secret, so whoever holds the deployment controls who becomes an operator. Anything reachable from a browser is reachable by anyone who finds the URL. |\n| `POST /login` | email + password | Ordinary credentials, checked against the admin record. This is all the panel uses. |\n\nAn admin **session** token cannot register another admin - only `ADMIN_TOKEN` can. Set `adminRegistrationToken` in the collection variables to your `.env` value before running the first request.",
       "item": [
         {
           "name": "Register an admin (ADMIN_TOKEN required)",
@@ -183,7 +183,7 @@
               },
               "raw": "{\n  \"name\": \"Ops Admin\",\n  \"email\": \"ops@ai4sees.com\",\n  \"password\": \"AdminStr0ngPass!2026\"\n}"
             },
-            "description": "**API-only.** There is no screen for this anywhere in the product.\n\nThe bearer token here is `ADMIN_TOKEN` from the server environment — *not* an admin session. It is compared in constant time, so a near-miss of the same length is rejected like any other wrong value.\n\n- `name` — 2 to 80 characters\n- `email` — valid address, normalised to lowercase\n- `password` — **10** characters minimum, stricter than the recruiter minimum because this is an operator account\n\nNo session token is returned: registering proves possession of the server secret, not of the new account's password. Signing in is a separate step.\n\n**201** `{ admin: { email, name, createdAt, lastLoginAt }, message }`\n**401** `NO_ADMIN_TOKEN` — no bearer token supplied\n**403** `BAD_ADMIN_TOKEN` — wrong value\n**409** `ADMIN_EXISTS`\n**503** `ADMIN_REGISTRATION_DISABLED` — `ADMIN_TOKEN` is unset on the server, so registration is off entirely. An empty `ADMIN_TOKEN` is never satisfiable by an empty header.\n\nRate limited to 5 per hour per IP."
+            "description": "**API-only.** There is no screen for this anywhere in the product.\n\nThe bearer token here is `ADMIN_TOKEN` from the server environment - *not* an admin session. It is compared in constant time, so a near-miss of the same length is rejected like any other wrong value.\n\n- `name` - 2 to 80 characters\n- `email` - valid address, normalised to lowercase\n- `password` - **10** characters minimum, stricter than the recruiter minimum because this is an operator account\n\nNo session token is returned: registering proves possession of the server secret, not of the new account's password. Signing in is a separate step.\n\n**201** `{ admin: { email, name, createdAt, lastLoginAt }, message }`\n**401** `NO_ADMIN_TOKEN` - no bearer token supplied\n**403** `BAD_ADMIN_TOKEN` - wrong value\n**409** `ADMIN_EXISTS`\n**503** `ADMIN_REGISTRATION_DISABLED` - `ADMIN_TOKEN` is unset on the server, so registration is off entirely. An empty `ADMIN_TOKEN` is never satisfiable by an empty header.\n\nRate limited to 5 per hour per IP."
           }
         },
         {
@@ -230,7 +230,7 @@
               },
               "raw": "{\n  \"email\": \"ops@ai4sees.com\",\n  \"password\": \"AdminStr0ngPass!2026\"\n}"
             },
-            "description": "Checks that this is a valid admin, and nothing more.\n\n**200** `{ token, admin }` — the token lasts `ADMIN_SESSION_TTL` (8h by default), deliberately shorter than the 7-day recruiter session because it reads every customer record.\n\n**401** the same message and comparable timing whether the admin exists or the password is wrong, so this cannot be used to discover which addresses are admins.\n\nRate limited to 8 per 15 minutes per IP."
+            "description": "Checks that this is a valid admin, and nothing more.\n\n**200** `{ token, admin }` - the token lasts `ADMIN_SESSION_TTL` (8h by default), deliberately shorter than the 7-day recruiter session because it reads every customer record.\n\n**401** the same message and comparable timing whether the admin exists or the password is wrong, so this cannot be used to discover which addresses are admins.\n\nRate limited to 8 per 15 minutes per IP."
           }
         },
         {
@@ -254,7 +254,7 @@
                 "me"
               ]
             },
-            "description": "The panel calls this before rendering anything — decoding `exp` client-side cannot verify a signature, so a hand-written token would otherwise paint the whole customer list before the first request failed.\n\n**403** `NOT_ADMIN` when given a recruiter token. Both are signed with the same key, so the `role` claim is the only thing separating a customer from an operator."
+            "description": "The panel calls this before rendering anything - decoding `exp` client-side cannot verify a signature, so a hand-written token would otherwise paint the whole customer list before the first request failed.\n\n**403** `NOT_ADMIN` when given a recruiter token. Both are signed with the same key, so the `role` claim is the only thing separating a customer from an operator."
           }
         },
         {
@@ -278,7 +278,7 @@
                 "stats"
               ]
             },
-            "description": "The dashboard header, computed from the same records the customer list reads, so the totals and the table can never disagree.\n\n```json\n{\n  \"customers\": { \"total\": 137, \"paying\": 24, \"newThisWeek\": 6, \"newThisMonth\": 19,\n                  \"activeThisWeek\": 41, \"neverLoggedIn\": 8, \"withCompanyDetails\": 96 },\n  \"companies\": { \"total\": 88 },\n  \"plans\": { \"free\": 113, \"growth\": 19, \"scale\": 5 },\n  \"revenue\": { \"mrrPaise\": 21495300, \"mrrDisplay\": \"Rs 2,14,953\", \"arpuPaise\": 156900 },\n  \"usage\": { \"assessmentsCreated\": 412, \"candidatesThisMonth\": 268 },\n  \"upgradeReady\": 17\n}\n```\n\n`upgradeReady` is free accounts that have spent all three assessments — the customers with a concrete reason to upgrade today. MRR is summed from the plan catalogue, so it is always the price actually charged."
+            "description": "The dashboard header, computed from the same records the customer list reads, so the totals and the table can never disagree.\n\n```json\n{\n  \"customers\": { \"total\": 137, \"paying\": 24, \"newThisWeek\": 6, \"newThisMonth\": 19,\n                  \"activeThisWeek\": 41, \"neverLoggedIn\": 8, \"withCompanyDetails\": 96 },\n  \"companies\": { \"total\": 88 },\n  \"plans\": { \"free\": 113, \"growth\": 19, \"scale\": 5 },\n  \"revenue\": { \"mrrPaise\": 21495300, \"mrrDisplay\": \"Rs 2,14,953\", \"arpuPaise\": 156900 },\n  \"usage\": { \"assessmentsCreated\": 412, \"candidatesThisMonth\": 268 },\n  \"upgradeReady\": 17\n}\n```\n\n`upgradeReady` is free accounts that have spent all three assessments - the customers with a concrete reason to upgrade today. MRR is summed from the plan catalogue, so it is always the price actually charged."
           }
         },
         {
@@ -364,7 +364,7 @@
                 }
               ]
             },
-            "description": "Search, filter, sort and paging all happen **server-side**. Filtering a server-supplied page in the browser looks fine until a match falls on another page and vanishes with no indication it existed.\n\n**Response**\n```json\n{\n  \"data\": [\n    {\n      \"email\": \"priya.sharma@acmecorp.com\",\n      \"name\": \"Priya Sharma\",\n      \"company\": \"Acme Corp\",\n      \"domain\": \"acmecorp.com\",\n      \"companyName\": \"Acme Corp\",\n      \"companyWebsite\": \"https://acme.com\",\n      \"companySize\": \"51-200\",\n      \"industry\": \"Software & IT Services\",\n      \"jobTitle\": \"Head of Talent\",\n      \"phone\": \"+91 98765 43210\",\n      \"country\": \"India\",\n      \"plan\": \"growth\",\n      \"planName\": \"Growth\",\n      \"planActivatedAt\": \"2026-08-01T09:12:44.000Z\",\n      \"planProvider\": \"razorpay\",\n      \"createdAt\": \"2026-07-19T11:02:10.000Z\",\n      \"lastLoginAt\": \"2026-08-25T08:40:02.000Z\",\n      \"usage\": { \"assessmentsCreated\": 12, \"freeAssessmentsUsed\": 3,\n                  \"freeAssessmentsRemaining\": null, \"candidatesThisMonth\": 18, \"candidateLimit\": 50 },\n      \"profileCompleteness\": 100,\n      \"isPaying\": true\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1, \"pageSize\": 20, \"total\": 137, \"totalPages\": 7,\n    \"hasPrev\": false, \"hasNext\": true, \"from\": 1, \"to\": 20\n  },\n  \"filters\": { \"q\": null, \"plan\": null, \"sort\": \"createdAt\", \"order\": \"desc\", \"hasCompany\": null }\n}\n```\n\n`from` and `to` are 1-based and inclusive, for the \"Showing 21-40 of 137\" line. Render them rather than recomputing from `page`: the server clamps an out-of-range page, and your arithmetic would then disagree with the rows on screen. Both are `0` when nothing matches.\n\n`company` falls back to the email domain when `companyName` is empty, excluding free-mail domains — a gmail address says nothing about which company a recruiter belongs to.\n\n**400** on an unknown `sort`, an unknown `plan`, `page` below 1, or `pageSize` above 100."
+            "description": "Search, filter, sort and paging all happen **server-side**. Filtering a server-supplied page in the browser looks fine until a match falls on another page and vanishes with no indication it existed.\n\n**Response**\n```json\n{\n  \"data\": [\n    {\n      \"email\": \"priya.sharma@acmecorp.com\",\n      \"name\": \"Priya Sharma\",\n      \"company\": \"Acme Corp\",\n      \"domain\": \"acmecorp.com\",\n      \"companyName\": \"Acme Corp\",\n      \"companyWebsite\": \"https://acme.com\",\n      \"companySize\": \"51-200\",\n      \"industry\": \"Software & IT Services\",\n      \"jobTitle\": \"Head of Talent\",\n      \"phone\": \"+91 98765 43210\",\n      \"country\": \"India\",\n      \"plan\": \"growth\",\n      \"planName\": \"Growth\",\n      \"planActivatedAt\": \"2026-08-01T09:12:44.000Z\",\n      \"planProvider\": \"razorpay\",\n      \"createdAt\": \"2026-07-19T11:02:10.000Z\",\n      \"lastLoginAt\": \"2026-08-25T08:40:02.000Z\",\n      \"usage\": { \"assessmentsCreated\": 12, \"freeAssessmentsUsed\": 3,\n                  \"freeAssessmentsRemaining\": null, \"candidatesThisMonth\": 18, \"candidateLimit\": 50 },\n      \"profileCompleteness\": 100,\n      \"isPaying\": true\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1, \"pageSize\": 20, \"total\": 137, \"totalPages\": 7,\n    \"hasPrev\": false, \"hasNext\": true, \"from\": 1, \"to\": 20\n  },\n  \"filters\": { \"q\": null, \"plan\": null, \"sort\": \"createdAt\", \"order\": \"desc\", \"hasCompany\": null }\n}\n```\n\n`from` and `to` are 1-based and inclusive, for the \"Showing 21-40 of 137\" line. Render them rather than recomputing from `page`: the server clamps an out-of-range page, and your arithmetic would then disagree with the rows on screen. Both are `0` when nothing matches.\n\n`company` falls back to the email domain when `companyName` is empty, excluding free-mail domains - a gmail address says nothing about which company a recruiter belongs to.\n\n**400** on an unknown `sort`, an unknown `plan`, `page` below 1, or `pageSize` above 100."
           }
         },
         {
@@ -418,7 +418,7 @@
                 }
               ]
             },
-            "description": "Filters combine. `hasCompany=false` is the useful one for data quality — it lists the accounts whose company details were never filled in, which is what the dashboard's \"Company details on file\" tile links to."
+            "description": "Filters combine. `hasCompany=false` is the useful one for data quality - it lists the accounts whose company details were never filled in, which is what the dashboard's \"Company details on file\" tile links to."
           }
         },
         {
@@ -462,7 +462,7 @@
                 "{{customerEmail}}"
               ]
             },
-            "description": "One customer in full: company block, contact details, billing and plan history, plus activity **counts**.\n\n```json\n{\n  \"customer\": { \"...the row shape above...\": true },\n  \"planHistory\": [ { \"at\": \"...\", \"from\": \"free\", \"to\": \"growth\", \"provider\": \"razorpay\", \"reference\": \"pay_...\" } ],\n  \"activity\": { \"assessments\": 12, \"interviews\": 4, \"candidateSessions\": 58,\n                 \"completedSessions\": 41, \"lastAssessmentAt\": \"...\", \"lastInterviewAt\": \"...\" },\n  \"recentAssessments\": [ { \"id\": \"...\", \"position\": \"Senior Backend Engineer\",\n                            \"topicCount\": 3, \"sessionCount\": 14, \"completedCount\": 11 } ]\n}\n```\n\n`recentAssessments` carries the customer's own job titles and counts. It does **not** carry who sat them, what they answered, or what they scored — the candidate is the customer's data, not ours to browse. The test script on this request asserts exactly that.\n\n**404** no customer with that email."
+            "description": "One customer in full: company block, contact details, billing and plan history, plus activity **counts**.\n\n```json\n{\n  \"customer\": { \"...the row shape above...\": true },\n  \"planHistory\": [ { \"at\": \"...\", \"from\": \"free\", \"to\": \"growth\", \"provider\": \"razorpay\", \"reference\": \"pay_...\" } ],\n  \"activity\": { \"assessments\": 12, \"interviews\": 4, \"candidateSessions\": 58,\n                 \"completedSessions\": 41, \"lastAssessmentAt\": \"...\", \"lastInterviewAt\": \"...\" },\n  \"recentAssessments\": [ { \"id\": \"...\", \"position\": \"Senior Backend Engineer\",\n                            \"topicCount\": 3, \"sessionCount\": 14, \"completedCount\": 11 } ]\n}\n```\n\n`recentAssessments` carries the customer's own job titles and counts. It does **not** carry who sat them, what they answered, or what they scored - the candidate is the customer's data, not ours to browse. The test script on this request asserts exactly that.\n\n**404** no customer with that email."
           }
         },
         {
@@ -511,7 +511,7 @@
                   "    pm.expect(body.user.plan).to.eql('free');",
                   "  });",
                   "} else if (pm.response.code === 409) {",
-                  "  pm.test('account already exists — run Log in instead', () => pm.expect(true).to.be.true);",
+                  "  pm.test('account already exists - run Log in instead', () => pm.expect(true).to.be.true);",
                   "}"
                 ]
               }
@@ -545,7 +545,7 @@
               },
               "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"email\": \"priya.sharma@acmecorp.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
             },
-            "description": "Creates a recruiter account on the free plan.\n\n- `name` — 2 to 80 characters\n- `email` — must be a valid address; normalised to lowercase\n- `password` — 8 to 200 characters\n\n**201** `{ token, user: { email, name, plan, createdAt } }`\n**409** the email is already registered\n**400** a field failed validation"
+            "description": "Creates a recruiter account on the free plan.\n\n- `name` - 2 to 80 characters\n- `email` - must be a valid address; normalised to lowercase\n- `password` - 8 to 200 characters\n\n**201** `{ token, user: { email, name, plan, createdAt } }`\n**409** the email is already registered\n**400** a field failed validation"
           }
         },
         {
@@ -593,7 +593,7 @@
               },
               "raw": "{\n  \"email\": \"priya.sharma@acmecorp.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
             },
-            "description": "**200** `{ token, user }` — the token goes in `Authorization: Bearer <token>` for every recruiter request.\n**401** `That email and password combination is not correct.` — the same message and comparable timing whether the account exists or not.\n**429** too many attempts; `Retry-After` says how long to wait."
+            "description": "**200** `{ token, user }` - the token goes in `Authorization: Bearer <token>` for every recruiter request.\n**401** `That email and password combination is not correct.` - the same message and comparable timing whether the account exists or not.\n**429** too many attempts; `Retry-After` says how long to wait."
           }
         },
         {
@@ -654,7 +654,7 @@
               },
               "raw": "{\n  \"name\": \"Priya Sharma-Iyer\"\n}"
             },
-            "description": "The display name is baked into the token, so a fresh token is returned alongside the updated account. Store it — the old one still works but carries the old name."
+            "description": "The display name is baked into the token, so a fresh token is returned alongside the updated account. Store it - the old one still works but carries the old name."
           }
         },
         {
@@ -724,7 +724,7 @@
               },
               "raw": "{\n  \"email\": \"priya.sharma@acmecorp.com\"\n}"
             },
-            "description": "Always **200** with the same message, whether or not the account exists — otherwise the response would confirm which addresses are registered.\n\nOnly the HMAC of the reset token is stored, with a 30-minute TTL, so a leaked database row cannot be turned back into a working link. Without an email provider configured, the link is printed to the API log in development only."
+            "description": "Always **200** with the same message, whether or not the account exists - otherwise the response would confirm which addresses are registered.\n\nOnly the HMAC of the reset token is stored, with a 30-minute TTL, so a leaked database row cannot be turned back into a working link. Without an email provider configured, the link is printed to the API log in development only."
           }
         },
         {
@@ -777,7 +777,7 @@
     },
     {
       "name": "2. Assessments (recruiter)",
-      "description": "All of these require `Authorization: Bearer {{recruiterToken}}` and are scoped to the calling recruiter — reading or deleting another account's assessment returns 403, checked against `recruiterId` on the document itself.\n\nCreation is quota-gated: see the plan rules in **5. Billing & plans**.",
+      "description": "All of these require `Authorization: Bearer {{recruiterToken}}` and are scoped to the calling recruiter - reading or deleting another account's assessment returns 403, checked against `recruiterId` on the document itself.\n\nCreation is quota-gated: see the plan rules in **5. Billing & plans**.",
       "item": [
         {
           "name": "List my assessments",
@@ -800,7 +800,7 @@
                 "assessments"
               ]
             },
-            "description": "Summary rows only — question content is never included. Reads from a per-recruiter index, so the cost scales with your own data rather than total platform usage.\n\n**200** `[{ id, position, topics[], sessionCount, completedCount, createdAt, ... }]`"
+            "description": "Summary rows only - question content is never included. Reads from a per-recruiter index, so the cost scales with your own data rather than total platform usage.\n\n**200** `[{ id, position, topics[], sessionCount, completedCount, createdAt, ... }]`"
           }
         },
         {
@@ -815,7 +815,7 @@
                   "  pm.collectionVariables.set('assessmentId', pm.response.json().id);",
                   "  pm.test('assessment created', () => pm.expect(pm.response.json().id).to.be.a('string'));",
                   "} else if (pm.response.code === 403) {",
-                  "  pm.test('quota or feature gate hit — see the error code', () => {",
+                  "  pm.test('quota or feature gate hit - see the error code', () => {",
                   "    pm.expect(pm.response.json().code).to.be.oneOf(['ASSESSMENT_QUOTA_EXCEEDED', 'FEATURE_NOT_IN_PLAN']);",
                   "  });",
                   "}"
@@ -855,11 +855,11 @@
               },
               "raw": "{\n  \"position\": \"Senior Backend Engineer\",\n  \"yearsOfExperience\": 6,\n  \"passingScore\": 65,\n  \"cameraEnabled\": true,\n  \"instructions\": \"Answer every question. The timer runs per question and auto-submits when it expires.\",\n  \"jobDescription\": \"We are hiring a senior backend engineer to own our Node.js services and PostgreSQL data layer. You will design REST APIs, tune slow queries, and mentor two mid-level engineers.\",\n  \"expiresAt\": \"2026-12-31T23:59:59.000Z\",\n  \"topics\": [\n    {\n      \"name\": \"Node.js\",\n      \"type\": \"mcq\",\n      \"timePerQuestion\": 60,\n      \"focusArea\": \"Event loop, streams, error handling in async code\",\n      \"difficulty\": { \"easy\": 3, \"medium\": 4, \"hard\": 3 }\n    },\n    {\n      \"name\": \"PostgreSQL\",\n      \"type\": \"mcq\",\n      \"timePerQuestion\": 90,\n      \"focusArea\": \"Indexes, query planning, transaction isolation\",\n      \"difficulty\": { \"easy\": 2, \"medium\": 4, \"hard\": 2 }\n    }\n  ]\n}"
             },
-            "description": "Generates the questions with the configured AI provider, so expect this to take tens of seconds.\n\n**Body**\n\n| Field | Required | Notes |\n|---|---|---|\n| `position` | yes | Job title; drives question relevance |\n| `topics[]` | yes | At least one skill |\n| `topics[].name` | yes | Skill name |\n| `topics[].type` | no | `mcq` (default) or `code`. `code` needs the Scale plan |\n| `topics[].timePerQuestion` | yes for `mcq` | Seconds |\n| `topics[].difficulty` | yes for `mcq` | At least one of easy/medium/hard above zero. The sum is the question count per set |\n| `topics[].focusArea` | no | Up to 500 chars, narrows the generated questions |\n| `topics[].challengeCount` | for `code` | Challenges per set, default 3 |\n| `yearsOfExperience` | no | 0–40, bucketed to junior/mid/senior/lead |\n| `passingScore` | no | 0–100 |\n| `jobDescription` | no | Up to 12000 chars |\n| `cameraEnabled` | no | Defaults to true |\n| `expiresAt` | no | ISO date; the link stops accepting attempts after it |\n\nEach assessment is generated as 10 parallel question sets and each candidate is assigned one at random, so two candidates rarely see the same paper.\n\n**201** `{ id, message }`\n**403** `ASSESSMENT_QUOTA_EXCEEDED` — the free plan's three assessments are spent\n**403** `FEATURE_NOT_IN_PLAN` — a `code` topic on a plan below Scale"
+            "description": "Generates the questions with the configured AI provider, so expect this to take tens of seconds.\n\n**Body**\n\n| Field | Required | Notes |\n|---|---|---|\n| `position` | yes | Job title; drives question relevance |\n| `topics[]` | yes | At least one skill |\n| `topics[].name` | yes | Skill name |\n| `topics[].type` | no | `mcq` (default) or `code`. `code` needs the Scale plan |\n| `topics[].timePerQuestion` | yes for `mcq` | Seconds |\n| `topics[].difficulty` | yes for `mcq` | At least one of easy/medium/hard above zero. The sum is the question count per set |\n| `topics[].focusArea` | no | Up to 500 chars, narrows the generated questions |\n| `topics[].challengeCount` | for `code` | Challenges per set, default 3 |\n| `yearsOfExperience` | no | 0–40, bucketed to junior/mid/senior/lead |\n| `passingScore` | no | 0–100 |\n| `jobDescription` | no | Up to 12000 chars |\n| `cameraEnabled` | no | Defaults to true |\n| `expiresAt` | no | ISO date; the link stops accepting attempts after it |\n\nEach assessment is generated as 10 parallel question sets and each candidate is assigned one at random, so two candidates rarely see the same paper.\n\n**201** `{ id, message }`\n**403** `ASSESSMENT_QUOTA_EXCEEDED` - the free plan's three assessments are spent\n**403** `FEATURE_NOT_IN_PLAN` - a `code` topic on a plan below Scale"
           }
         },
         {
-          "name": "Create assessment (code challenge — Scale plan)",
+          "name": "Create assessment (code challenge - Scale plan)",
           "request": {
             "method": "POST",
             "header": [
@@ -1013,7 +1013,7 @@
               },
               "raw": "{\n  \"candidateName\": \"Rahul Verma\",\n  \"candidateEmail\": \"rahul.verma@gmail.com\"\n}"
             },
-            "description": "Access is invite-only: there is no public shareable link. Only an email on this list can request a verification code or start a session, and both checks are enforced server-side.\n\nRe-inviting the same address refreshes the timestamp instead of adding a duplicate row.\n\nCounts against the plan's monthly candidate allowance (free 10, Growth 100, Scale unlimited).\n\n**201** `{ invite, emailSent, emailReason }` — `emailSent: false` with a reason when the provider rejected the send\n**403** `CANDIDATE_QUOTA_EXCEEDED`"
+            "description": "Access is invite-only: there is no public shareable link. Only an email on this list can request a verification code or start a session, and both checks are enforced server-side.\n\nRe-inviting the same address refreshes the timestamp instead of adding a duplicate row.\n\nCounts against the plan's monthly candidate allowance (free 10, Growth 100, Scale unlimited).\n\n**201** `{ invite, emailSent, emailReason }` - `emailSent: false` with a reason when the provider rejected the send\n**403** `CANDIDATE_QUOTA_EXCEEDED`"
           }
         },
         {
@@ -1066,7 +1066,7 @@
                 "report"
               ]
             },
-            "description": "Returns `application/pdf`. Requires the recruiter token, so a plain `<a href>` will 401 — the frontend fetches it through the API client and turns the blob into a download."
+            "description": "Returns `application/pdf`. Requires the recruiter token, so a plain `<a href>` will 401 - the frontend fetches it through the API client and turns the blob into a download."
           }
         },
         {
@@ -1118,14 +1118,14 @@
                 "disclosure.pdf"
               ]
             },
-            "description": "The compliance artefact describing how questions were generated and scored — the document you hand a candidate who asks how the AI reached its result."
+            "description": "The compliance artefact describing how questions were generated and scored - the document you hand a candidate who asks how the AI reached its result."
           }
         }
       ]
     },
     {
       "name": "3. Candidate flow",
-      "description": "The candidate journey. Only the first four requests are reachable without a token, and each of those is guarded by something other than a session:\n\n- `GET /:id` — public, but returns no question content\n- OTP request — invite-only, rate limited 5 per 15 min per IP\n- OTP verify — rate limited 10 per 15 min, and the issued code is locked after 5 wrong guesses\n- Start session — requires a verified email **and** an invite, and one attempt per email\n\nEverything after that carries the session token returned by **Start session**, which is bound to both the assessment id and the session id in the URL.",
+      "description": "The candidate journey. Only the first four requests are reachable without a token, and each of those is guarded by something other than a session:\n\n- `GET /:id` - public, but returns no question content\n- OTP request - invite-only, rate limited 5 per 15 min per IP\n- OTP verify - rate limited 10 per 15 min, and the issued code is locked after 5 wrong guesses\n- Start session - requires a verified email **and** an invite, and one attempt per email\n\nEverything after that carries the session token returned by **Start session**, which is bound to both the assessment id and the session id in the URL.",
       "item": [
         {
           "name": "Get assessment intro (public)",
@@ -1177,7 +1177,7 @@
               },
               "raw": "{\n  \"candidateEmail\": \"rahul.verma@gmail.com\"\n}"
             },
-            "description": "Emails a six-digit code, valid for 10 minutes. Generated with `crypto.randomInt` and stored only as a keyed HMAC, so a database read never exposes a live code.\n\nWithout `RESEND_API_KEY` the code is printed to the API log — never to this response, and never in production.\n\n**403** `notInvited: true` — this email was never invited\n**409** `alreadyAttempted: true` — this email has already used its single attempt\n**429** rate limited"
+            "description": "Emails a six-digit code, valid for 10 minutes. Generated with `crypto.randomInt` and stored only as a keyed HMAC, so a database read never exposes a live code.\n\nWithout `RESEND_API_KEY` the code is printed to the API log - never to this response, and never in production.\n\n**403** `notInvited: true` - this email was never invited\n**409** `alreadyAttempted: true` - this email has already used its single attempt\n**429** rate limited"
           }
         },
         {
@@ -1262,7 +1262,7 @@
               },
               "raw": "{\n  \"candidateEmail\": \"rahul.verma@gmail.com\"\n}"
             },
-            "description": "Creates the attempt and returns the session token every later candidate request needs. The candidate's name comes from the recruiter's invite, not from this body.\n\nOne attempt per email, enforced by an atomic insert under the assessment lock — two simultaneous starts cannot both succeed.\n\n**201** `{ sessionId, token }`\n**403** `needsVerification: true` — no verified email, or `notInvited: true`\n**409** `alreadyAttempted: true`\n**410** the assessment expired"
+            "description": "Creates the attempt and returns the session token every later candidate request needs. The candidate's name comes from the recruiter's invite, not from this body.\n\nOne attempt per email, enforced by an atomic insert under the assessment lock - two simultaneous starts cannot both succeed.\n\n**201** `{ sessionId, token }`\n**403** `needsVerification: true` - no verified email, or `notInvited: true`\n**409** `alreadyAttempted: true`\n**410** the assessment expired"
           }
         },
         {
@@ -1291,7 +1291,7 @@
                 "questions"
               ]
             },
-            "description": "Serves this candidate's assigned question set. Correct answers and explanations are stripped — they only appear in the submit response.\n\nThe token is checked against both the assessment id and the session id in the URL, so a token for one attempt cannot read another's questions.\n\n**400** this topic has already been submitted"
+            "description": "Serves this candidate's assigned question set. Correct answers and explanations are stripped - they only appear in the submit response.\n\nThe token is checked against both the assessment id and the session id in the URL, so a token for one attempt cannot read another's questions.\n\n**400** this topic has already been submitted"
           }
         },
         {
@@ -1415,7 +1415,7 @@
               },
               "raw": "{\n  \"answers\": [2, 0, 1, 3, 1, 0, 2, 2, 1, 3]\n}"
             },
-            "description": "`answers` is the selected option index per question, in order, and its length must equal the number of questions served. Scoring reads the exact set this candidate was given.\n\nSubmitting the last topic marks the session `completed`.\n\n**200** `{ score, total, results[] }` — results include the correct answer and explanation\n**400** already submitted, or the answer count does not match"
+            "description": "`answers` is the selected option index per question, in order, and its length must equal the number of questions served. Scoring reads the exact set this candidate was given.\n\nSubmitting the last topic marks the session `completed`.\n\n**200** `{ score, total, results[] }` - results include the correct answer and explanation\n**400** already submitted, or the answer count does not match"
           }
         },
         {
@@ -1464,7 +1464,7 @@
     },
     {
       "name": "4. Live interviews",
-      "description": "Two halves.\n\n**Recruiter half** (`/api/recruiter/interviews`) — creates and manages rooms, requires the recruiter token.\n\n**Participant half** (`/api/interview`) — reached from the emailed link, so it cannot require a login. The link carries a JWT scoped to one room and one role; the room verifies it once on arrival and exchanges it for a short-lived socket token. The role comes out of the verified token, never out of `?role=`, so a candidate cannot promote themselves to interviewer by editing the URL.",
+      "description": "Two halves.\n\n**Recruiter half** (`/api/recruiter/interviews`) - creates and manages rooms, requires the recruiter token.\n\n**Participant half** (`/api/interview`) - reached from the emailed link, so it cannot require a login. The link carries a JWT scoped to one room and one role; the room verifies it once on arrival and exchanges it for a short-lived socket token. The role comes out of the verified token, never out of `?role=`, so a candidate cannot promote themselves to interviewer by editing the URL.",
       "item": [
         {
           "name": "Create an interview room",
@@ -1522,7 +1522,7 @@
               },
               "raw": "{\n  \"candidateName\": \"Rahul Verma\",\n  \"candidateEmail\": \"rahul.verma@gmail.com\",\n  \"scheduledAt\": \"2026-09-02T10:30:00.000Z\",\n  \"notes\": \"Focus on service design and how they debug a slow endpoint.\",\n  \"assessmentId\": \"{{assessmentId}}\"\n}"
             },
-            "description": "Creates the room and emails both participants a link with its own access token embedded as `?t=`.\n\n`scheduledAt`, `notes` and `assessmentId` are all optional — emails go out either way, because an ad-hoc room still needs a link. (Previously nothing was sent unless `scheduledAt` was given, so an unscheduled interview left the candidate with no way in.)\n\n**201** `{ id, roomId, candidateLink, interviewerLink }`"
+            "description": "Creates the room and emails both participants a link with its own access token embedded as `?t=`.\n\n`scheduledAt`, `notes` and `assessmentId` are all optional - emails go out either way, because an ad-hoc room still needs a link. (Previously nothing was sent unless `scheduledAt` was given, so an unscheduled interview left the candidate with no way in.)\n\n**201** `{ id, roomId, candidateLink, interviewerLink }`"
           }
         },
         {
@@ -1609,7 +1609,7 @@
               },
               "raw": "{\n  \"status\": \"completed\",\n  \"notes\": \"Strong on service design. Explained an N+1 query fix clearly. Recommend an offer.\"\n}"
             },
-            "description": "`status` must be one of `scheduled`, `in-progress`, `completed`, `cancelled`. A cancelled interview stops accepting participants — the access endpoint returns 410."
+            "description": "`status` must be one of `scheduled`, `in-progress`, `completed`, `cancelled`. A cancelled interview stops accepting participants - the access endpoint returns 410."
           }
         },
         {
@@ -1662,7 +1662,7 @@
               },
               "raw": "{\n  \"roomId\": \"{{roomId}}\",\n  \"token\": \"{{interviewLinkToken}}\"\n}"
             },
-            "description": "The one authorisation step for a participant. No login, no password — holding a token minted for this room is the proof.\n\n`token` accepts either:\n- an **interview link token** (the `?t=` value), or\n- a **recruiter session token**, when the interviewer opens the room from the dashboard rather than from their email. Ownership of the interview is checked in that case.\n\n**200**\n```json\n{\n  \"roomId\": \"...\",\n  \"role\": \"candidate\",\n  \"name\": \"Rahul Verma\",\n  \"socketToken\": \"...\",\n  \"realtime\": { \"url\": \"https://api.example.com\", \"namespace\": \"/interview\" },\n  \"interview\": { \"id\": \"...\", \"status\": \"scheduled\", \"counterpart\": \"Priya Sharma\", ... }\n}\n```\n\n`realtime.url` is the origin the browser must open the WebSocket against. It is reported by the server because the frontend reaches the API through a same-origin rewrite and cannot know the real backend host — and a Vercel rewrite does not proxy WebSockets.\n\n**401** `TOKEN_EXPIRED` / `NO_TOKEN`\n**403** `TOKEN_INVALID` — valid signature, wrong room\n**410** `CANCELLED`"
+            "description": "The one authorisation step for a participant. No login, no password - holding a token minted for this room is the proof.\n\n`token` accepts either:\n- an **interview link token** (the `?t=` value), or\n- a **recruiter session token**, when the interviewer opens the room from the dashboard rather than from their email. Ownership of the interview is checked in that case.\n\n**200**\n```json\n{\n  \"roomId\": \"...\",\n  \"role\": \"candidate\",\n  \"name\": \"Rahul Verma\",\n  \"socketToken\": \"...\",\n  \"realtime\": { \"url\": \"https://api.example.com\", \"namespace\": \"/interview\" },\n  \"interview\": { \"id\": \"...\", \"status\": \"scheduled\", \"counterpart\": \"Priya Sharma\", ... }\n}\n```\n\n`realtime.url` is the origin the browser must open the WebSocket against. It is reported by the server because the frontend reaches the API through a same-origin rewrite and cannot know the real backend host - and a Vercel rewrite does not proxy WebSockets.\n\n**401** `TOKEN_EXPIRED` / `NO_TOKEN`\n**403** `TOKEN_INVALID` - valid signature, wrong room\n**410** `CANCELLED`"
           }
         },
         {
@@ -1686,7 +1686,7 @@
                 "ice"
               ]
             },
-            "description": "STUN, plus TURN when `TURN_URLS` is configured. Served from the API rather than baked into the bundle so relay credentials are not published to every visitor.\n\n**200** `{ iceServers: [...], hasRelay: true|false }`\n\n`hasRelay: false` means STUN only — the call will connect on ordinary networks but fail behind a symmetric NAT, which is the usual cause of a room where both video tiles stay black.\n\nRequires an interview or recruiter token."
+            "description": "STUN, plus TURN when `TURN_URLS` is configured. Served from the API rather than baked into the bundle so relay credentials are not published to every visitor.\n\n**200** `{ iceServers: [...], hasRelay: true|false }`\n\n`hasRelay: false` means STUN only - the call will connect on ordinary networks but fail behind a symmetric NAT, which is the usual cause of a room where both video tiles stay black.\n\nRequires an interview or recruiter token."
           }
         },
         {
@@ -1713,14 +1713,14 @@
                 }
               ]
             },
-            "description": "Not callable from Postman — documented here because it is part of the interview API.\n\n**Namespace** `/interview` on the origin from `realtime.url`.\n\n**Handshake** — the token is mandatory; a connection that cannot be attributed to a room and role is rejected before it can emit anything:\n```js\nio(`${realtime.url}/interview`, {\n  transports: ['polling', 'websocket'],\n  auth: { token: socketToken, roomId }\n})\n```\nHandshake errors: `NO_TOKEN`, `NO_ROOM`, `TOKEN_EXPIRED`, `TOKEN_INVALID`.\n\n**Client → server**\n\n| Event | Payload | Notes |\n|---|---|---|\n| `media:ready` | — | This side has a local stream. The server starts negotiation only when **both** sides have sent it |\n| `webrtc:offer` | `{ target, offer }` | Addressed to one socket |\n| `webrtc:answer` | `{ target, answer }` | |\n| `webrtc:ice` | `{ target, candidate }` | |\n| `webrtc:renegotiate` | — | Ask for a fresh offer after a failed connection |\n| `media:state` | `{ audio, video }` | Mute / camera-off, so the other side reads \"muted\" instead of \"broken\" |\n| `code:change` | `{ code, language }` | Max 200 000 chars |\n| `language:change` | `{ language, code }` | |\n| `chat:message` | `{ text }` | Max 2 000 chars. The sender name is stamped from the token, so nobody can post as the other participant |\n| `interviewer:note` | `{ note }` | Interviewer only; echoed back privately, never broadcast |\n| `interviewer:end` | — | Interviewer only |\n\nThere is no `join` event — the room and role come from the handshake token, so there is nothing to announce and no way to claim a role the token does not carry.\n\n**Server → client**\n\n`room:state` `{ selfId, role, name, code, language, participants }` · `participant:joined` · `participant:left` · `media:ready` · `media:state` · `webrtc:initiate` `{ target }` · `webrtc:expect` `{ from }` · `webrtc:offer` · `webrtc:answer` · `webrtc:ice` · `code:update` · `language:update` · `chat:message` · `interview:ended`\n\n**Negotiation order** — this sequence is what fixes a room that connects but shows nothing:\n1. Both sides get a camera and emit `media:ready`\n2. The server sees both are ready and sends `webrtc:initiate` to the **interviewer** and `webrtc:expect` to the candidate\n3. The interviewer creates the offer with its tracks already attached\n4. The candidate answers; ICE candidates that arrive before the description they belong to are queued rather than discarded"
+            "description": "Not callable from Postman - documented here because it is part of the interview API.\n\n**Namespace** `/interview` on the origin from `realtime.url`.\n\n**Handshake** - the token is mandatory; a connection that cannot be attributed to a room and role is rejected before it can emit anything:\n```js\nio(`${realtime.url}/interview`, {\n  transports: ['polling', 'websocket'],\n  auth: { token: socketToken, roomId }\n})\n```\nHandshake errors: `NO_TOKEN`, `NO_ROOM`, `TOKEN_EXPIRED`, `TOKEN_INVALID`.\n\n**Client → server**\n\n| Event | Payload | Notes |\n|---|---|---|\n| `media:ready` | - | This side has a local stream. The server starts negotiation only when **both** sides have sent it |\n| `webrtc:offer` | `{ target, offer }` | Addressed to one socket |\n| `webrtc:answer` | `{ target, answer }` | |\n| `webrtc:ice` | `{ target, candidate }` | |\n| `webrtc:renegotiate` | - | Ask for a fresh offer after a failed connection |\n| `media:state` | `{ audio, video }` | Mute / camera-off, so the other side reads \"muted\" instead of \"broken\" |\n| `code:change` | `{ code, language }` | Max 200 000 chars |\n| `language:change` | `{ language, code }` | |\n| `chat:message` | `{ text }` | Max 2 000 chars. The sender name is stamped from the token, so nobody can post as the other participant |\n| `interviewer:note` | `{ note }` | Interviewer only; echoed back privately, never broadcast |\n| `interviewer:end` | - | Interviewer only |\n\nThere is no `join` event - the room and role come from the handshake token, so there is nothing to announce and no way to claim a role the token does not carry.\n\n**Server → client**\n\n`room:state` `{ selfId, role, name, code, language, participants }` · `participant:joined` · `participant:left` · `media:ready` · `media:state` · `webrtc:initiate` `{ target }` · `webrtc:expect` `{ from }` · `webrtc:offer` · `webrtc:answer` · `webrtc:ice` · `code:update` · `language:update` · `chat:message` · `interview:ended`\n\n**Negotiation order** - this sequence is what fixes a room that connects but shows nothing:\n1. Both sides get a camera and emit `media:ready`\n2. The server sees both are ready and sends `webrtc:initiate` to the **interviewer** and `webrtc:expect` to the candidate\n3. The interviewer creates the offer with its tracks already attached\n4. The candidate answers; ICE candidates that arrive before the description they belong to are queued rather than discarded"
           }
         }
       ]
     },
     {
       "name": "5. Billing & plans (Razorpay)",
-      "description": "## Plans\n\n| Plan | Price | Assessments | Candidates / month | Code challenges |\n|---|---|---|---|---|\n| Starter (`free`) | ₹0 | 3, lifetime | 10 | no |\n| Growth (`growth`) | ₹4,900 / mo | unlimited | 100 | no |\n| Scale (`scale`) | ₹14,900 / mo | unlimited | unlimited | yes |\n\n## How the free allowance works\n\nThe three free assessments are a **lifetime consumed-quota counter**, and only assessments created *while on the free plan* spend it. So:\n\n- Create 1 on free → 1 spent, **2 remaining**\n- Upgrade to Growth, create 10 more → still **1 spent** (paid creations do not touch the free counter)\n- Downgrade back to free → **allowed**, 2 remaining\n- Use all 3 → creating another on free is **refused**, and downgrading back to free is **refused** too, because there would be no allowance left to return to\n\nDeleting an assessment does not return the slot — otherwise delete-and-recreate would be unlimited free usage.\n\nThe counter is incremented inside the same lock that checks it, so two simultaneous creates cannot both pass a \"1 remaining\" test.\n\n## Payment integrity\n\nThe verify endpoint upgrades an account only when **all** of these hold: the HMAC signature matches, the order was one we created for this account, Razorpay itself reports the payment captured, and the captured amount is at least the ordered amount. The payment id is then claimed exactly once, so a replayed verify or a webhook arriving at the same moment cannot upgrade twice.",
+      "description": "## Plans\n\n| Plan | Price | Assessments | Candidates / month | Code challenges |\n|---|---|---|---|---|\n| Starter (`free`) | ₹0 | 3, lifetime | 10 | no |\n| Growth (`growth`) | ₹4,900 / mo | unlimited | 100 | no |\n| Scale (`scale`) | ₹14,900 / mo | unlimited | unlimited | yes |\n\n## How the free allowance works\n\nThe three free assessments are a **lifetime consumed-quota counter**, and only assessments created *while on the free plan* spend it. So:\n\n- Create 1 on free → 1 spent, **2 remaining**\n- Upgrade to Growth, create 10 more → still **1 spent** (paid creations do not touch the free counter)\n- Downgrade back to free → **allowed**, 2 remaining\n- Use all 3 → creating another on free is **refused**, and downgrading back to free is **refused** too, because there would be no allowance left to return to\n\nDeleting an assessment does not return the slot - otherwise delete-and-recreate would be unlimited free usage.\n\nThe counter is incremented inside the same lock that checks it, so two simultaneous creates cannot both pass a \"1 remaining\" test.\n\n## Payment integrity\n\nThe verify endpoint upgrades an account only when **all** of these hold: the HMAC signature matches, the order was one we created for this account, Razorpay itself reports the payment captured, and the captured amount is at least the ordered amount. The payment id is then claimed exactly once, so a replayed verify or a webhook arriving at the same moment cannot upgrade twice.",
       "item": [
         {
           "name": "Get plan catalogue (public)",
@@ -1737,7 +1737,7 @@
                 "plans"
               ]
             },
-            "description": "Prices, quotas and features, plus the Razorpay key id — which is publishable by design, because Checkout needs it in the browser.\n\nThe pricing page reads amounts from here instead of hard-coding them, so the marketing copy and the actual charge cannot drift apart.\n\n`provider: null` means billing is not configured on this deployment; upgrade endpoints will return 503."
+            "description": "Prices, quotas and features, plus the Razorpay key id - which is publishable by design, because Checkout needs it in the browser.\n\nThe pricing page reads amounts from here instead of hard-coding them, so the marketing copy and the actual charge cannot drift apart.\n\n`provider: null` means billing is not configured on this deployment; upgrade endpoints will return 503."
           }
         },
         {
@@ -1838,7 +1838,7 @@
               },
               "raw": "{\n  \"plan\": \"growth\"\n}"
             },
-            "description": "`plan` must be `growth` or `scale`. The amount is taken from the server-side catalogue — nothing about the price comes from the client.\n\nThe plan and amount are recorded against the order id and re-read at verification, so a client claiming \"I paid for scale\" cannot change what was actually charged.\n\n**201** `{ orderId, amount, currency, keyId, plan, planName, customer: { name, email } }`\n**409** `ALREADY_ON_PLAN`\n**503** `BILLING_UNAVAILABLE` — Razorpay keys are not configured\n\nRate limited to 12 per 15 minutes per account."
+            "description": "`plan` must be `growth` or `scale`. The amount is taken from the server-side catalogue - nothing about the price comes from the client.\n\nThe plan and amount are recorded against the order id and re-read at verification, so a client claiming \"I paid for scale\" cannot change what was actually charged.\n\n**201** `{ orderId, amount, currency, keyId, plan, planName, customer: { name, email } }`\n**409** `ALREADY_ON_PLAN`\n**503** `BILLING_UNAVAILABLE` - Razorpay keys are not configured\n\nRate limited to 12 per 15 minutes per account."
           }
         },
         {
@@ -1876,7 +1876,7 @@
               },
               "raw": "{\n  \"razorpay_order_id\": \"{{razorpayOrderId}}\",\n  \"razorpay_payment_id\": \"pay_PxYzAbC123DeF4\",\n  \"razorpay_signature\": \"9ef4dffbfd84f1318f6739a3ce19f9d85851857ae648f114332d8401e0949a3d\"\n}"
             },
-            "description": "Send the three fields Razorpay Checkout hands back verbatim.\n\nFour checks, in order:\n1. `HMAC-SHA256(order_id|payment_id, key_secret)` equals the signature — compared in constant time\n2. The order exists and belongs to the calling account\n3. Razorpay reports the payment `captured` (or `authorized`) and attached to this order\n4. The captured amount is at least the ordered amount\n\nOnly then is the plan changed, and the payment id is claimed exactly once.\n\n**200** `{ ok: true, plan, ...usage }` — `alreadyApplied: true` when the webhook got there first\n**400** `BAD_SIGNATURE` / `AMOUNT_MISMATCH`\n**402** `PAYMENT_INCOMPLETE`\n**403** the order belongs to another account\n**404** the order expired (24-hour TTL)"
+            "description": "Send the three fields Razorpay Checkout hands back verbatim.\n\nFour checks, in order:\n1. `HMAC-SHA256(order_id|payment_id, key_secret)` equals the signature - compared in constant time\n2. The order exists and belongs to the calling account\n3. Razorpay reports the payment `captured` (or `authorized`) and attached to this order\n4. The captured amount is at least the ordered amount\n\nOnly then is the plan changed, and the payment id is claimed exactly once.\n\n**200** `{ ok: true, plan, ...usage }` - `alreadyApplied: true` when the webhook got there first\n**400** `BAD_SIGNATURE` / `AMOUNT_MISMATCH`\n**402** `PAYMENT_INCOMPLETE`\n**403** the order belongs to another account\n**404** the order expired (24-hour TTL)"
           }
         },
         {
@@ -1914,7 +1914,7 @@
               },
               "raw": "{\n  \"plan\": \"free\"\n}"
             },
-            "description": "Only downgrades happen here; moving up a tier has to be paid for.\n\n**200** `{ ok: true, plan: \"free\", message: \"You are back on the free plan with 2 assessments remaining.\", ...usage }`\n\n**409** `PLAN_CHANGE_REFUSED` — all three free assessments are spent, so there is no free allowance to return to. The response carries the full usage snapshot so a client can explain exactly why.\n\n**409** `ALREADY_ON_PLAN`\n\n**402** `PAYMENT_REQUIRED` — target is `growth` or `scale`; use the order endpoint instead."
+            "description": "Only downgrades happen here; moving up a tier has to be paid for.\n\n**200** `{ ok: true, plan: \"free\", message: \"You are back on the free plan with 2 assessments remaining.\", ...usage }`\n\n**409** `PLAN_CHANGE_REFUSED` - all three free assessments are spent, so there is no free allowance to return to. The response carries the full usage snapshot so a client can explain exactly why.\n\n**409** `ALREADY_ON_PLAN`\n\n**402** `PAYMENT_REQUIRED` - target is `growth` or `scale`; use the order endpoint instead."
           }
         },
         {
@@ -2033,7 +2033,7 @@
     },
     {
       "name": "6. Offers",
-      "description": "Offer letters. The recruiter half needs a session; the candidate half is reached from an emailed link and is deliberately public, because a candidate has no account — the offer id is the capability.",
+      "description": "Offer letters. The recruiter half needs a session; the candidate half is reached from an emailed link and is deliberately public, because a candidate has no account - the offer id is the capability.",
       "item": [
         {
           "name": "List offers",
@@ -2132,7 +2132,7 @@
                 "{{offerId}}"
               ]
             },
-            "description": "Includes the full signature record — type, value, timestamp and the IP it was signed from."
+            "description": "Includes the full signature record - type, value, timestamp and the IP it was signed from."
           }
         },
         {
@@ -2184,7 +2184,7 @@
               },
               "raw": "{\n  \"fullName\": \"Rahul Verma\",\n  \"signatureType\": \"type\",\n  \"signatureValue\": \"Rahul Verma\"\n}"
             },
-            "description": "`signatureType` is `type` (the typed name) or `draw` (a data-URL of the drawn signature, which then goes in `signatureValue`). The signing IP and timestamp are recorded server-side.\n\n**409** already signed or already declined — an offer is a one-shot decision."
+            "description": "`signatureType` is `type` (the typed name) or `draw` (a data-URL of the drawn signature, which then goes in `signatureValue`). The signing IP and timestamp are recorded server-side.\n\n**409** already signed or already declined - an offer is a one-shot decision."
           }
         },
         {
@@ -2271,7 +2271,7 @@
                 "health"
               ]
             },
-            "description": "Reports whether dependencies are actually reachable, not just that the process is alive.\n\n**200** `{ status: \"ok\", checks: { redis: \"ok\" }, uptime, timestamp }`\n**503** `status: \"degraded\"` — Redis is unreachable, so the check fails rather than lying"
+            "description": "Reports whether dependencies are actually reachable, not just that the process is alive.\n\n**200** `{ status: \"ok\", checks: { redis: \"ok\" }, uptime, timestamp }`\n**503** `status: \"degraded\"` - Redis is unreachable, so the check fails rather than lying"
           }
         },
         {
@@ -2295,7 +2295,7 @@
     },
     {
       "name": "8. Authorisation negative tests",
-      "description": "The checks that prove the gates are real. Run these after a full pass — every one of them should fail in the way described.",
+      "description": "The checks that prove the gates are real. Run these after a full pass - every one of them should fail in the way described.",
       "item": [
         {
           "name": "No token → 401",
@@ -2383,7 +2383,7 @@
                 "assessments"
               ]
             },
-            "description": "A valid signature is not enough — the `role` claim must match the endpoint.\n\n**403** `This endpoint requires a recruiter account.`"
+            "description": "A valid signature is not enough - the `role` claim must match the endpoint.\n\n**403** `This endpoint requires a recruiter account.`"
           }
         },
         {
@@ -2490,7 +2490,7 @@
               },
               "raw": "{\n  \"roomId\": \"11111111-1111-4111-8111-111111111111\",\n  \"token\": \"{{interviewLinkToken}}\"\n}"
             },
-            "description": "A correctly signed token for a different room.\n\n**403** `TOKEN_INVALID` — `This interview link is not valid for this room.`"
+            "description": "A correctly signed token for a different room.\n\n**403** `TOKEN_INVALID` - `This interview link is not valid for this room.`"
           }
         },
         {

@@ -72,10 +72,18 @@ const PDF_SUBSTITUTIONS = [
 export function pdfSafe(value) {
   let text = String(value ?? '');
   for (const [pattern, replacement] of PDF_SUBSTITUTIONS) text = text.replace(pattern, replacement);
-  // WinAnsi covers Latin-1 plus a handful of punctuation in 0x80–0x9F. Newlines
-  // and tabs are kept; every other control character and anything above U+00FF
+  // A tab has no glyph in any of PDFKit's built-in fonts, and passing one to
+  // doc.text() does not merely drop it — the encoder mis-maps the rest of the
+  // line, so a single leading tab turns the whole line into mojibake. That is
+  // what happened to the Go model answers in the answer key: gofmt indents with
+  // tabs, so every indented line came out as garbage while the unindented ones
+  // were fine. Four spaces, which is what a tab was standing in for anyway.
+  text = text.replace(/\t/g, '    ');
+
+  // WinAnsi covers Latin-1 plus a handful of punctuation in 0x80–0x9F.
+  // Newlines are kept; every other control character and anything above U+00FF
   // that survived the table above is dropped.
-  return text.replace(/[^\n\t\x20-\x7E\xA0-\xFF]/g, '');
+  return text.replace(/[^\n\x20-\x7E\xA0-\xFF]/g, '');
 }
 
 /**

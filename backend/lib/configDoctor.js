@@ -235,6 +235,25 @@ export function diagnose() {
     findings.push(ok('invoice.gstin', 'Invoices carry our GST number'));
   }
 
+  /* ── Running candidate code ──────────────────────────────────────────── */
+  // A coding assessment that cannot execute anything fails in the worst
+  // possible place: the candidate has already started, the questions are on
+  // screen, and Run and Submit simply error. Nothing warned about it before,
+  // because the key is only read at the moment somebody presses Run.
+  if (!env.judge0Key) {
+    findings.push(fail(
+      'judge0.key',
+      'Coding challenges cannot run any code',
+      'JUDGE0_API_KEY is blank. Candidates can open a coding challenge and write an answer, but Run '
+      + 'and Submit both fail — and they find that out mid-assessment. Multiple-choice topics are '
+      + 'unaffected.',
+      'Set JUDGE0_API_KEY (and JUDGE0_API_URL if you self-host Judge0) in the server environment. '
+      + 'Until then, build assessments from multiple-choice topics only.',
+    ));
+  } else {
+    findings.push(ok('judge0.key', 'Coding challenges can run candidate code'));
+  }
+
   if (env.paymentNotifyAdmin && !env.adminNotifyEmail) {
     findings.push(warn(
       'notify.admin',

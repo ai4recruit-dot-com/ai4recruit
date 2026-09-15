@@ -10,6 +10,29 @@ const LANGUAGES = [
   { value: 'go', label: 'Go' },
 ];
 
+/** Anything a challenge can be written in that the list above does not carry. */
+const EXTRA_LANGUAGES = {
+  sql: { value: 'sql', label: 'SQL' },
+};
+
+/**
+ * The languages offered for this particular challenge.
+ *
+ * The fixed six above plus whatever the challenge's own starter code is written
+ * in. A SQL challenge ships SQL starter code, and SQL was not in the list — so
+ * the one question that can only be answered in SQL offered every language
+ * except SQL, and the candidate had to type a query into an editor set to
+ * JavaScript. Judge0 has always been able to run it.
+ *
+ * Purely additive: no challenge loses an option it had.
+ */
+function languagesFor(challenge) {
+  const extra = Object.keys(challenge?.starterCode || {})
+    .filter(lang => EXTRA_LANGUAGES[lang] && !LANGUAGES.some(l => l.value === lang))
+    .map(lang => EXTRA_LANGUAGES[lang]);
+  return [...LANGUAGES, ...extra];
+}
+
 const MONACO_LANG = {
   javascript: 'javascript',
   python: 'python',
@@ -17,6 +40,7 @@ const MONACO_LANG = {
   cpp: 'cpp',
   typescript: 'typescript',
   go: 'go',
+  sql: 'sql',
 };
 
 export default function CodeEditor({
@@ -28,7 +52,15 @@ export default function CodeEditor({
   runResult,
   disabled,
 }) {
-  const [language, setLanguage] = useState('python');
+  const languages = languagesFor(challenge);
+  // Python unless the challenge cannot be answered in it — a SQL challenge
+  // opening on Python starter code that does not exist left the candidate with
+  // an empty editor and no hint which language was wanted.
+  const [language, setLanguage] = useState(
+    () => (challenge.starterCode?.python || !languages.some(l => challenge.starterCode?.[l.value])
+      ? 'python'
+      : languages.find(l => challenge.starterCode?.[l.value]).value)
+  );
   const [code, setCode] = useState(
     () => challenge.starterCode?.[language] || challenge.starterCode?.python || '# Write your solution here\n'
   );
@@ -63,7 +95,7 @@ export default function CodeEditor({
             disabled={disabled}
             className="bg-ink-800 text-ink-200 text-xs border border-ink-600 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-cobalt-500"
           >
-            {LANGUAGES.map(l => (
+            {languages.map(l => (
               <option key={l.value} value={l.value}>{l.label}</option>
             ))}
           </select>

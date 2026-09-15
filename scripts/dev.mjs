@@ -2,7 +2,7 @@
 //
 // Running them in two terminals is how the proxy ends up pointing at nothing:
 // the frontend is the one you look at, so it is the one that stays running,
-// and every /api call then fails with ECONNREFUSED — which reads as a broken
+// and every /api call then fails with ECONNREFUSED - which reads as a broken
 // app rather than a missing process.
 //
 // No new dependency: two child processes and a shared console is all this
@@ -33,7 +33,7 @@ function pipe(stream, name, colour) {
   stream.on('data', (chunk) => {
     buffered += chunk.toString();
     const lines = buffered.split('\n');
-    // The last element is whatever came after the final newline — hold it back
+    // The last element is whatever came after the final newline - hold it back
     // until the rest of that line arrives, or partial writes get their own tag.
     buffered = lines.pop();
     for (const line of lines) {
@@ -74,4 +74,4 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-console.log(`\n  ${services.map(s => `${s.colour}${s.name}${RESET}`).join('  ')}  starting — Ctrl+C stops both\n`);
+console.log(`\n  ${services.map(s => `${s.colour}${s.name}${RESET}`).join('  ')}  starting - Ctrl+C stops both\n`);

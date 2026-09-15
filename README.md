@@ -10,10 +10,10 @@ candidates take them proctored in the browser; the report shows the reasoning be
 | Frontend | React 18, Vite, Tailwind CSS, React Router 6 |
 | Backend | Node.js, Express (ES modules) |
 | Database | Upstash Redis (REST) |
-| Auth | JWT — 7-day recruiter tokens, 6-hour candidate session tokens |
-| AI | Groq (Meta Llama) — question generation and code review |
+| Auth | JWT - 7-day recruiter tokens, 6-hour candidate session tokens |
+| AI | Groq (Meta Llama) - question generation and code review |
 | Code execution | Judge0 CE via RapidAPI |
-| Real-time | socket.io — shared editor and WebRTC signalling |
+| Real-time | socket.io - shared editor and WebRTC signalling |
 | Email | Resend |
 | Billing | Razorpay Orders + webhooks (Stripe retained for existing subscriptions) |
 
@@ -67,14 +67,14 @@ code:
 
 `src/api.js` falls back to an empty base when that variable is unset. The Vite proxy in `vite.config.js` only
 comes into play for a **relative** `/api/...` path, which the client only produces when that
-variable is empty. Set it to an absolute origin and the dev server is bypassed entirely — the
+variable is empty. Set it to an absolute origin and the dev server is bypassed entirely - the
 browser talks to whatever is deployed, and any endpoint that exists locally but is not deployed yet
 answers 404. That is why `.env.development` exists and why it deliberately blanks the variable.
 
 **Vite reads `.env*` files only at startup**, so restart `npm run dev` after changing one.
 
 To develop the UI against the deployed API on purpose, put a full origin in
-`frontend/.env.local` — it is git-ignored and overrides both files.
+`frontend/.env.local` - it is git-ignored and overrides both files.
 
 ## How it works ?
 
@@ -90,7 +90,7 @@ bank and executed against test cases).
 
 ## API reference
 
-`api/AI4RECRUIT.postman_collection.json` is the complete API surface — 67 requests with real
+`api/AI4RECRUIT.postman_collection.json` is the complete API surface - 67 requests with real
 request bodies, every response code, and scripts that capture tokens into collection variables so
 a top-to-bottom run works without pasting anything by hand. Import it into Postman or Insomnia and
 set `baseUrl`.
@@ -128,7 +128,7 @@ Endpoints added since the collection was exported, and not yet in it:
 ## Admin panel
 
 An internal console at `/admin` for the customer side of the business. The customer of
-AI4RECRUIT is the **recruiter and the company they hire for** — candidates are the recruiter's
+AI4RECRUIT is the **recruiter and the company they hire for** - candidates are the recruiter's
 data, so nothing in the panel or its API returns a candidate name, email, answer or score.
 Candidate activity appears only as counts.
 
@@ -136,19 +136,19 @@ Candidate activity appears only as counts.
 |---|---|
 | `/admin/login` | Sign in. No registration link, by design |
 | `/admin` | Customers, paying accounts, MRR, revenue collected, plan mix, account health |
-| `/admin/customers` | Every customer — searchable, filterable by plan **and account status**, sortable, paginated |
+| `/admin/customers` | Every customer - searchable, filterable by plan **and account status**, sortable, paginated |
 | `/admin/customers/:email` | One customer: company, contact, billing, payments, plan history, usage, and the activate/deactivate switch |
-| `/admin/payments` | The invoice ledger — every payment on the platform, with PDF download |
+| `/admin/payments` | The invoice ledger - every payment on the platform, with PDF download |
 | `/admin/support` | Questions left with the help widget, answerable by email from the panel |
 
 The overview shows **MRR and collected revenue side by side on purpose**. MRR is a projection from
-the plan mix; collected is the invoice ledger — what actually cleared. A gap between them is the
+the plan mix; collected is the invoice ledger - what actually cleared. A gap between them is the
 thing worth noticing, so neither stands in for the other.
 
 ### Creating the first admin
 
 There is no admin sign-up screen. Registration is an API call gated on `ADMIN_TOKEN` from the
-server environment, so whoever holds the deployment controls who becomes an operator — a
+server environment, so whoever holds the deployment controls who becomes an operator - a
 registration form would put that behind nothing but a URL.
 
 ```bash
@@ -165,7 +165,7 @@ curl -X POST http://localhost:5000/api/admin/register \
 # 3. Sign in at /admin/login with that email and password
 ```
 
-Registration returns no session token — proving you hold the server secret is not the same as
+Registration returns no session token - proving you hold the server secret is not the same as
 proving you know the new account's password, so signing in is a separate step. An admin *session*
 cannot register another admin either; only `ADMIN_TOKEN` can. Admin passwords need 10 characters,
 and admin sessions last 8 hours rather than the recruiter 7 days, because an admin token reads
@@ -175,7 +175,7 @@ every customer record.
 
 Company details are stored on the recruiter account and editable from **Settings → Company**:
 company name, website, industry, size, the recruiter's job title, phone and country. All optional,
-all additive — accounts created before these fields existed read back with nulls rather than
+all additive - accounts created before these fields existed read back with nulls rather than
 failing.
 
 Where a company name has not been filled in, the panel falls back to the email domain, excluding
@@ -195,7 +195,7 @@ actually served:
 
 Render `from`/`to` rather than recomputing them from `page`: a page past the end is clamped to the
 last page, so client-side arithmetic would disagree with the rows on screen. Filtering client-side
-has the same problem in a worse form — a match that falls on another page simply disappears.
+has the same problem in a worse form - a match that falls on another page simply disappears.
 
 ## Plans and quotas
 
@@ -207,7 +207,7 @@ has the same problem in a worse form — a match that falls on another page simp
 
 Prices and quotas live in `backend/lib/plans.js` and are the only copy. `/pricing`, the admin
 panel and `GET /api/billing/plan` all read from there, so changing a price or renaming a tier takes
-effect everywhere at once — the marketing copy cannot drift from what is charged or enforced.
+effect everywhere at once - the marketing copy cannot drift from what is charged or enforced.
 
 The three free assessments are a **lifetime consumed-quota counter**, and only assessments created
 *while on the free plan* spend it:
@@ -218,7 +218,7 @@ The three free assessments are a **lifetime consumed-quota counter**, and only a
 - Spend all 3 → creating another on free is refused, and so is downgrading back to free, because
   there would be no allowance left to return to
 
-Deleting an assessment does not return the slot — otherwise delete-and-recreate would be unlimited
+Deleting an assessment does not return the slot - otherwise delete-and-recreate would be unlimited
 free usage. The counter is incremented inside the same lock that checks it, so two simultaneous
 creates cannot both pass a "1 remaining" test.
 
@@ -230,13 +230,13 @@ them from there, so the marketing copy and the enforced limit cannot drift apart
 `POST /api/billing/razorpay/verify` upgrades an account only when all four hold: the HMAC signature
 matches, the order was one we created for that account, Razorpay itself reports the payment
 captured, and the captured amount is at least the ordered amount. The payment id is then claimed
-exactly once, so a replayed verify — or the webhook arriving at the same moment — cannot upgrade
+exactly once, so a replayed verify - or the webhook arriving at the same moment - cannot upgrade
 twice. The amount is always read from the server-side catalogue; nothing about the price comes from
 the client.
 
 ### Invoices
 
-Every captured payment produces a numbered invoice — `A4R-<year>-<hex>` — emailed immediately with
+Every captured payment produces a numbered invoice - `A4R-<year>-<hex>` - emailed immediately with
 a PDF attached, listed on the customer's `/recruiter/billing` page, and filed in the ledger the
 admin panel reads. Both the verify path and the webhook call the same `finalisePayment()`, so a
 payer who closes the tab before verification still gets their invoice.
@@ -244,7 +244,7 @@ payer who closes the tab before verification still gets their invoice.
 An invoice never recomputes a price. Amount, plan name and period are copied from what the gateway
 reported and stored flat, so re-downloading a two-year-old invoice shows what was actually charged
 rather than today's catalogue. `INVOICE_TAX_PERCENT` splits that same total into an **inclusive**
-net + tax breakdown — switching it on changes how a charge is described, never what it was.
+net + tax breakdown - switching it on changes how a charge is described, never what it was.
 
 ### Subscription expiry and account deactivation
 
@@ -268,13 +268,13 @@ payment ──► PLAN_CYCLE_DAYS (30) ──► expiry ──► PLAN_GRACE_DAY
 
 The rules are evaluated live on the request path as well as by the sweep, so an account whose grace
 window ends between two sweeps is still refused at the door rather than staying open until the next
-run — and the request path persists that decision so the panel and the login screen never disagree.
+run - and the request path persists that decision so the panel and the login screen never disagree.
 
 Set `AUTO_SUSPEND_ON_OVERDUE=false` on staging to keep expired accounts usable.
 
 ## Support assistant
 
-A help widget on the public site — the landing page, the sign-in screen and the pricing page.
+A help widget on the public site - the landing page, the sign-in screen and the pricing page.
 
 It is on the **public** side deliberately. The person who most needs it is the one who cannot get
 past the sign-in screen: a deactivated account has no dashboard left to explain itself, and
@@ -295,7 +295,7 @@ the chat transcript attached, acknowledged to the sender with a `SUP-XXXXXXXX` r
 in `/admin/support` where an operator replies by email.
 
 A signed-in recruiter's own plan and status are given to the assistant as context. An anonymous
-visitor's are not — a public endpoint that reported account status by email address would be an
+visitor's are not - a public endpoint that reported account status by email address would be an
 account-status oracle.
 
 ## Mobile deep links
@@ -317,7 +317,7 @@ website when it is not.
       📱 Flutter App     🌐 Website
 ```
 
-**Every identifier lives in `backend/.env`** — `ANDROID_PACKAGE_NAME`, `IOS_BUNDLE_ID`,
+**Every identifier lives in `backend/.env`** - `ANDROID_PACKAGE_NAME`, `IOS_BUNDLE_ID`,
 `APP_SCHEME`, `PLAY_STORE_URL`, `APP_STORE_URL`. The web app fetches them from
 `GET /api/app-links/config` at runtime and hard-codes nothing, so shipping a renamed or re-published
 app is an environment change and a restart, with no frontend rebuild.
@@ -329,7 +329,7 @@ gets backgrounded. If nothing takes the URL within ~1.6s it says so and offers t
 browser. The recipient can tick "remember this choice", and `APP_LINK_DEFAULT` (`ask` / `app` /
 `web`) sets the default.
 
-`APP_LINKS_ENABLED=false` — the default — makes every emailed link the plain website URL it was
+`APP_LINKS_ENABLED=false` - the default - makes every emailed link the plain website URL it was
 before, with no interstitial. Leave it off until the app is published.
 
 `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` are generated from the
@@ -350,11 +350,11 @@ intent filters, and the URLs the app receives.
 The app serves one `index.html` to every route, so without per-route metadata every URL would share
 one title, one description and one canonical. `frontend/src/lib/seo.js` provides a `useSeo()` hook
 that writes title, description, canonical, robots, Open Graph, Twitter and JSON-LD per page and
-restores them on unmount. No new dependency — React Helmet would be a provider and a package for
+restores them on unmount. No new dependency - React Helmet would be a provider and a package for
 what is a few lines of DOM writing.
 
 Only four pages are indexable: `/`, `/pricing`, `/signup`, `/login`. Everything else is a private
-URL that happens to be public — a candidate assessment, an interview room, a signed offer letter —
+URL that happens to be public - a candidate assessment, an interview room, a signed offer letter -
 or is behind a login. Those set `noindex` at runtime, and `AppShell` and `AdminShell` set it once
 for every screen inside them so a page added later is covered without anyone remembering.
 `public/robots.txt` blocks the same paths plus anything carrying a `?t=` or `?token=`; blocking the
@@ -376,7 +376,7 @@ If interview video connects but shows nothing, check these in order:
 1. **`TURN_URLS` is unset.** STUN alone cannot traverse a symmetric NAT. `GET /api/interview/ice`
    returns `hasRelay: false` when no relay is configured, and the room shows a banner saying so.
    This is the most common cause.
-2. **Camera permission.** The room requests it on arrival and reports the exact failure — blocked,
+2. **Camera permission.** The room requests it on arrival and reports the exact failure - blocked,
    no device, or an insecure origin. Camera access needs https.
 3. **Both sides need a camera.** Negotiation starts only once both participants have reported
    media, which is what stops an offer being sent into an empty room.
@@ -389,13 +389,13 @@ If interview video connects but shows nothing, check these in order:
 The frontend is a static Vite build. The backend is a long-running Node process and needs
 WebSocket support for live interviews.
 
-Pick **one** backend host and make the two config files agree — they currently do not:
+Pick **one** backend host and make the two config files agree - they currently do not:
 
 - `frontend/vercel.json` rewrites `/api/*` to a Render URL.
 - `railway.toml` describes a Railway deployment.
 
 Whichever you keep, update or delete the other. If you would rather not proxy at all, set
-`VITE_API_URL` on the frontend to the backend's origin and remove the `/api` rewrite — the API
+`VITE_API_URL` on the frontend to the backend's origin and remove the `/api` rewrite - the API
 client already reads that variable.
 
 Set `FRONTEND_URL` on the backend to every origin that will call it, comma-separated.
@@ -404,15 +404,15 @@ Set `FRONTEND_URL` on the backend to every origin that will call it, comma-separ
 
 - Recruiter routes require a bearer token; ownership is checked per assessment.
 - The admin panel is a separate role in a separate key space. A recruiter token is refused with
-  `NOT_ADMIN` and an admin token is refused on recruiter routes — both are signed with the same
+  `NOT_ADMIN` and an admin token is refused on recruiter routes - both are signed with the same
   key, so the `role` claim is the only thing separating a customer from an operator.
 - Admin registration is gated on `ADMIN_TOKEN` from the environment, compared in constant time.
   There is no self-serve admin signup, no registration screen, and no first-run bootstrap that
   silently creates one. An admin session cannot register another admin.
-- The admin API never returns candidate names, emails, answers or scores — only counts.
+- The admin API never returns candidate names, emails, answers or scores - only counts.
 - The frontend route guard confirms the token with `GET /api/auth/me` before rendering anything.
   Reading `exp` out of the stored token is enough to skip a doomed request, but not to gate a
-  route — a hand-written token with a distant `exp` would otherwise render the whole dashboard.
+  route - a hand-written token with a distant `exp` would otherwise render the whole dashboard.
 - Candidate session endpoints require a session-scoped token issued at session start, bound to
   one assessment and one session id.
 - Interview rooms require a link token scoped to one room and one role, verified on the REST
@@ -427,4 +427,4 @@ Set `FRONTEND_URL` on the backend to every origin that will call it, comma-separ
 
 The scoring rubric, the bias-audit algorithm, and its stated limitations are published at
 `/transparency`. Each assessment can export an AI disclosure document from the Fairness Report
-tab. Scores are advisory — the product does not make hiring decisions.
+tab. Scores are advisory - the product does not make hiring decisions.

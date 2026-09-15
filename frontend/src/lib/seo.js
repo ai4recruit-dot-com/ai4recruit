@@ -5,7 +5,7 @@ import { brand } from '../config/brand.js';
  * Per-page document metadata.
  *
  * A single-page app serves one index.html to every route, so without this every
- * URL shares one title, one description and one canonical — which is the same
+ * URL shares one title, one description and one canonical - which is the same
  * as having none. React Helmet would do the job, but it is a dependency and a
  * provider for what is a dozen lines of DOM writing; this keeps the dependency
  * set exactly as it was.
@@ -112,11 +112,11 @@ export function useSeo({
 } = {}) {
   useEffect(() => {
     const previousTitle = document.title;
-    // "Pricing — AI4RECRUIT", but never "AI4RECRUIT — AI4RECRUIT" on the home
+    // "Pricing - AI4RECRUIT", but never "AI4RECRUIT - AI4RECRUIT" on the home
     // page, where the title already carries the brand.
     const fullTitle = !title
-      ? `${SITE_NAME} — ${brand.tagline}`
-      : title.includes(SITE_NAME) ? title : `${title} — ${SITE_NAME}`;
+      ? `${SITE_NAME} - ${brand.tagline}`
+      : title.includes(SITE_NAME) ? title : `${title} - ${SITE_NAME}`;
     document.title = fullTitle;
 
     const url = path ? absoluteUrl(path) : (typeof window !== 'undefined' ? window.location.href.split('?')[0] : '');

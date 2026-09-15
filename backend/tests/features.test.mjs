@@ -443,6 +443,268 @@ check('and points at the pricing page', refused.body?.upgradeUrl === '/pricing')
 const allowed = await runGate(growthUser, 'bulk-invite');
 check('a Growth account passes through', allowed.status === 200 && allowed.body === null);
 
+/* ══ Coding answers ══════════════════════════════════════════════════ */
+group('Answer key — coding challenges');
+
+const { solutionsFor, SOLUTION_LANGUAGES } = await import('../lib/challengeSolutions.js');
+const { CHALLENGE_BANK } = await import('../questionBank.js');
+const { renderAnswerKeyPdf, answerKeyFileName } = await import('../lib/answerKeyPdf.js');
+
+const everyChallenge = Object.values(CHALLENGE_BANK).flat();
+
+check('every challenge in the bank has a model answer',
+  everyChallenge.every(c => solutionsFor(c.id)),
+  everyChallenge.filter(c => !solutionsFor(c.id)).map(c => c.id).join(', ') || 'all covered');
+
+check('no model answer is written for a challenge that does not exist',
+  (await import('../lib/challengeSolutions.js')).SOLVED_CHALLENGE_IDS
+    .every(id => everyChallenge.some(c => c.id === id)));
+
+// The languages the editor offers, read from the editor itself rather than
+// copied here — a language added to the dropdown and not to this list would
+// otherwise leave a gap nobody notices until a recruiter cannot mark a
+// submission.
+const editorSrc = (await import('node:fs')).readFileSync(
+  new URL('../../frontend/src/components/CodeEditor.jsx', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+
+// Only the fixed list every challenge gets. The extras below it in that file
+// are per-challenge — SQL is offered for a SQL challenge and nowhere else — so
+// reading the whole file would demand a SQL answer for "flatten an array".
+const listedBlock = editorSrc.slice(
+  editorSrc.indexOf('const LANGUAGES = ['),
+  editorSrc.indexOf('];', editorSrc.indexOf('const LANGUAGES = [')),
+);
+const EDITOR_LANGUAGES = [...listedBlock.matchAll(/value: '([a-z]+)'/g)].map(m => m[1]);
+
+check('the editor language list could be read from the component',
+  EDITOR_LANGUAGES.length >= 6, EDITOR_LANGUAGES.join(', '));
+
+// The rule: a challenge either answers every language a candidate could pick
+// for it, or carries a note saying which it answers and why. Silence is the
+// thing that is not allowed — that is how a Go submission ends up with nothing
+// to mark it against.
+for (const c of everyChallenge) {
+  const model = solutionsFor(c.id);
+  const answered = model.languages.map(l => l.id);
+  // What the editor would offer for this challenge: the fixed list plus
+  // anything its own starter code is written in.
+  const offered = [...new Set([...EDITOR_LANGUAGES, ...Object.keys(c.starterCode || {})])];
+  const missing = offered.filter(l => !answered.includes(l));
+
+  check(`${c.id}: every offered language is answered, or the gap is explained`,
+    missing.length === 0 || !!model.note,
+    missing.length === 0 ? `all of ${answered.join(', ')}` : `missing ${missing.join(', ')} — note: ${!!model.note}`);
+}
+
+const algorithmic = ['js-flatten', 'py-two-sum', 'py-valid-parens', 'py-fizzbuzz', 'gen-reverse-string', 'js-debounce'];
+for (const id of algorithmic) {
+  const langs = solutionsFor(id).languages.map(l => l.id);
+  check(`${id} answers every general-purpose language`,
+    EDITOR_LANGUAGES.every(l => langs.includes(l)),
+    langs.join(', '));
+}
+
+check('the query challenge answers in SQL and says why only SQL',
+  solutionsFor('sql-top-salaries').languages.map(l => l.id).join() === 'sql'
+  && /SQL is the only language/.test(solutionsFor('sql-top-salaries').note || ''));
+
+check('the editor offers SQL for a challenge whose starter code is SQL',
+  /EXTRA_LANGUAGES/.test(editorSrc) && /sql: \{ value: 'sql'/.test(editorSrc));
+
+check('every model answer carries the reasoning, not just code',
+  everyChallenge.every(c => {
+    const s = solutionsFor(c.id);
+    return s.approach && s.watchFor && s.complexity?.time;
+  }));
+
+check('no model answer is an empty block',
+  everyChallenge.every(c => solutionsFor(c.id).languages.every(l => l.code.trim().length > 20)));
+
+check('every language is one the editor actually lists',
+  everyChallenge.every(c =>
+    solutionsFor(c.id).languages.every(l => SOLUTION_LANGUAGES[l.id])));
+
+// The one that matters for where this started: the answers must not be
+// reachable from anything a candidate can call.
+const candidateSrc = (await import('node:fs')).readFileSync(
+  new URL('../routes/candidate.js', import.meta.url), 'utf8',
+);
+check('candidate routes never import the model answers',
+  !/challengeSolutions/.test(candidateSrc));
+
+const bankSrc = (await import('node:fs')).readFileSync(
+  new URL('../questionBank.js', import.meta.url), 'utf8',
+);
+check('the challenge bank the candidate is served holds no solutions',
+  !/challengeSolutions/.test(bankSrc) && !/\bsolutions\s*:/.test(bankSrc));
+
+/* ══ The endpoint the panel actually calls ═══════════════════════════ */
+group('Answer key — the endpoint');
+
+const recruiter = (await import('../routes/recruiter.js')).default;
+const keyChain = chainOf(recruiter, 'get', '/:id/answer-key');
+
+const keyOwner = { email: 'keyowner@example.com', plan: 'growth', name: 'Key Owner' };
+db.users.set(keyOwner.email, keyOwner);
+
+const codeAssessment = {
+  id: `codekey-${RUN}`,
+  recruiterId: keyOwner.email,
+  position: 'Frontend Developer',
+  varyQuestions: false,
+  sessions: [],
+  invites: [],
+  topics: [{
+    name: 'JavaScript',
+    type: 'code',
+    timeLimit: 45 * 60,
+    setCount: 1,
+    challengeSets: [CHALLENGE_BANK.javascript],
+  }],
+};
+db.assessments.set(codeAssessment.id, codeAssessment);
+
+const keyRes = await callChain(keyChain, makeReq({
+  user: keyOwner, params: { id: codeAssessment.id },
+}));
+
+const servedCodeTopic = keyRes.body?.topics?.[0];
+const firstChallenge = servedCodeTopic?.challenges?.[0];
+
+check('the endpoint answers 200 for a coding assessment', keyRes.status === 200,
+  `HTTP ${keyRes.status}`);
+check('the coding topic is labelled as code, not as questions',
+  servedCodeTopic?.type === 'code', servedCodeTopic?.type || 'missing');
+check('each challenge carries its brief and its tests',
+  !!firstChallenge?.description && firstChallenge?.testCases?.length > 0);
+check('each challenge carries model answers',
+  firstChallenge?.solutions?.length > 0,
+  `${firstChallenge?.solutions?.length || 0} language(s)`);
+check('each model answer carries real code',
+  firstChallenge?.solutions?.every(s => s.code?.length > 20 && s.label));
+check('the marking notes come through',
+  !!firstChallenge?.approach && !!firstChallenge?.watchFor);
+
+/* ══ The answer key as a document ════════════════════════════════════ */
+group('Answer key — CSV and PDF');
+
+const codeKey = {
+  assessmentId: 'abcd1234',
+  position: 'Frontend Developer',
+  varyQuestions: false,
+  appliesToEveryCandidate: true,
+  topics: [{
+    index: 0,
+    name: 'JavaScript',
+    type: 'code',
+    challenges: everyChallenge.slice(0, 3).map((c) => {
+      const m = solutionsFor(c.id);
+      return {
+        id: c.id, title: c.title, difficulty: c.difficulty, description: c.description,
+        timeLimit: c.timeLimit, hints: c.hints || [], starterCode: c.starterCode || {},
+        testCases: (c.testCases || []).map(t => ({ input: t.input, expected: t.expected })),
+        approach: m.approach, complexity: m.complexity, watchFor: m.watchFor,
+        note: m.note, solutions: m.languages,
+      };
+    }),
+  }],
+};
+
+const keyPdf = await renderAnswerKeyPdf(codeKey);
+check('a coding answer key renders to a PDF',
+  Buffer.isBuffer(keyPdf) && keyPdf.subarray(0, 5).toString() === '%PDF-',
+  `${keyPdf.length} bytes`);
+
+const keyPages = (keyPdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+check('the code fits on more than one page without losing any',
+  keyPages >= 2, `${keyPages} page(s)`);
+
+// The bug this locks down: PDFKit cannot map a tab in a built-in font, and it
+// does not merely drop one — the encoder mis-maps the rest of the line. Go is
+// formatted with tabs, so every indented line of every Go answer came out as
+// mojibake while the unindented lines above it read fine.
+const { pdfSafe } = await import('../lib/invoice.js');
+const zlibModule = await import('node:zlib');
+check('pdfSafe turns tabs into spaces rather than passing them to PDFKit',
+  !pdfSafe('\tindented').includes('\t') && pdfSafe('\tindented').startsWith('    '),
+  JSON.stringify(pdfSafe('\tindented')));
+
+const goCode = solutionsFor('js-flatten').languages.find(l => l.id === 'go').code;
+check('the Go model answer is indented with tabs, as gofmt writes it',
+  goCode.includes('\t'));
+
+const goKey = {
+  assessmentId: 'go1', position: 'Backend Developer',
+  varyQuestions: false, appliesToEveryCandidate: true,
+  topics: [{
+    index: 0, name: 'Go', type: 'code',
+    challenges: [{
+      id: 'js-flatten', title: 'Flatten Nested Array', difficulty: 'medium',
+      description: 'Flatten it.', timeLimit: 1200, hints: [], starterCode: {},
+      testCases: [{ input: '[1,[2]]', expected: '[1,2]' }],
+      ...(() => {
+        const m = solutionsFor('js-flatten');
+        return {
+          approach: m.approach, complexity: m.complexity, watchFor: m.watchFor,
+          note: m.note, solutions: m.languages.filter(l => l.id === 'go'),
+        };
+      })(),
+    }],
+  }],
+};
+
+const goPdf = await renderAnswerKeyPdf(goKey);
+const goText = (() => {
+  const zlib = zlibModule;
+  const raw = goPdf.toString('latin1');
+  let out = '';
+  const re = /stream\r?\n/g;
+  let m;
+  while ((m = re.exec(raw))) {
+    const a = m.index + m[0].length;
+    const b = raw.indexOf('endstream', a);
+    if (b < 0) continue;
+    let t;
+    try { t = zlib.inflateSync(Buffer.from(raw.slice(a, b), 'latin1')).toString('latin1'); }
+    catch { continue; }
+    for (const h of t.matchAll(/<([0-9a-fA-F]+)>/g)) {
+      out += Buffer.from(h[1], 'hex').toString('latin1');
+    }
+  }
+  return out;
+})();
+
+check('the Go answer comes out of the PDF as readable code, not mojibake',
+  goText.includes('out := []int{}') && goText.includes('for _, item := range arr'),
+  goText.includes('out := []int{}') ? 'readable' : 'still garbled');
+
+check('the tab indentation survives as spaces',
+  goText.includes('    out := []int{}'));
+
+check('the PDF filename is safe as a header value',
+  answerKeyFileName({ position: 'Frontend Developer' }) === 'Frontend_Developer_answer_key.pdf',
+  answerKeyFileName({ position: 'Frontend Developer' }));
+
+check('an assessment with no position still gets a filename',
+  answerKeyFileName({}) === 'assessment_answer_key.pdf', answerKeyFileName({}));
+
+// The CSV builder lives in the browser bundle, so its behaviour is asserted
+// from the source: the bug was that it skipped every non-MCQ topic, which is
+// what made a coding export one header row and nothing else.
+const answerKeySrc = (await import('node:fs')).readFileSync(
+  new URL('../../frontend/src/components/AnswerKey.jsx', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+
+check('the CSV no longer skips coding topics',
+  !/if \(topic\.type !== 'mcq'\) continue;/.test(answerKeySrc));
+check('the CSV has a column for the language and the model answer',
+  /'Language', 'Model answer'/.test(answerKeySrc));
+check('a coding challenge writes one CSV row per language',
+  /for \(const s of c\.solutions\)/.test(answerKeySrc));
+check('the panel offers both a CSV and a PDF download',
+  /downloadAnswerKey/.test(answerKeySrc) && /toCsv\(key\)/.test(answerKeySrc));
+
 /* ══ Reports render for attachment ═══════════════════════════════════ */
 group('Reports — rendering for email');
 

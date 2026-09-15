@@ -73,8 +73,15 @@ const TIER_COPY = {
     order: 2,
     sub: '/ month',
     tagline: 'For high-volume hiring',
+    // Enterprise carries every Growth feature. It used to say so in one line —
+    // "Everything in Growth" — which asks the reader to hold the middle column
+    // in their head while they read the right one. The inherited list is drawn
+    // out in full below, and these are the additions on top of it.
+    inheritsFrom: 'growth',
     features: [
-      'Everything in Growth',
+      'Code challenge assessments with a live editor',
+      'AI code review on every submission',
+      'Bias & fairness audit',
       'ATS integrations',
       'API access',
       'Advanced analytics & reports',
@@ -84,6 +91,24 @@ const TIER_COPY = {
     highlight: false,
   },
 };
+
+/**
+ * What a tier inherits from the one below it, ready to render.
+ *
+ * The parent's own "Everything in X" line is dropped — repeating it inside an
+ * expanded list is the summary the expansion exists to replace.
+ */
+function inheritedFeatures(copy) {
+  const parent = copy.inheritsFrom ? TIER_COPY[copy.inheritsFrom] : null;
+  if (!parent) return null;
+  return {
+    name: PLAN_LABELS[copy.inheritsFrom] || copy.inheritsFrom,
+    features: parent.features.filter(f => !/^Everything in /i.test(f)),
+  };
+}
+
+/** Display names for the tiers, for the "Everything in X" heading. */
+const PLAN_LABELS = { free: 'Starter', growth: 'Growth', scale: 'Enterprise' };
 
 /* The comparison table, row by row.
  *
@@ -99,6 +124,9 @@ const COMPARE_ROWS = [
   { label: 'Scheduled assessment window', free: false, growth: true, scale: true },
   { label: 'Answer key', free: false, growth: true, scale: true },
   { label: 'Email reports to candidates', free: false, growth: true, scale: true },
+  { label: 'Code challenge assessments', free: false, growth: false, scale: true },
+  { label: 'AI code review', free: false, growth: false, scale: true },
+  { label: 'Bias & fairness audit', free: false, growth: false, scale: true },
   { label: 'ATS integrations', free: false, growth: false, scale: true },
   { label: 'API access', free: false, growth: false, scale: true },
   { label: 'Support', free: 'Email', growth: 'Priority Email', scale: 'Phone, Email & Priority' },
@@ -612,6 +640,36 @@ export default function Pricing() {
                     <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
                     {formatQuota(tier.candidatesPerMonth, 'candidates / month')}
                   </li>
+                  {/* Everything the tier below has, written out rather than
+                      summarised, so the columns can be compared line for line. */}
+                  {(() => {
+                    const inherited = inheritedFeatures(copy);
+                    if (!inherited) return null;
+                    return (
+                      <>
+                        <li className="pt-1">
+                          <p className="text-2xs font-semibold uppercase tracking-eyebrow text-ink-400">
+                            Everything in {inherited.name}
+                          </p>
+                        </li>
+                        {/* Same green tick and same weight as the tier's own
+                            points. These are included, and greying them out
+                            reads as the opposite. */}
+                        {inherited.features.map(f => (
+                          <li key={f} className="flex items-start gap-2.5 text-sm text-ink-700">
+                            <span className="mt-0.5 flex-shrink-0 font-bold text-green-500">✓</span>
+                            {f}
+                          </li>
+                        ))}
+                        <li className="pt-2">
+                          <p className="text-2xs font-semibold uppercase tracking-eyebrow text-cobalt-600">
+                            Plus, only on {tier.name}
+                          </p>
+                        </li>
+                      </>
+                    );
+                  })()}
+
                   {copy.features.map(f => (
                     <li key={f} className="flex items-start gap-2.5 text-sm text-ink-700">
                       <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>

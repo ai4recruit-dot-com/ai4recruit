@@ -12,6 +12,8 @@ import { singleFlight } from '../middleware/singleFlight.js';
 import { normalizeWindow, windowState } from '../lib/assessmentWindow.js';
 import { hasFeature, candidateAllowance, currentPeriod } from '../lib/plans.js';
 import { reviewCandidateRows, summarise, MAX_ROWS } from '../lib/candidateRows.js';
+import { solutionsFor } from '../lib/challengeSolutions.js';
+import { renderAnswerKeyPdf, answerKeyFileName } from '../lib/answerKeyPdf.js';
 import { renderReportBuffer, reportFileName } from './report.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { primaryFrontendUrl } from '../lib/env.js';
@@ -686,7 +688,96 @@ router.patch('/:id/schedule', requireFeature('timed-window'), async (req, res) =
 });
 
 /**
- * The answer key: every question, its options and which one is right.
+ * Builds the answer key for an assessment: the MCQ answers, and for coding
+ * topics the full brief plus a worked solution per language.
+ *
+ * Shared by the JSON endpoint and the PDF, so the download and the panel can
+ * never show different answers.
+ */
+function buildAnswerKey(assessment) {
+  const varied = assessment.varyQuestions === true;
+
+  const topics = (assessment.topics || []).map((t, index) => {
+    if ((t.type || 'mcq') !== 'mcq') {
+      // A coding topic used to return three fields — id, title, difficulty —
+      // and the panel said the tests were the answer. That is true of the
+      // marking but useless to the person doing it: there was nothing to read
+      // a candidate's submission against, and the CSV skipped these rows
+      // entirely, so a coding assessment exported an empty file.
+      //
+      // The brief, the tests and a model answer in each language the editor
+      // offers are all returned now. See lib/challengeSolutions.js for why the
+      // answers live outside the challenge bank.
+      const challenges = (Array.isArray(t.challengeSets) ? t.challengeSets[0] : t.challenges) || [];
+
+      return {
+        index,
+        name: t.name,
+        type: 'code',
+        timeLimit: t.timeLimit || null,
+        challenges: challenges.map((c) => {
+          const model = solutionsFor(c.id);
+          return {
+            id: c.id,
+            title: c.title,
+            difficulty: c.difficulty || null,
+            description: c.description || null,
+            timeLimit: c.timeLimit || null,
+            hints: c.hints || [],
+            // What the candidate started from, so the recruiter can see how
+            // much of a submission is actually theirs.
+            starterCode: c.starterCode || {},
+            testCases: (c.testCases || []).map(tc => ({
+              input: tc.input ?? null,
+              expected: tc.expected ?? null,
+            })),
+            approach: model?.approach || null,
+            complexity: model?.complexity || null,
+            watchFor: model?.watchFor || null,
+            note: model?.note || null,
+            solutions: model?.languages || [],
+          };
+        }),
+      };
+    }
+
+    const sets = Array.isArray(t.questionSets) ? t.questionSets : [t.questions || []];
+    const served = varied ? sets : sets.slice(0, 1);
+
+    return {
+      index,
+      name: t.name,
+      type: 'mcq',
+      sets: served.map((questions, setIndex) => ({
+        setIndex,
+        questions: (questions || []).map(q => ({
+          id: q.id,
+          question: q.question,
+          options: q.options || [],
+          // `correct` is the index into options, as the scorer reads it.
+          correctIndex: q.correct,
+          correctAnswer: Array.isArray(q.options) ? q.options[q.correct] ?? null : null,
+          explanation: q.explanation || null,
+          difficulty: q.difficulty || null,
+        })),
+      })),
+    };
+  });
+
+  return {
+    assessmentId: assessment.id,
+    position: assessment.position,
+    varyQuestions: varied,
+    // Says plainly whether this key applies to everyone, so nobody marks a
+    // paper against a set the candidate never saw.
+    appliesToEveryCandidate: !varied,
+    topics,
+  };
+}
+
+/**
+ * The answer key: every question, its options and which one is right, plus a
+ * worked solution for each coding challenge.
  *
  * Only meaningful because one set is served to everybody. When a recruiter has
  * deliberately turned variation on, every set is returned and labelled, since
@@ -698,58 +789,32 @@ router.get('/:id/answer-key', requireFeature('answer-key'), async (req, res) => 
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
-    const varied = assessment.varyQuestions === true;
-
-    const topics = (assessment.topics || []).map((t, index) => {
-      if ((t.type || 'mcq') !== 'mcq') {
-        // A coding topic has no single right answer to list; the challenges and
-        // their tests are the specification.
-        const challenges = (Array.isArray(t.challengeSets) ? t.challengeSets[0] : t.challenges) || [];
-        return {
-          index,
-          name: t.name,
-          type: 'code',
-          challenges: challenges.map(c => ({
-            id: c.id, title: c.title, difficulty: c.difficulty || null,
-          })),
-        };
-      }
-
-      const sets = Array.isArray(t.questionSets) ? t.questionSets : [t.questions || []];
-      const served = varied ? sets : sets.slice(0, 1);
-
-      return {
-        index,
-        name: t.name,
-        type: 'mcq',
-        sets: served.map((questions, setIndex) => ({
-          setIndex,
-          questions: (questions || []).map(q => ({
-            id: q.id,
-            question: q.question,
-            options: q.options || [],
-            // `correct` is the index into options, as the scorer reads it.
-            correctIndex: q.correct,
-            correctAnswer: Array.isArray(q.options) ? q.options[q.correct] ?? null : null,
-            explanation: q.explanation || null,
-            difficulty: q.difficulty || null,
-          })),
-        })),
-      };
-    });
-
-    res.json({
-      assessmentId: assessment.id,
-      position: assessment.position,
-      varyQuestions: varied,
-      // Says plainly whether this key applies to everyone, so nobody marks a
-      // paper against a set the candidate never saw.
-      appliesToEveryCandidate: !varied,
-      topics,
-    });
+    res.json(buildAnswerKey(assessment));
   } catch (err) {
     console.error('[answer-key]', err);
     res.status(500).json({ error: 'Failed to load the answer key' });
+  }
+});
+
+/** The same key as a PDF, for printing or handing to an interview panel. */
+router.get('/:id/answer-key.pdf', requireFeature('answer-key'), async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const key = buildAnswerKey(assessment);
+    const pdf = await renderAnswerKeyPdf(key);
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${answerKeyFileName(assessment)}"`,
+    );
+    res.send(pdf);
+  } catch (err) {
+    console.error('[answer-key pdf]', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Failed to generate the answer key' });
   }
 });
 
