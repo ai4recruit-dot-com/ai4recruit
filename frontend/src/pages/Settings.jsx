@@ -420,12 +420,6 @@ export default function Settings() {
             </Button>
           </div>
         </Card>
-
-        <Alert tone="info">
-          Candidate data can be exported or deleted on request — see the{' '}
-          <Link to="/transparency" className="font-medium underline">transparency page</Link> for what is
-          stored and for how long.
-        </Alert>
       </div>
     </AppShell>
   );
