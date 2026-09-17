@@ -22,7 +22,7 @@ const LINK_TTL = '30d';
  *
  * This has to come from the server, not from the bundle. The frontend reaches
  * the API through a same-origin `/api/*` rewrite, so it has no reliable way to
- * know the backend's real host — and a Vercel rewrite does not proxy
+ * know the backend's real host - and a Vercel rewrite does not proxy
  * WebSockets, so the socket must dial the backend directly. The old client
  * fell back to `http://localhost:5000` whenever VITE_API_URL was unset, which
  * is why the interview room connected to nothing in production and both video
@@ -93,7 +93,7 @@ router.post('/', requireAuth, asyncRoute(async (req, res) => {
   const candidate = participantLink(interview, 'candidate', candidateName, candidateEmail);
   const interviewer = participantLink(interview, 'interviewer', req.user.name, req.user.email);
 
-  // Emails always go out — an unscheduled room is still a room someone needs a
+  // Emails always go out - an unscheduled room is still a room someone needs a
   // link to. Previously nothing was sent unless scheduledAt was provided, so
   // an ad-hoc interview left the candidate with no way in.
   const when = formatSchedule(scheduledAt);
@@ -104,13 +104,13 @@ router.post('/', requireAuth, asyncRoute(async (req, res) => {
   await sendEmail({
     to: candidateEmail,
     subject: when
-      ? `You've been invited to a live interview — ${when}`
+      ? `You've been invited to a live interview - ${when}`
       : `You've been invited to a live interview`,
     html: emailShell(`
       <h2 style="margin-top:0">Live Interview Invitation</h2>
       <p>Hi ${escapeHtml(candidateName)},</p>
       <p><strong>${escapeHtml(req.user.name)}</strong> has invited you to a live technical interview ${whenLine}.</p>
-      <p>This link signs you straight into the room — there is no account to create and nothing to log into.</p>
+      <p>This link signs you straight into the room - there is no account to create and nothing to log into.</p>
       ${button(candidate.url, 'Join Interview →')}
       <p style="color:#6b7280;font-size:13px">The link is unique to you and grants access to this interview only. Please don't forward it.</p>
       <p style="color:#6b7280;font-size:13px">Allow camera and microphone access when your browser asks, or the other participant won't see or hear you.</p>
@@ -120,7 +120,7 @@ router.post('/', requireAuth, asyncRoute(async (req, res) => {
   await sendEmail({
     to: req.user.email,
     subject: when
-      ? `Interview scheduled with ${candidateName} — ${when}`
+      ? `Interview scheduled with ${candidateName} - ${when}`
       : `Interview room ready for ${candidateName}`,
     html: emailShell(`
       <h2 style="margin-top:0">Interview Room Ready</h2>
@@ -134,7 +134,7 @@ router.post('/', requireAuth, asyncRoute(async (req, res) => {
     id: interview.id,
     roomId: interview.roomId,
     // The dashboard opens these itself, in the browser it is already in, so
-    // they stay the direct web URLs — an app chooser there would be noise.
+    // they stay the direct web URLs - an app chooser there would be noise.
     candidateLink: candidate.webUrl,
     interviewerLink: interviewer.webUrl,
     // The one to forward. Same destination, but it offers the mobile app first
@@ -182,7 +182,7 @@ router.patch('/:id', requireAuth, asyncRoute(async (req, res) => {
 }));
 
 // ─────────────────────────────────────────────────────────────────────────
-//  Public interview router — mounted at /api/interview
+//  Public interview router - mounted at /api/interview
 //
 //  Reached from an emailed link, so it cannot require a login. Access is
 //  granted by the token in the link itself, verified here once; the socket
@@ -216,7 +216,7 @@ publicInterviewRouter.post('/access', accessLimiter, asyncRoute(async (req, res)
   try {
     payload = requireInterviewToken(supplied, roomId);
   } catch (linkErr) {
-    // Not a link token. It may still be a recruiter session — the interviewer
+    // Not a link token. It may still be a recruiter session - the interviewer
     // often opens the room from the dashboard rather than from their email.
     try {
       const { default: jwt } = await import('jsonwebtoken');

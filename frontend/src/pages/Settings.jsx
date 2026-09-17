@@ -8,7 +8,7 @@ import { useToast } from '../lib/toast.jsx';
 import {
   Card, CardHeader, Button, Field, Input, Textarea, Select, Alert, Badge, Spinner, PasswordInput } from '../components/ui.jsx';
 
-// The billing block collected at signup is editable here — a company moves, a
+// The billing block collected at signup is editable here - a company moves, a
 // GST registration comes through, an invoice needs to be addressed to someone
 // in finance rather than to whoever opened the account.
 const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
@@ -26,7 +26,7 @@ export default function Settings() {
   const [savingName, setSavingName] = useState(false);
 
   // Company details. These are what makes an account a customer record rather
-  // than just a login — before they existed there was nothing to identify the
+  // than just a login - before they existed there was nothing to identify the
   // business behind an email address.
   const [company, setCompany] = useState({
     companyName: user?.companyName || '',
@@ -218,7 +218,7 @@ export default function Settings() {
           </form>
         </Card>
 
-        {/* Company — the customer record behind the account */}
+        {/* Company - the customer record behind the account */}
         <Card>
           <CardHeader
             title="Company"
@@ -289,7 +289,7 @@ export default function Settings() {
           </form>
         </Card>
 
-        {/* Billing details — what an invoice is addressed to */}
+        {/* Billing details - what an invoice is addressed to */}
         <Card>
           <CardHeader
             title="Billing details"

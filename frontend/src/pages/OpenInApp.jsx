@@ -12,7 +12,7 @@ import {
 } from '../components/ui.jsx';
 
 /**
- * /open?to=/assess/123 — the fork an emailed link lands on.
+ * /open?to=/assess/123 - the fork an emailed link lands on.
  *
  *   Email → this page → app installed ? Flutter app : website
  *
@@ -23,7 +23,7 @@ import {
  *      browser, it forwards to the website immediately. Nobody sees this page.
  *   2. If the visitor has previously chosen "always the browser" or "always the
  *      app", that choice is honoured without asking again.
- *   3. Otherwise it asks — visibly, with both buttons on screen — because the
+ *   3. Otherwise it asks - visibly, with both buttons on screen - because the
  *      brief was to give people the choice rather than guess for them. The app
  *      attempt still runs behind the chooser, so someone who does nothing lands
  *      in the right place on their own.
@@ -116,7 +116,7 @@ export default function OpenInApp() {
 
     return () => { cancelled = true; };
     // openInApp depends on `links`, which is set inside this effect, so it is
-    // intentionally not a dependency — re-running on it would loop.
+    // intentionally not a dependency - re-running on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, goToWebsite]);
 
@@ -151,7 +151,7 @@ export default function OpenInApp() {
                 The app didn't open
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-ink-600 text-pretty">
-                It looks like {appName} isn't installed on this device. Continue in your browser —
+                It looks like {appName} isn't installed on this device. Continue in your browser -
                 everything works exactly the same there.
               </p>
 

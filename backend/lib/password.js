@@ -8,7 +8,7 @@
 // looked like a bcrypt hash. bcrypt could not parse it, so it returned false
 // without hashing anything: an unknown email answered in about 5ms while a
 // real account with a wrong password took about 180ms. That is a reliable
-// oracle — anyone can classify an address as registered or not from response
+// oracle - anyone can classify an address as registered or not from response
 // time alone, at whatever rate the limiter allows, and no message change would
 // have closed it.
 //

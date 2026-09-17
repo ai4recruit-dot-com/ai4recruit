@@ -34,7 +34,7 @@ export default function ScoreCard({ topicName, score, total, results, onContinue
           </div>
           <span className={`inline-block rounded-full px-4 py-1 text-sm font-semibold ${colors.badge}`}>
             {/* A topic with no questions would divide by zero and print NaN%. */}
-            {grade} — {total > 0 ? Math.round((score / total) * 100) : 0}%
+            {grade} - {total > 0 ? Math.round((score / total) * 100) : 0}%
           </span>
         </div>
       </div>
@@ -50,7 +50,7 @@ export default function ScoreCard({ topicName, score, total, results, onContinue
                   {r.isCorrect ? '✓' : '✗'}
                 </span>
                 {/* min-w-0: a flex child will not shrink below its own content
-                    width without it, so one long question — a snippet, a URL —
+                    width without it, so one long question - a snippet, a URL -
                     pushed this row wider than the phone. */}
                 <p className="min-w-0 flex-1 break-words text-sm font-medium text-ink-800">{r.question}</p>
               </div>

@@ -5,7 +5,7 @@
  *
  * Covers the gaps the QA image listed as "Real gap", plus the in-flight rule:
  *
- *   sequence   topic access out of order — currentTopicIndex was never read
+ *   sequence   topic access out of order - currentTopicIndex was never read
  *   timing     per-question / per-topic deadline was purely client-side
  *   flight     one assessment generation at a time per account
  *
@@ -105,7 +105,7 @@ const late = lateness(ago(3600), 600, NOW);
 check('  and reports how far over', late?.overBySeconds === 3600 - 750, String(late?.overBySeconds));
 check('  along with what it was allowed', late?.allowanceSeconds === 600);
 
-check('no recorded start time means no verdict — it cannot be held against them',
+check('no recorded start time means no verdict - it cannot be held against them',
   lateness(null, 600, NOW) === null);
 check('no allowance means no verdict', lateness(ago(9999), null, NOW) === null);
 check('a clock that ran backwards is ignored rather than flagged',
@@ -126,7 +126,7 @@ check('the first request takes the lock', !!first);
 
 const second = await store.acquireNamedLock(NAME, 30);
 check('a second request while it is held is refused', second === null,
-  second ? 'GRANTED — leak' : 'refused');
+  second ? 'GRANTED - leak' : 'refused');
 
 check('releasing with the wrong token does nothing',
   (await store.releaseNamedLock(NAME, 'not-my-token')) === false);
@@ -155,7 +155,7 @@ await store.releaseNamedLock(B, lockB);
 const recruiterSrc = (await import('node:fs')).readFileSync(
   new URL('../routes/recruiter.js', import.meta.url), 'utf8',
 );
-// Compared inside the route definition, not against the whole file — the
+// Compared inside the route definition, not against the whole file - the
 // middleware is also named in the import at the top, and that always comes
 // first. Getting this wrong was the previous version of this assertion.
 // Line endings normalised first: this file is CRLF on Windows, so a needle

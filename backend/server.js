@@ -53,7 +53,7 @@ httpServer.listen(env.port, () => {
   // over the customer index cannot delay the health check.
   startDunningScheduler();
 
-  // Settings whose failure is otherwise silent — a logo URL that serves HTML,
+  // Settings whose failure is otherwise silent - a logo URL that serves HTML,
   // emailed links pointing at a site that is not this one, an unverified
   // sending domain. Printed last so it is the block still on screen.
   reportOnBoot();

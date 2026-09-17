@@ -39,7 +39,7 @@ function looksLikePathHosted(url) {
 /**
  * Every check, with its verdict.
  *
- * Pure and synchronous — it reads configuration, never the network. A doctor
+ * Pure and synchronous - it reads configuration, never the network. A doctor
  * that makes HTTP calls is a doctor that times out on boot.
  */
 export function diagnose() {
@@ -63,7 +63,7 @@ export function diagnose() {
     if (fromDomain) {
       findings.push(warn(
         'email.domain',
-        `Sending as @${fromDomain} — is that domain verified?`,
+        `Sending as @${fromDomain} - is that domain verified?`,
         'Resend rejects mail from an unverified domain, one message at a time. '
         + 'Invoices and invitations then fail silently for everyone except your own address.',
         `Verify ${fromDomain} in the Resend dashboard (Domains → Add domain), or set EMAIL_FROM to a domain that is.`,
@@ -101,7 +101,7 @@ export function diagnose() {
   if (logo.checked && logo.corrected) {
     findings.push(fail(
       'logo.verified',
-      'EMAIL_LOGO_URL does not return an image — a fallback is in use',
+      'EMAIL_LOGO_URL does not return an image - a fallback is in use',
       `${logo.configured} did not return an image, so emails are using ${logo.active} instead.`,
       `Set EMAIL_LOGO_URL=${logo.active}`,
     ));
@@ -116,7 +116,7 @@ export function diagnose() {
   if (looksLikePathHosted(primaryFrontendUrl)) {
     findings.push(warn(
       'links.frontend',
-      'Emailed links point at a sub-path — does it serve this app?',
+      'Emailed links point at a sub-path - does it serve this app?',
       `Every invitation, interview and offer link is built from ${primaryFrontendUrl}. `
       + 'If that path is handled by a different site\'s catch-all, recipients land on that site instead '
       + 'of the assessment.',
@@ -137,14 +137,14 @@ export function diagnose() {
   }
 
   /* ── Values pasted with their own key still attached ─────────────────── */
-  // Its own finding because the symptom is never an error — the setting simply
+  // Its own finding because the symptom is never an error - the setting simply
   // does nothing, and the feature looks broken instead of misconfigured.
   const pasted = pastedEnvKeys();
   if (pasted.length) {
     findings.push(fail(
       'env.pasted',
       `${pasted.length} setting(s) had their own name inside the value`,
-      `${pasted.join(', ')} were set to "KEY=value" instead of "value" — the whole .env line was `
+      `${pasted.join(', ')} were set to "KEY=value" instead of "value" - the whole .env line was `
       + 'pasted into a dashboard value box. They have been repaired in memory, but the stored '
       + 'values are still wrong.',
       'Edit each one in the host dashboard so the value contains only the value.',
@@ -159,20 +159,20 @@ export function diagnose() {
       `Rejected: "${env.androidFingerprintsRejected[0].slice(0, 60)}". A fingerprint is 32 `
       + 'colon-separated hex pairs. assetlinks.json is served without it, so Android cannot '
       + 'verify the app and every https link opens the browser.',
-      'keytool -list -v -keystore <your.keystore> -alias <alias>  — copy the SHA-256 line only.',
+      'keytool -list -v -keystore <your.keystore> -alias <alias>  - copy the SHA-256 line only.',
     ));
   } else if (env.appLinksEnabled && !env.androidSha256Fingerprints.length) {
     findings.push(warn(
       'applinks.fingerprint',
       'No Android signing fingerprint is configured',
       'Without one, assetlinks.json cannot be served and Android will not open https links in '
-      + 'the app directly — the chooser page still works, but the seamless path does not.',
+      + 'the app directly - the chooser page still works, but the seamless path does not.',
       'Set ANDROID_SHA256_FINGERPRINTS from your upload key.',
     ));
   }
 
   // assetlinks.json has to be served, as JSON, by the SAME host the links use.
-  // Ours is served by this API and proxied by the web app — but if the links
+  // Ours is served by this API and proxied by the web app - but if the links
   // point at a host neither of those covers, Android fetches HTML and the
   // verification fails permanently (it caches the failure).
   if (env.appLinksEnabled && env.androidSha256Fingerprints.length && looksLikePathHosted(primaryFrontendUrl)) {
@@ -182,7 +182,7 @@ export function diagnose() {
       'applinks.assetlinks',
       'Android will look for assetlinks.json on a host that may not serve it',
       `Links are built from ${primaryFrontendUrl}, so Android fetches ${host}/.well-known/assetlinks.json `
-      + '— always at the domain root, never under a sub-path. If that returns HTML, App Links '
+      + '- always at the domain root, never under a sub-path. If that returns HTML, App Links '
       + 'verification fails and Android caches the failure.',
       `Check ${host}/.well-known/assetlinks.json returns application/json, or point links at a host that serves it.`,
     ));
@@ -245,7 +245,7 @@ export function diagnose() {
       'judge0.key',
       'Coding challenges cannot run any code',
       'JUDGE0_API_KEY is blank. Candidates can open a coding challenge and write an answer, but Run '
-      + 'and Submit both fail — and they find that out mid-assessment. Multiple-choice topics are '
+      + 'and Submit both fail - and they find that out mid-assessment. Multiple-choice topics are '
       + 'unaffected.',
       'Set JUDGE0_API_KEY (and JUDGE0_API_URL if you self-host Judge0) in the server environment. '
       + 'Until then, build assessments from multiple-choice topics only.',
@@ -258,7 +258,7 @@ export function diagnose() {
     findings.push(warn(
       'notify.admin',
       'Nobody is told when a customer pays',
-      'Paying does not reactivate an account — an operator does — so a payment nobody hears about '
+      'Paying does not reactivate an account - an operator does - so a payment nobody hears about '
       + 'leaves a paying customer read-only.',
       'Set ADMIN_NOTIFY_EMAIL (or SUPPORT_INBOX_EMAIL) in the server environment.',
     ));
@@ -295,7 +295,7 @@ export function reportOnBoot() {
 
   console.log('');
   console.log('─'.repeat(72));
-  console.log(`  CONFIGURATION — ${failures} problem(s), ${warnings} warning(s)`);
+  console.log(`  CONFIGURATION - ${failures} problem(s), ${warnings} warning(s)`);
   console.log('─'.repeat(72));
   for (const f of problems) {
     console.log(`  ${f.level === 'fail' ? '✖' : '!'}  ${f.title}`);

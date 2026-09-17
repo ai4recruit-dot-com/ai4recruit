@@ -19,10 +19,10 @@ import {
  *
  * Two modes in one panel:
  *
- *   · Chat — answers about activation, billing, plans and the rest. The
+ *   · Chat - answers about activation, billing, plans and the rest. The
  *     activation answers are scripted on the server, so they are identical
  *     every time and do not depend on an AI provider being reachable.
- *   · Query — a form that reaches a human. Always one tap away, and offered
+ *   · Query - a form that reaches a human. Always one tap away, and offered
  *     automatically whenever the assistant says it cannot help.
  *
  * Rendered as a fixed overlay rather than in the page flow, so it can be
@@ -73,7 +73,7 @@ function loadThread() {
 function saveThread(messages) {
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-20)));
-  } catch { /* private mode — the thread is just not restored */ }
+  } catch { /* private mode - the thread is just not restored */ }
 }
 
 /* ── Bubbles ──────────────────────────────────────────────────────────── */
@@ -136,7 +136,7 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
     const body = [
       form.message,
       '',
-      `— ${form.name || ''} (${form.email || ''})`,
+      `- ${form.name || ''} (${form.email || ''})`,
       `Category: ${form.category}`,
     ].join('\n');
     return `mailto:${supportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -154,7 +154,7 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
     } catch (err) {
       if (isEndpointMissing(err)) {
         setUndeliverable(true);
-        setError(`This server cannot accept messages yet. Send it to ${supportEmail} instead — `
+        setError(`This server cannot accept messages yet. Send it to ${supportEmail} instead - `
           + 'the button below opens your mail app with everything you have typed already filled in.');
       } else {
         setError(errorMessage(err, 'Could not send that. Try again in a moment.'));
@@ -213,7 +213,7 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
 
       <Field label="Subject">
         {(props) => (
-          <Input {...props} value={form.subject} onChange={set('subject')} placeholder="Account deactivated — please reactivate" />
+          <Input {...props} value={form.subject} onChange={set('subject')} placeholder="Account deactivated - please reactivate" />
         )}
       </Field>
 
@@ -230,7 +230,7 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
         <Button type="submit" loading={sending} disabled={undeliverable} className="flex-1">
           {sending ? 'Sending' : 'Send to support'}
         </Button>
-        {/* No Back button when there is no chat to go back to — the panel
+        {/* No Back button when there is no chat to go back to - the panel
             would only bounce straight here again. */}
         {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Back</Button>}
       </div>
@@ -259,7 +259,7 @@ export default function SupportWidget() {
   const inputRef = useRef(null);
 
   // The catalogue is loaded once, the first time the panel is opened, rather
-  // than on every page load — this widget must not cost a request to a visitor
+  // than on every page load - this widget must not cost a request to a visitor
   // who never clicks it.
   //
   // The outcome is recorded, not just the payload. Whether the assistant can
@@ -285,7 +285,7 @@ export default function SupportWidget() {
       });
   }, [open, meta]);
 
-  // Nothing to chat with — start where the visitor can actually be helped.
+  // Nothing to chat with - start where the visitor can actually be helped.
   useEffect(() => {
     if (assistant && assistant !== 'ready' && view === 'chat' && messages.length === 0) {
       setView('query');
@@ -344,7 +344,7 @@ export default function SupportWidget() {
       //
       // A 404 is called out separately because it means something different
       // from every other failure: the API this page is talking to does not have
-      // the support endpoints at all — an older deployment, or a dev server
+      // the support endpoints at all - an older deployment, or a dev server
       // pointed at the wrong origin. "Try again" is useless advice for that, so
       // it is not offered.
       setError(describeFailure(err));
@@ -364,7 +364,7 @@ export default function SupportWidget() {
   }
 
   const greeting = meta?.greeting
-    || 'Hi — ask me about account activation, payments and invoices, or plans.';
+    || 'Hi - ask me about account activation, payments and invoices, or plans.';
 
   return (
     <>
@@ -396,7 +396,7 @@ export default function SupportWidget() {
                   ? 'Send a message to a human'
                   : assistant === null ? 'Connecting'
                     : assistant === 'ready' ? 'Answers in a few seconds'
-                      : 'Assistant unavailable — messages still reach us'}
+                      : 'Assistant unavailable - messages still reach us'}
               </p>
             </div>
             <div className="flex flex-shrink-0 items-center gap-1">
@@ -526,7 +526,7 @@ export default function SupportWidget() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
-                    // Enter sends, Shift+Enter breaks the line — the convention
+                    // Enter sends, Shift+Enter breaks the line - the convention
                     // every messaging surface uses.
                     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); }
                   }}

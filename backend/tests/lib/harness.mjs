@@ -8,8 +8,8 @@
 //     what is tested is what the API actually runs rather than a copy of its
 //     logic
 //
-// The Upstash client cannot be stubbed — its methods are non-writable own
-// properties — so anything that depends on a Redis primitive (the quota lock,
+// The Upstash client cannot be stubbed - its methods are non-writable own
+// properties - so anything that depends on a Redis primitive (the quota lock,
 // the rate-limit counters) runs against the real store with throwaway keys.
 // Everything else is stubbed at the `store` object.
 
@@ -195,7 +195,7 @@ export function memoryStore(store) {
 
   return {
     db,
-    /** Puts back the real implementations — needed for the Redis-backed ones. */
+    /** Puts back the real implementations - needed for the Redis-backed ones. */
     restore(...names) {
       const list = names.length ? names : Object.keys(original);
       for (const n of list) {
@@ -298,7 +298,7 @@ export const makeReq = (over = {}) => {
   };
 
   // requireAuth trusts the Authorization header, never a pre-set req.user, so
-  // a case that says `user: { email }` has to arrive holding a real token —
+  // a case that says `user: { email }` has to arrive holding a real token -
   // otherwise every guarded route answers 401 and the case under test never
   // runs. Sign one from the given user unless the case supplied its own.
   if (req.user?.email && !req.headers.authorization) {

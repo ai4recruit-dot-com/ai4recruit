@@ -1,8 +1,8 @@
-// "You have run out" — the email nobody was sending.
+// "You have run out" - the email nobody was sending.
 //
 // A plan can be exhausted two different ways, and only one of them was
 // covered. jobs/dunning.js handles the clock: the month ends, the plan expires,
-// the account goes read-only. This handles the other one — the allowance runs
+// the account goes read-only. This handles the other one - the allowance runs
 // out mid-month, the next attempt 403s, and until now the only thing that told
 // the customer was an error message on a screen they may never open again.
 //
@@ -31,7 +31,7 @@ function assessmentEmail(user, plan, allowance) {
       <p>Hi ${escapeHtml(user.name || 'there')},</p>
       <p>You have created all <strong>${allowance.limit}</strong> assessments included with the
          ${escapeHtml(plan.name)} plan, so new ones are paused on this account.</p>
-      <p><strong>Nothing has been deleted.</strong> Every assessment you have already created stays open —
+      <p><strong>Nothing has been deleted.</strong> Every assessment you have already created stays open -
          candidates can still take them, and you can still review scores, download reports and run
          interviews that are already scheduled.</p>
       <p>Upgrading lifts the cap immediately: <strong>Growth</strong> and <strong>Enterprise</strong> both

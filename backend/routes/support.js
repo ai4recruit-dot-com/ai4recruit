@@ -1,4 +1,4 @@
-// Support API — mounted at /api/support.
+// Support API - mounted at /api/support.
 //
 // Deliberately public. The people who most need it are the ones who cannot get
 // past the sign-in screen: an account deactivated for non-payment has no
@@ -7,7 +7,7 @@
 //
 // Being public shapes what it is allowed to do. It never reveals whether an
 // email has an account, never reports another account's status, and never
-// changes anything — the only write is a support query, which is the thing a
+// changes anything - the only write is a support query, which is the thing a
 // human then answers.
 
 import crypto from 'crypto';
@@ -50,7 +50,7 @@ const SUPPORT_STATUSES = ['open', 'in-progress', 'resolved', 'closed'];
  * Resolves an optional recruiter session.
  *
  * A signed-in recruiter may be told about their own account; everyone else is
- * told nothing. Failure is silent on purpose — the widget must still work with
+ * told nothing. Failure is silent on purpose - the widget must still work with
  * a stale token in localStorage.
  */
 async function optionalAccount(req) {
@@ -81,7 +81,7 @@ router.get('/topics', (req, res) => {
     enabled: env.supportBotEnabled,
     supportEmail: env.supportEmail,
     greeting:
-      `Hi — I can help with account activation, payments and invoices, plans, and getting `
+      `Hi - I can help with account activation, payments and invoices, plans, and getting `
       + `assessments or interviews running. Ask me anything, or leave a query for a human.`,
     topics: QUICK_TOPICS,
     categories: SUPPORT_CATEGORIES,
@@ -93,7 +93,7 @@ router.get('/topics', (req, res) => {
  * Body: { messages: [{ role: 'user' | 'assistant', content }] }
  *
  * The scripted layer is tried first and wins when it matches, because the
- * answers that matter most here — what deactivation means, who can undo it —
+ * answers that matter most here - what deactivation means, who can undo it -
  * must be identical every time and must not depend on a model being reachable.
  */
 router.post('/chat', chatLimiter, asyncRoute(async (req, res) => {
@@ -200,14 +200,14 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
     await sendEmail({
       to: inbox,
       replyTo: email,
-      subject: `[${query.id}] ${subject} — ${category}`,
+      subject: `[${query.id}] ${subject} - ${category}`,
       html: emailShell(`
         <h2 style="margin-top:0">New support query</h2>
         <table style="border-collapse:collapse;font-size:14px;margin:12px 0">
           <tr><td style="padding:4px 16px 4px 0;color:#6b7280">Reference</td><td style="padding:4px 0"><strong>${escapeHtml(query.id)}</strong></td></tr>
           <tr><td style="padding:4px 16px 4px 0;color:#6b7280">From</td><td style="padding:4px 0">${escapeHtml(name)} &lt;${escapeHtml(email)}&gt;</td></tr>
           <tr><td style="padding:4px 16px 4px 0;color:#6b7280">Category</td><td style="padding:4px 0">${escapeHtml(category)}</td></tr>
-          ${account ? `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Account</td><td style="padding:4px 0">${escapeHtml(account.email)} — ${escapeHtml(account.plan)}, ${escapeHtml(account.accountStatus)}</td></tr>` : ''}
+          ${account ? `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Account</td><td style="padding:4px 0">${escapeHtml(account.email)} - ${escapeHtml(account.plan)}, ${escapeHtml(account.accountStatus)}</td></tr>` : ''}
         </table>
         <p style="white-space:pre-wrap;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px;font-size:14px">${escapeHtml(message)}</p>
         ${transcript.length ? `<p style="color:#6b7280;font-size:13px;margin-top:16px">Assistant transcript attached below:</p>
@@ -219,7 +219,7 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
 
   await sendEmail({
     to: email,
-    subject: `We have your message — ${query.id}`,
+    subject: `We have your message - ${query.id}`,
     html: emailShell(`
       <h2 style="margin-top:0">Thanks, we have it</h2>
       <p>Hi ${escapeHtml(name)},</p>
@@ -237,7 +237,7 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
 }));
 
 /**
- * GET /api/support/queries/:id — the sender checking on their own reference.
+ * GET /api/support/queries/:id - the sender checking on their own reference.
  *
  * Requires the email as well as the reference. The id alone is guessable
  * enough that it should not be a bearer credential for someone else's message.
@@ -261,7 +261,7 @@ router.get('/queries/:id', asyncRoute(async (req, res) => {
 }));
 
 /* ─────────────────────────────────────────────────────────────────────────
- *  Operator side — mounted separately at /api/admin/support so the whole
+ *  Operator side - mounted separately at /api/admin/support so the whole
  *  surface stays behind the admin guard.
  * ───────────────────────────────────────────────────────────────────────── */
 
@@ -329,7 +329,7 @@ adminSupportRouter.post('/queries/:id/reply', asyncRoute(async (req, res) => {
   const result = await sendEmail({
     to: query.email,
     replyTo: env.supportInboxEmail || env.supportEmail,
-    subject: `Re: ${query.subject} — ${query.id}`,
+    subject: `Re: ${query.subject} - ${query.id}`,
     html: emailShell(`
       <h2 style="margin-top:0">${escapeHtml(query.subject)}</h2>
       <p style="white-space:pre-wrap">${escapeHtml(body)}</p>

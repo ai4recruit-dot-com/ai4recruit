@@ -9,6 +9,9 @@ import {
   enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures, requireFeature,
 } from '../middleware/plan.js';
 import { singleFlight } from '../middleware/singleFlight.js';
+import { jdDraftLimiter } from '../middleware/rateLimit.js';
+import { draftFromJobDescription } from '../lib/jdAutofill.js';
+import { LlmNotConfiguredError } from '../lib/llm.js';
 import { normalizeWindow, windowState } from '../lib/assessmentWindow.js';
 import { hasFeature, candidateAllowance, currentPeriod } from '../lib/plans.js';
 import { reviewCandidateRows, summarise, MAX_ROWS } from '../lib/candidateRows.js';
@@ -98,14 +101,14 @@ function assessmentBrief(assessment) {
 
   const rows = [
     ['Format', parts.join(' and ') || 'Technical assessment'],
-    ['Topics', topics.map(t => escapeHtml(t.name)).join(', ') || '—'],
+    ['Topics', topics.map(t => escapeHtml(t.name)).join(', ') || '-'],
     ['Time needed', seconds >= 3600
       ? `about ${Math.floor(seconds / 3600)} hr ${Math.round((seconds % 3600) / 60)} min`
       : `about ${Math.max(1, Math.ceil(seconds / 60))} min`],
     ['Proctoring', assessment.cameraEnabled !== false
-      ? 'Webcam required — snapshots and tab-switching are recorded'
-      : 'No webcam needed — tab-switching and copy/paste are recorded'],
-    ['Attempts', 'One only — you cannot restart once you begin'],
+      ? 'Webcam required - snapshots and tab-switching are recorded'
+      : 'No webcam needed - tab-switching and copy/paste are recorded'],
+    ['Attempts', 'One only - you cannot restart once you begin'],
   ];
 
   return `<table style="border-collapse:collapse;font-size:14px;margin:16px 0">${rows
@@ -130,7 +133,7 @@ const JD_MAX_CHARS = 12000;  // cap on stored/forwarded job-description text
 function shuffle(arr) {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(0, i + 1); // crypto, not Math.random — same rule as the OTP
+    const j = crypto.randomInt(0, i + 1); // crypto, not Math.random - same rule as the OTP
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -161,7 +164,7 @@ function buildChallengeSets(topicName, perSet, numSets) {
  *
  * `varyQuestions` decides how many sets are stored, not just which one is
  * served. Ten sets were kept on every assessment even when nine of them could
- * never be shown — ten times the questions in the document, and a standing
+ * never be shown - ten times the questions in the document, and a standing
  * invitation for something to serve one of the hidden nine by accident. One
  * paper means one set on disk.
  */
@@ -232,12 +235,12 @@ router.post(
   // One generation at a time per account, ahead of the quota check so a
   // request refused for being second never spends (and then refunds) a slot.
   // Generation takes tens of seconds, and a second tab was enough to buy two
-  // assessments — or, on an unlimited plan, to pay for two AI runs — for one
+  // assessments - or, on an unlimited plan, to pay for two AI runs - for one
   // deliberate action.
   singleFlight('assessment-create', {
     ttlSeconds: 180,
     message: 'An assessment is already being generated on this account. '
-      + 'It takes up to a minute — wait for it to finish before starting another.',
+      + 'It takes up to a minute - wait for it to finish before starting another.',
   }),
   requireTopicFeatures,
   enforceAssessmentQuota,
@@ -283,7 +286,7 @@ router.post(
 
   const jd = typeof jobDescription === 'string' ? jobDescription.trim().slice(0, JD_MAX_CHARS) : '';
 
-  // A schedule is a paid feature, but sending no schedule is not — so this
+  // A schedule is a paid feature, but sending no schedule is not - so this
   // refuses only an account that actually asked for one.
   let schedule = null;
   try {
@@ -330,7 +333,7 @@ router.post(
       // Everyone sits the same paper unless the recruiter deliberately asks
       // otherwise. The sets are still generated and stored, so switching this
       // on later costs nothing and an assessment already in flight keeps the
-      // sets it was built with — but only set 0 is served while this is false,
+      // sets it was built with - but only set 0 is served while this is false,
       // which is what makes a single answer key meaningful.
       varyQuestions: varied,
       window: schedule,
@@ -344,6 +347,52 @@ router.post(
   } catch (err) {
     console.error('Question generation error:', err);
     res.status(500).json({ error: `Failed to generate questions: ${err.message}` });
+  }
+});
+
+/**
+ * Read a job description and propose the assessment to build from it.
+ *
+ * Deliberately separate from creation. The recruiter sees the draft, changes
+ * what they disagree with, and only then generates questions - which is the
+ * expensive, slow, irreversible half. Folding the two together would mean a
+ * misread JD costs a full generation run and a spent assessment slot.
+ *
+ * Rate-limited because each call is a model request that nothing else charges
+ * for: without a limit, a loop over one JD is free AI usage on our bill.
+ */
+router.post('/draft-from-jd', jdDraftLimiter, async (req, res) => {
+  try {
+    const draft = await draftFromJobDescription(req.body?.jobDescription, {
+      position: typeof req.body?.position === 'string' ? req.body.position.trim() : '',
+    });
+
+    if (!draft.skills.length) {
+      return res.status(422).json({
+        error: 'No skills could be read from that job description. '
+          + 'It may be mostly about the company rather than the role - add the skills yourself below.',
+        code: 'NO_SKILLS_FOUND',
+        draft,
+      });
+    }
+
+    res.json({ draft });
+  } catch (err) {
+    if (err instanceof LlmNotConfiguredError) {
+      return res.status(503).json({
+        error: 'Automatic reading is unavailable on this deployment. Fill the form in below - '
+          + 'the job description is still used when the questions are generated.',
+        code: 'LLM_NOT_CONFIGURED',
+      });
+    }
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+
+    console.error('[jd-draft]', err);
+    res.status(502).json({
+      error: 'That job description could not be read automatically. Fill the form in below - '
+        + 'the description is still used when the questions are generated.',
+      code: 'JD_DRAFT_FAILED',
+    });
   }
 });
 
@@ -464,7 +513,7 @@ function sendInviteEmail(assessment, invite, recruiterName) {
 
   return sendEmail({
     to: invite.candidateEmail,
-    subject: `You've been invited to complete an assessment — ${assessment.position}`,
+    subject: `You've been invited to complete an assessment - ${assessment.position}`,
     html: emailShell(`
       <h2 style="margin-top:0">Assessment Invitation</h2>
       <p>Hi ${escapeHtml(invite.candidateName)},</p>
@@ -589,7 +638,7 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
       return res.status(403).json({
         error: `That file would invite ${valid.length} candidates but only `
           + `${reservation.remaining} of your monthly allowance ${reservation.remaining === 1 ? 'is' : 'are'} left. `
-          + 'Upgrade for a higher limit, or upload a shorter list — the allowance resets next month.',
+          + 'Upgrade for a higher limit, or upload a shorter list - the allowance resets next month.',
         code: 'CANDIDATE_QUOTA_EXCEEDED',
         usage: { used: reservation.used, limit: reservation.limit, remaining: reservation.remaining, period },
         requested: valid.length,
@@ -699,7 +748,7 @@ function buildAnswerKey(assessment) {
 
   const topics = (assessment.topics || []).map((t, index) => {
     if ((t.type || 'mcq') !== 'mcq') {
-      // A coding topic used to return three fields — id, title, difficulty —
+      // A coding topic used to return three fields - id, title, difficulty -
       // and the panel said the tests were the answer. That is true of the
       // marking but useless to the person doing it: there was nothing to read
       // a candidate's submission against, and the CSV skipped these rows
@@ -852,7 +901,7 @@ router.post('/:id/reports/send', requireFeature('bulk-report'), async (req, res)
       });
     }
 
-    // Sending again is allowed — a candidate who lost the email will ask — but
+    // Sending again is allowed - a candidate who lost the email will ask - but
     // it is deliberate rather than accidental, so a repeat has to say so.
     const resend = req.body?.resend === true;
     const alreadySent = chosen.filter(s => s.reportSentAt);
@@ -880,7 +929,7 @@ router.post('/:id/reports/send', requireFeature('bulk-report'), async (req, res)
         // eslint-disable-next-line no-await-in-loop
         const mail = await sendEmail({
           to: session.candidateEmail,
-          subject: `Your assessment report — ${assessment.position}`,
+          subject: `Your assessment report - ${assessment.position}`,
           replyTo: req.user.email,
           html: emailShell(`
             <h2 style="margin-top:0">Your assessment report</h2>

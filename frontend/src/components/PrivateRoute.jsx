@@ -7,7 +7,7 @@ import { LoadingScreen } from './ui.jsx';
 /**
  * Gates recruiter routes.
  *
- * `isLoggedIn()` only reads the `exp` claim out of the stored token — it cannot
+ * `isLoggedIn()` only reads the `exp` claim out of the stored token - it cannot
  * check the signature, because the signing key lives on the server. On its own
  * that is enough to skip a doomed request, but not enough to gate a route: a
  * hand-written token with a distant `exp` passed the check and the whole
@@ -32,7 +32,7 @@ function verifySession() {
     verifiedToken = token;
     verification = authAPI.me()
       .then(({ user }) => {
-        // The server's view of the account wins — plan changes made elsewhere
+        // The server's view of the account wins - plan changes made elsewhere
         // land here without a sign-out.
         if (user) saveUser(user);
         return true;

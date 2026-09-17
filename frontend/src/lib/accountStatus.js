@@ -2,7 +2,7 @@
 //
 // The rule lives on the server (backend/middleware/accountStatus.js): a
 // deactivated account is read-only, not locked out. It signs in, reads
-// everything it already has, and pays — because paying is what gets it
+// everything it already has, and pays - because paying is what gets it
 // reopened. What it cannot do is create: an assessment, a candidate
 // invitation, an interview link, a topic, a new AI disclosure run.
 //
@@ -10,7 +10,7 @@
 // courtesy: it exists so the interface explains the restriction and stops
 // offering buttons that would 403. The enforcement is the API's. Nothing here
 // grants access, so a stale cache can at worst show a disabled button to
-// someone who has just been reactivated — never the reverse.
+// someone who has just been reactivated - never the reverse.
 
 import { useCallback, useEffect, useState } from 'react';
 import { authAPI } from '../api.js';
@@ -19,7 +19,7 @@ import { getUser, saveUser, isLoggedIn } from './auth.js';
 /** Reasons the server sends back, mapped to what the customer should do next. */
 const REASON_COPY = {
   payment_overdue: {
-    title: 'Account deactivated — payment overdue',
+    title: 'Account deactivated - payment overdue',
     // Paying does not reactivate on its own, and saying otherwise would send
     // someone to Checkout expecting the lock to lift the moment it clears.
     next: 'Settle the outstanding invoice from Billing, then ask us to reactivate the account.',
@@ -39,8 +39,8 @@ const FALLBACK = {
  * Derives the account's state from a stored user record.
  *
  * `subscription` is the snapshot the API has attached to every user payload
- * since the billing cycle landed. A record saved before that — or a payload
- * from an older API build — has no snapshot at all, and is read as active:
+ * since the billing cycle landed. A record saved before that - or a payload
+ * from an older API build - has no snapshot at all, and is read as active:
  * assuming the worst would lock out working accounts on a deploy skew.
  */
 export function accountStatusOf(user = getUser()) {
@@ -50,7 +50,7 @@ export function accountStatusOf(user = getUser()) {
   const copy = (reason && REASON_COPY[reason]) || FALLBACK;
 
   return {
-    /** False when there is no snapshot to read — treat as active, but say so. */
+    /** False when there is no snapshot to read - treat as active, but say so. */
     known: !!snapshot,
     active,
     /** The single flag every screen branches on. */
@@ -68,7 +68,7 @@ export function accountStatusOf(user = getUser()) {
     daysRemaining: snapshot?.daysRemaining ?? null,
     daysOverdue: snapshot?.daysOverdue ?? 0,
     expired: !!snapshot?.expired,
-    /** Expired but still inside the grace window — a warning, not a lockout. */
+    /** Expired but still inside the grace window - a warning, not a lockout. */
     inGrace: !!snapshot?.inGrace,
   };
 }
@@ -94,7 +94,7 @@ function refreshUser({ force = false } = {}) {
       lastFetch = Date.now();
       return user;
     })
-    .catch(() => getUser())   // offline or 401 — the interceptor handles 401
+    .catch(() => getUser())   // offline or 401 - the interceptor handles 401
     .finally(() => { inFlight = null; });
 
   return inFlight;
@@ -125,8 +125,8 @@ export function useAccountStatus() {
  * Opens the help widget from anywhere.
  *
  * The widget owns its own open/closed state and has no props, so rather than
- * lifting that state up — which would mean touching every page that mounts it
- * — it listens for this event. A page with no widget mounted simply has
+ * lifting that state up - which would mean touching every page that mounts it
+ * - it listens for this event. A page with no widget mounted simply has
  * nothing listening, and the caller's fallback (a mailto) still applies.
  */
 export const SUPPORT_OPEN_EVENT = 'ai4recruit:support-open';

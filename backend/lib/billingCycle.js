@@ -2,7 +2,7 @@
 //
 // Plans are sold monthly but nothing in the original billing code ever expired
 // one: an account upgraded once stayed on Growth for good. This module adds the
-// missing half — when the paid period ends, how long the grace window runs, and
+// missing half - when the paid period ends, how long the grace window runs, and
 // at what point the account stops being able to sign in.
 //
 // It is pure: nothing here writes. jobs/dunning.js and the admin routes do the
@@ -31,7 +31,7 @@ function toTime(value) {
 
 const iso = (ms) => new Date(ms).toISOString();
 
-/** One billing cycle after `from` — the date the next payment is due. */
+/** One billing cycle after `from` - the date the next payment is due. */
 export function cycleEndFrom(from = new Date(), cycleDays = env.planCycleDays) {
   const start = toTime(from) ?? Date.now();
   return iso(start + Math.max(1, cycleDays) * DAY_MS);
@@ -41,7 +41,7 @@ export function cycleEndFrom(from = new Date(), cycleDays = env.planCycleDays) {
  * Where this account sits in its billing cycle.
  *
  * A free account has no cycle, so it is never overdue and never suspended for
- * non-payment — the free tier's own quota is what limits it.
+ * non-payment - the free tier's own quota is what limits it.
  *
  * A paid account records planExpiresAt when it pays. Records created before
  * that field existed fall back to one cycle from planActivatedAt; if even that
@@ -108,7 +108,7 @@ export function subscriptionState(user, now = new Date()) {
  *      open until the next run.
  *
  * Reactivation is an admin action either way. The customer cannot pay their way
- * back in on their own — which is the rule the product asked for, and also what
+ * back in on their own - which is the rule the product asked for, and also what
  * stops a renewal from silently reopening an account an operator closed.
  */
 export function accountState(user, now = new Date()) {
@@ -141,7 +141,7 @@ export function accountState(user, now = new Date()) {
       note: null,
       message: messageFor(DEACTIVATION_REASONS.PAYMENT_OVERDUE),
       subscription,
-      // Not yet written to the record — the next sweep will persist it.
+      // Not yet written to the record - the next sweep will persist it.
       derived: true,
     };
   }

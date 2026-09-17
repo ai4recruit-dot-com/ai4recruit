@@ -27,7 +27,7 @@ PASS  submitting inside the grace margin is not late  -> allowance 600 + grace 1
 PASS  an hour over a ten-minute topic IS late
 PASS    and reports how far over  -> 2850
 PASS    along with what it was allowed
-PASS  no recorded start time means no verdict — it cannot be held against them
+PASS  no recorded start time means no verdict - it cannot be held against them
 PASS  no allowance means no verdict
 PASS  a clock that ran backwards is ignored rather than flagged
 

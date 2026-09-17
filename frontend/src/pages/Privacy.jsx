@@ -1,6 +1,6 @@
 // Privacy policy.
 //
-// A public, indexable page — the one part of the site a compliance reviewer,
+// A public, indexable page - the one part of the site a compliance reviewer,
 // a candidate or an app store will look for and expect to find without an
 // account. It carries its own SEO block and the help widget, like the other
 // marketing pages.

@@ -1,13 +1,13 @@
 // The answer key as a PDF.
 //
 // A recruiter marking submissions is usually not at the screen the answers are
-// on — they are on a call, in a room with an interview panel, or reading a
+// on - they are on a call, in a room with an interview panel, or reading a
 // printout next to a candidate's code. So the key has to leave the app, and a
 // CSV is the wrong shape for a coding answer: a forty-line Go function inside
 // one spreadsheet cell is not something anyone reads.
 //
 // PDFKit's built-in Helvetica is WinAnsi-encoded, so every string drawn here
-// goes through pdfSafe() — the same rule that turns a rupee sign into "¹" on an
+// goes through pdfSafe() - the same rule that turns a rupee sign into "¹" on an
 // invoice applies to an em dash or a curly quote in an explanation.
 
 import PDFDocument from 'pdfkit';
@@ -26,7 +26,7 @@ const BRAND = '#1F3AE0';
 const RIGHT = '#0E8A4F';
 const CODE_BG = '#f6f7f9';
 
-/** "Frontend_Developer_answer_key.pdf" — safe as a filename and as a header. */
+/** "Frontend_Developer_answer_key.pdf" - safe as a filename and as a header. */
 export function answerKeyFileName(assessment) {
   const base = String(assessment?.position || 'assessment')
     .replace(/[^A-Za-z0-9]+/g, '_')

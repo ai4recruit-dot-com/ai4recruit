@@ -1,4 +1,4 @@
-// TC-020, TC-021 and TC-030 … TC-050 — OTP, proctoring, AI generation,
+// TC-020, TC-021 and TC-030 … TC-050 - OTP, proctoring, AI generation,
 // reports, billing, offers, interviews and deployment.
 
 import { chainOf, callChain, makeReq } from './harness.mjs';
@@ -19,7 +19,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       expected: 'A wrong code is rejected clearly; an expired code is rejected even if correct.',
       priority: 'Medium',
       type: 'Negative',
-      comments: 'backend/routes/candidate.js — only the HMAC of the code is stored, attempts are capped at 5, '
+      comments: 'backend/routes/candidate.js - only the HMAC of the code is stored, attempts are capped at 5, '
         + 'and an absent record (expired by TTL) is refused before any comparison.',
       async run() {
         const candidate = (await import('../../routes/candidate.js')).default;
@@ -33,7 +33,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           topics: [{ name: 'T', type: 'mcq', timePerQuestion: 60, questionSets: [[]], setCount: 1 }],
         });
 
-        // No code issued yet — stands in for "expired", since the TTL is what
+        // No code issued yet - stands in for "expired", since the TTL is what
         // removes the row.
         const expired = await callChain(verify, makeReq({
           params: { id }, body: { candidateEmail: email, code: '123456' },
@@ -69,7 +69,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       expected: 'Requests beyond the limit are throttled rather than sending unlimited email.',
       priority: 'Medium',
       type: 'Security',
-      comments: 'backend/middleware/rateLimit.js — otpRequestLimiter, 5 per 15 minutes. '
+      comments: 'backend/middleware/rateLimit.js - otpRequestLimiter, 5 per 15 minutes. '
         + 'Store-review addresses get their own larger bucket so a review farm sharing one IP is not throttled.',
       async run() {
         const { rateLimit } = await import('../../middleware/rateLimit.js');
@@ -111,7 +111,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
         const singleFire = /reportViolation\(/.test(cam);
         return { pass: gated && singleFire, detail: `episode gating present: ${gated}` };
       },
-      comments: 'frontend/src/components/ProctorCam.jsx — each check is gated by a sustained streak before it reports.',
+      comments: 'frontend/src/components/ProctorCam.jsx - each check is gated by a sustained streak before it reports.',
     },
 
     {
@@ -129,7 +129,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           detail: 'camera-dark event type present with streak gating',
         };
       },
-      comments: 'frontend/src/components/ProctorCam.jsx — brightness sampled from the video frame.',
+      comments: 'frontend/src/components/ProctorCam.jsx - brightness sampled from the video frame.',
     },
 
     {
@@ -147,7 +147,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           detail: 'both event types present and separately reported',
         };
       },
-      comments: 'frontend/src/components/ProctorCam.jsx — face-api detections; both are streak-gated.',
+      comments: 'frontend/src/components/ProctorCam.jsx - face-api detections; both are streak-gated.',
     },
 
     {
@@ -165,7 +165,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           detail: 'head-deviation is streak-gated rather than per-frame',
         };
       },
-      comments: 'frontend/src/components/ProctorCam.jsx — heuristic from landmark positions, not a true 3D pose.',
+      comments: 'frontend/src/components/ProctorCam.jsx - heuristic from landmark positions, not a true 3D pose.',
     },
 
     /* ── AI question generation ───────────────────────────────────────── */
@@ -177,7 +177,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       expected: 'Malformed ones discarded; the valid subset is still returned.',
       priority: 'Medium',
       type: 'Edge Case',
-      comments: 'backend/questionGenerator.js — each item is validated and rejected individually; '
+      comments: 'backend/questionGenerator.js - each item is validated and rejected individually; '
         + 'the generator retries for the shortfall rather than failing the batch.',
       async run() {
         const gen = await readFile('../../questionGenerator.js', here);
@@ -207,7 +207,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           detail: 'the specific message exists and is warned about on boot',
         };
       },
-      comments: 'backend/lib/llm.js and lib/env.js — named error plus a boot warning listing what to set.',
+      comments: 'backend/lib/llm.js and lib/env.js - named error plus a boot warning listing what to set.',
     },
 
     {
@@ -227,7 +227,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           detail: `Azure branch precedes the Groq branch (${azureAt} < ${groqAt})`,
         };
       },
-      comments: 'backend/lib/llm.js — Azure is tried first and Groq is the fallback.',
+      comments: 'backend/lib/llm.js - Azure is tried first and Groq is the fallback.',
     },
 
     /* ── Reports & fairness ───────────────────────────────────────────── */
@@ -239,7 +239,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       expected: '0%, not NaN and not a crash.',
       priority: 'Low',
       type: 'Edge Case',
-      comments: 'backend/routes/report.js — pct() guards the divisor; frontend/src/components/ScoreCard.jsx does the same.',
+      comments: 'backend/routes/report.js - pct() guards the divisor; frontend/src/components/ScoreCard.jsx does the same.',
       async run() {
         const report = await readFile('../../routes/report.js', here);
         const score = await readFile('../../../frontend/src/components/ScoreCard.jsx', here);
@@ -269,7 +269,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           detail: `threshold declared ${minSample}, and applied ${applied}`,
         };
       },
-      comments: 'backend/biasAudit.js — MIN_SAMPLE = 5 filters a group out before the deviation is considered.',
+      comments: 'backend/biasAudit.js - MIN_SAMPLE = 5 filters a group out before the deviation is considered.',
     },
 
     {
@@ -277,10 +277,10 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       module: 'Reports & Fairness',
       description: 'Fairness/disclosure endpoints enforce recruiter ownership',
       steps: '1. As Recruiter A, fetch Recruiter B\'s fairness report or disclosure PDF by id',
-      expected: '403 — a recruiter cannot read another recruiter\'s assessment data.',
+      expected: '403 - a recruiter cannot read another recruiter\'s assessment data.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/routes/compliance.js and routes/report.js — both compare assessment.recruiterId with req.user.email.',
+      comments: 'backend/routes/compliance.js and routes/report.js - both compare assessment.recruiterId with req.user.email.',
       async run() {
         const compliance = (await import('../../routes/compliance.js')).default;
         const id = `a-${Date.now()}`;
@@ -313,7 +313,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       expected: '400 before any plan change is applied.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/routes/billing.js — signatureMatches() uses crypto.timingSafeEqual and runs before the body is trusted.',
+      comments: 'backend/routes/billing.js - signatureMatches() uses crypto.timingSafeEqual and runs before the body is trusted.',
       async run() {
         const billing = (await import('../../routes/billing.js')).default;
         const chain = chainOf(billing, 'post', '/razorpay/webhook');
@@ -358,7 +358,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
           detail: `upgrade events handled ${upgrades}, cancellation reverts to free ${downgrades}`,
         };
       },
-      comments: 'backend/routes/billing.js — both webhook paths call applyPlanChange; a captured payment also '
+      comments: 'backend/routes/billing.js - both webhook paths call applyPlanChange; a captured payment also '
         + 'goes through finalisePayment for the invoice and the billing period.',
     },
 
@@ -367,10 +367,10 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       module: 'Billing',
       description: 'Checkout rejects an invalid plan value',
       steps: "1. POST with plan='not_a_real_plan'",
-      expected: '400 — only the known plan keys are accepted.',
+      expected: '400 - only the known plan keys are accepted.',
       priority: 'Low',
       type: 'Negative',
-      comments: 'backend/routes/billing.js — requireOneOf() against PAID_PLANS, so an unknown key never reaches the gateway.',
+      comments: 'backend/routes/billing.js - requireOneOf() against PAID_PLANS, so an unknown key never reaches the gateway.',
       async run() {
         const billing = (await import('../../routes/billing.js')).default;
         const email = `bad-${Date.now()}@example.com`;
@@ -390,10 +390,10 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       module: 'Offers',
       description: 'Offer link allows anyone who has the id to view/sign/decline it',
       steps: '1. Create an offer for Candidate A\n2. From a different session with no login, sign or decline it',
-      expected: 'Must be refused — the caller\'s identity has to be established first.',
+      expected: 'Must be refused - the caller\'s identity has to be established first.',
       priority: 'High',
       type: 'Security',
-      priorStatus: 'Open — needs review',
+      priorStatus: 'Open - needs review',
       comments: 'FIXED. New backend/lib/offerIdentity.js; backend/routes/offer.js now requires a one-time code '
         + 'sent to the address on the offer before sign or decline, and refuses the owning recruiter outright '
         + '(lib/viewerRole.js). frontend/src/pages/CandidateOffer.jsx gained the verification step.',
@@ -430,8 +430,8 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       expected: 'The email and PDF render it literally rather than executing it.',
       priority: 'High',
       type: 'Security',
-      priorStatus: 'Open — needs review',
-      comments: 'FIXED. backend/routes/offer.js had no escapeHtml at all — every email template now escapes '
+      priorStatus: 'Open - needs review',
+      comments: 'FIXED. backend/routes/offer.js had no escapeHtml at all - every email template now escapes '
         + 'candidateName, recruiterName, position and companyName. interview.js already escaped. '
         + 'The PDF path uses pdfSafe() instead, which is the right tool there.',
       async run() {
@@ -458,10 +458,10 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       module: 'Offers',
       description: 'Signing an already-signed or already-declined offer is rejected',
       steps: '1. Sign an offer\n2. Sign it again, then decline it',
-      expected: '409 on both — a terminal state cannot be changed.',
+      expected: '409 on both - a terminal state cannot be changed.',
       priority: 'Low',
       type: 'Negative',
-      comments: 'backend/routes/offer.js — status checked after the identity gate, so a verified candidate '
+      comments: 'backend/routes/offer.js - status checked after the identity gate, so a verified candidate '
         + 'still cannot change a decided offer.',
       async run() {
         const { publicOfferRouter } = await import('../../routes/offer.js');
@@ -500,7 +500,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       priority: 'Low',
       type: 'Edge Case',
       priorStatus: 'Not yet executed (report noted only already-signed returned 409)',
-      comments: 'FIXED. backend/routes/offer.js — the decline route now refuses an already-declined offer; '
+      comments: 'FIXED. backend/routes/offer.js - the decline route now refuses an already-declined offer; '
         + 'previously it succeeded a second time and overwrote the original declinedAt.',
       async run() {
         const { publicOfferRouter } = await import('../../routes/offer.js');
@@ -536,7 +536,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       expected: 'Created (201) but neither party is emailed.',
       priority: 'Low',
       type: 'Edge Case',
-      // NOTE — the report's expectation no longer describes intended behaviour.
+      // NOTE - the report's expectation no longer describes intended behaviour.
       // Suppressing the email for an unscheduled room left the candidate with a
       // room they had no link to and no way to enter, so backend/routes/interview.js
       // was deliberately changed to always send. What matters now is that the
@@ -563,7 +563,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
             + `both links issued ${bothLinks}, no bogus date ${noBogusDate}`,
         };
       },
-      comments: 'backend/routes/interview.js — DEVIATION from the report: the email is now always sent, '
+      comments: 'backend/routes/interview.js - DEVIATION from the report: the email is now always sent, '
         + 'because an unscheduled room still needs a link (suppressing it left the candidate locked out). '
         + 'formatSchedule() returns null with no time and the copy falls back to "as soon as you are both '
         + 'ready", so no empty or invalid date is ever rendered. Re-specified, not reverted.',
@@ -574,10 +574,10 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       module: 'Interviews',
       description: 'Interview room JWT cannot be replayed across rooms',
       steps: '1. Get a token for Room A\n2. Use it to join Room B',
-      expected: 'Rejected — the token is scoped to a roomId and a participant role.',
+      expected: 'Rejected - the token is scoped to a roomId and a participant role.',
       priority: 'Medium',
       type: 'Security',
-      comments: 'backend/middleware/auth.js — signInterviewToken() puts roomId and participantRole inside the '
+      comments: 'backend/middleware/auth.js - signInterviewToken() puts roomId and participantRole inside the '
         + 'signature; requireInterviewToken() refuses a mismatched room, a non-interview token and an unknown '
         + 'role. Test rewritten from a source-pattern check, which was reading the wrong file, to a '
         + 'behavioural one.',
@@ -636,7 +636,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
         'A live-hosting fact, not a code path. It depends on the rewrite configured on whatever serves '
         + 'ai4sees.com, which no test in this repo can assert. Verified earlier in this engagement by '
         + 'curl: the path served the parent site, which is why FRONTEND_URL ordering matters.',
-      comments: 'frontend/vercel.json — SPA fallback; DEPLOY-SETTINGS.md records the FRONTEND_URL consequence.',
+      comments: 'frontend/vercel.json - SPA fallback; DEPLOY-SETTINGS.md records the FRONTEND_URL consequence.',
       priorStatus: 'Fixed (earlier engagement)',
     },
 
@@ -660,7 +660,7 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
             + `boot warns about an unverified domain ${warnsUnverified}`,
         };
       },
-      comments: 'backend/mailer.js — EMAIL_FROM drives the header and the default is a real mailbox. '
+      comments: 'backend/mailer.js - EMAIL_FROM drives the header and the default is a real mailbox. '
         + 'The value that actually ships is the host\'s environment variable, so lib/configDoctor.js now '
         + 'warns on boot when the sending domain may not be verified.',
     },

@@ -1,6 +1,6 @@
 // Telling an operator that something needs them.
 //
-// The product deliberately does not let a payment reactivate an account —
+// The product deliberately does not let a payment reactivate an account -
 // only an admin can, so a renewal that nobody notices leaves a paying customer
 // locked in read-only mode until they chase support. That is the gap this
 // closes: the money arriving is the trigger for a human to act, so the money
@@ -28,7 +28,7 @@ const row = (label, value) => `
   </tr>`;
 
 /**
- * "X paid — their account is waiting to be reactivated."
+ * "X paid - their account is waiting to be reactivated."
  *
  * `user` is read after the plan change, so the status in the email is the
  * status the operator will see when they open the panel.
@@ -36,7 +36,7 @@ const row = (label, value) => `
 export async function notifyAdminOfPayment({ user, invoice, plan, renewal = false }) {
   if (!env.paymentNotifyAdmin) return { sent: false, reason: 'disabled' };
   if (!env.adminNotifyEmail) {
-    console.warn('[notify] a payment arrived but ADMIN_NOTIFY_EMAIL is not set — nobody was told');
+    console.warn('[notify] a payment arrived but ADMIN_NOTIFY_EMAIL is not set - nobody was told');
     return { sent: false, reason: 'no_recipient' };
   }
 
@@ -50,11 +50,11 @@ export async function notifyAdminOfPayment({ user, invoice, plan, renewal = fals
   const amount = invoice ? money(invoice.amount, invoice.currency) : null;
 
   const subject = needsReactivation
-    ? `Action needed — ${who} paid and is still deactivated`
-    : `Payment received — ${who}${renewal ? ' (renewal)' : ''}`;
+    ? `Action needed - ${who} paid and is still deactivated`
+    : `Payment received - ${who}${renewal ? ' (renewal)' : ''}`;
 
   const html = emailShell(`
-    <h2 style="margin-top:0">${needsReactivation ? 'Payment received — reactivation needed' : 'Payment received'}</h2>
+    <h2 style="margin-top:0">${needsReactivation ? 'Payment received - reactivation needed' : 'Payment received'}</h2>
 
     ${needsReactivation ? `
       <div style="border:1px solid #f8d6d3;background:#fcedec;border-radius:10px;padding:14px 16px;margin:0 0 18px">
@@ -62,14 +62,14 @@ export async function notifyAdminOfPayment({ user, invoice, plan, renewal = fals
           This account is still deactivated.
         </p>
         <p style="margin:6px 0 0;color:#a62822;font-size:13px;line-height:1.55">
-          Paying does not switch an account back on by design — an administrator does. Until someone
+          Paying does not switch an account back on by design - an administrator does. Until someone
           does, this customer can sign in and read their data but cannot create assessments, invite
           candidates or generate interview links.
         </p>
       </div>` : ''}
 
     <table style="border-collapse:collapse;width:100%;margin-bottom:6px">
-      ${row('Customer', escapeHtml(user?.name || '—'))}
+      ${row('Customer', escapeHtml(user?.name || '-'))}
       ${user?.companyName ? row('Company', escapeHtml(user.companyName)) : ''}
       ${row('Email', `<a href="mailto:${escapeHtml(user?.email || '')}" style="color:#1F3AE0">${escapeHtml(user?.email || '')}</a>`)}
       ${user?.mobile || user?.phone ? row('Mobile', escapeHtml(user.mobile || user.phone)) : ''}

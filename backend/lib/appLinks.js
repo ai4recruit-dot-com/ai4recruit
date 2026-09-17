@@ -13,15 +13,15 @@
 //                 ▼                 ▼
 //            Flutter app         Website
 //
-// Every identifier the app is addressed by — package name, bundle id, custom
-// scheme, store URLs — comes from this server's environment, never from the
+// Every identifier the app is addressed by - package name, bundle id, custom
+// scheme, store URLs - comes from this server's environment, never from the
 // bundle. Shipping a renamed app is then an environment change and a restart,
 // with no rebuild of the web app and no code edit.
 //
 // Nothing here decides on the server which side of the fork a recipient lands
 // on: an email client cannot know what is installed on the device that will
 // eventually open it. The link therefore always points at the website's /open
-// route, and that page — which does run on the device — makes the call, with
+// route, and that page - which does run on the device - makes the call, with
 // an explicit "open in app / continue in browser" choice for the recipient.
 
 import { env, primaryFrontendUrl, appLinksReady } from './env.js';
@@ -118,7 +118,7 @@ export function appLinkConfig() {
 }
 
 /**
- * /.well-known/assetlinks.json — Android Digital Asset Links.
+ * /.well-known/assetlinks.json - Android Digital Asset Links.
  *
  * Serving this from the API means the signing fingerprint is an environment
  * value, so rotating an upload key does not need a frontend deploy. Returns
@@ -139,7 +139,7 @@ export function assetLinks() {
   ];
 }
 
-/** /.well-known/apple-app-site-association — iOS Universal Links. */
+/** /.well-known/apple-app-site-association - iOS Universal Links. */
 export function appleAppSiteAssociation() {
   if (!env.iosBundleId || !env.iosTeamId) return null;
   const appId = `${env.iosTeamId}.${env.iosBundleId}`;

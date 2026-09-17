@@ -4,7 +4,7 @@ import { isTestAccount } from '../lib/testMode.js';
 /**
  * Fixed-window rate limiter backed by Redis so limits hold across restarts and
  * multiple server instances. Applied to auth and candidate verification, which
- * were previously unlimited — a 6-digit code with unlimited guesses is a
+ * were previously unlimited - a 6-digit code with unlimited guesses is a
  * 10-second brute force.
  *
  * Fails open: if Redis is unreachable the request proceeds rather than taking
@@ -61,7 +61,7 @@ function formatWait(seconds) {
  * Runs several limiters in order, so a request has to pass all of them.
  *
  * One key is never enough. A limiter keyed only by IP is beaten by changing
- * IP — a botnet, a proxy pool, a phone toggling airplane mode — and a limiter
+ * IP - a botnet, a proxy pool, a phone toggling airplane mode - and a limiter
  * keyed only by email is beaten by changing email. Each closes the other's
  * hole, so the pair is what actually holds.
  */
@@ -91,8 +91,8 @@ const bodyEmail = (req) => String(req.body?.email || '').trim().toLowerCase() ||
  *
  * Two buckets, because the two attacks are different shapes:
  *
- *   by IP     one machine trying many accounts — credential stuffing
- *   by email  many machines trying one account — a targeted brute force,
+ *   by IP     one machine trying many accounts - credential stuffing
+ *   by email  many machines trying one account - a targeted brute force,
  *             which the IP bucket alone does nothing about
  *
  * The per-IP figure is unchanged, so nothing that passed before fails now.
@@ -116,7 +116,7 @@ export const authLimiter = compose(
  * the one that matters for the database.
  *
  * Every signup writes a row, and rows are the thing an attacker is trying to
- * manufacture. Per-IP alone does not stop that — a thousand addresses at five
+ * manufacture. Per-IP alone does not stop that - a thousand addresses at five
  * an hour is five thousand accounts an hour, which fills the store and buries
  * real customers in noise. A ceiling across ALL signups bounds the damage
  * regardless of how the requests are spread.
@@ -146,7 +146,7 @@ export const signupLimiter = compose(
 // drain one bucket between them and a working app looks broken.
 //
 // The named review addresses therefore get a bucket of their own, keyed by
-// email, plus a much larger ceiling. Keyed separately in both directions — a
+// email, plus a much larger ceiling. Keyed separately in both directions - a
 // tester never eats the allowance a real candidate behind the same NAT needs,
 // and the shared counter never throttles a tester. Everyone else is unchanged.
 const REVIEW_ALLOWANCE = 200;
@@ -173,6 +173,21 @@ export const runCodeLimiter = rateLimit({ name: 'run-code', max: 60, windowSecon
 export const generateLimiter = rateLimit({
   name: 'generate',
   max: 20,
+  windowSeconds: 60 * 60,
+  keyFn: (req) => req.user?.email || clientIp(req),
+});
+
+/**
+ * Reading a job description into a draft form.
+ *
+ * One model call each, charged to us and to nobody else - an account looping
+ * over the same JD is free AI usage on our bill. Looser than generation
+ * because re-reading a JD after editing it is a normal thing to do, and the
+ * call is small and quick.
+ */
+export const jdDraftLimiter = rateLimit({
+  name: 'jd-draft',
+  max: 40,
   windowSeconds: 60 * 60,
   keyFn: (req) => req.user?.email || clientIp(req),
 });

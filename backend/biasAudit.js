@@ -11,13 +11,13 @@
  * Limitations (disclosed):
  *  - Name-based gender inference is ~80% accurate and non-binary-unaware
  *  - Sample sizes < 10 are flagged as "insufficient data"
- *  - Correlation ≠ causation — scores may reflect experience gaps, not AI bias
+ *  - Correlation ≠ causation - scores may reflect experience gaps, not AI bias
  */
 
 const BIAS_THRESHOLD = 0.15; // 15% deviation threshold
 const MIN_SAMPLE = 5;
 
-// Simple heuristic — common name endings (not a full list, intentionally disclosed as approximate)
+// Simple heuristic - common name endings (not a full list, intentionally disclosed as approximate)
 const TYPICALLY_FEMININE = new Set([
   'a','ia','na','ra','sa','ta','la','ma','da','wa','ea',
   'ina','ana','ella','elle','ette','ine','ise','iya',

@@ -12,7 +12,7 @@ import {
 } from './ui.jsx';
 
 // Every recruiter screen previously carried its own bespoke header, so there
-// was no persistent navigation at all — no way to reach pricing, interviews or
+// was no persistent navigation at all - no way to reach pricing, interviews or
 // account settings without typing a URL.
 const NAV = [
   { to: '/recruiter', label: 'Assessments', Icon: ClipboardIcon, end: true },
@@ -28,7 +28,7 @@ export default function AppShell({ title, description, actions, children, wide =
   const navigate = useNavigate();
   const user = getUser();
   const [menuOpen, setMenuOpen] = useState(false);
-  // A deactivated account keeps every screen in this shell — it just cannot
+  // A deactivated account keeps every screen in this shell - it just cannot
   // start anything new, so the one creating control here stops offering.
   const { readOnly } = useAccountStatus();
 
@@ -37,7 +37,7 @@ export default function AppShell({ title, description, actions, children, wide =
   // any page added later without anyone having to remember.
   useSeo({
     title: title || 'Dashboard',
-    description: `${brand.name} — ${brand.tagline}`,
+    description: `${brand.name} - ${brand.tagline}`,
     noindex: true,
   });
 
@@ -59,7 +59,7 @@ export default function AppShell({ title, description, actions, children, wide =
 
   return (
     <div className="min-h-screen bg-paper">
-      {/* Skip link — the first tab stop on every page. */}
+      {/* Skip link - the first tab stop on every page. */}
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-cobalt-600 focus:px-4 focus:py-2 focus:text-sm focus:text-white"
@@ -194,7 +194,7 @@ export default function AppShell({ title, description, actions, children, wide =
  * A deactivated account gets a disabled button rather than a hidden one: the
  * action still exists, it is only paused, and removing it would leave someone
  * hunting for a button that used to be there. The API refuses the POST either
- * way — this is the explanation, not the enforcement.
+ * way - this is the explanation, not the enforcement.
  */
 function NewAssessmentAction({ readOnly, className = '', onNavigate }) {
   if (readOnly) {

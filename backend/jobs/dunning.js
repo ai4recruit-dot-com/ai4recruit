@@ -3,7 +3,7 @@
 // Expiry has to happen even when nobody is looking: an account whose grace
 // window ran out overnight should be suspended by morning, not the next time
 // its owner happens to make a request. This is the background half of the rules
-// in lib/billingCycle.js — the request path evaluates them live, this persists
+// in lib/billingCycle.js - the request path evaluates them live, this persists
 // them and sends the mail that goes with each transition.
 //
 // Deliberately boring: one pass over the customer index on a timer, with every
@@ -39,7 +39,7 @@ function renewalReminderEmail(user, subscription, days) {
       <p>Your <strong>${escapeHtml(subscription.planName)}</strong> subscription runs out on
          <strong>${escapeHtml(when)}</strong>.</p>
       <p>Renewing keeps everything exactly as it is. If the payment is not made, the plan lapses and a
-         ${env.planGraceDays}-day grace period begins — after that the account becomes read-only: you can
+         ${env.planGraceDays}-day grace period begins - after that the account becomes read-only: you can
          still sign in, read everything and pay, but creating assessments, inviting candidates and
          generating interview links stop until an administrator reactivates it.</p>
       ${button(PRICING_URL, 'Renew now →')}
@@ -53,7 +53,7 @@ function graceStartedEmail(user, subscription) {
     day: 'numeric', month: 'long', year: 'numeric',
   });
   return {
-    subject: `Your ${subscription.planName} plan has expired — renew to keep full access`,
+    subject: `Your ${subscription.planName} plan has expired - renew to keep full access`,
     html: emailShell(`
       <h2 style="margin-top:0">Your plan has expired</h2>
       <p>Hi ${escapeHtml(user.name || 'there')},</p>
@@ -96,7 +96,7 @@ function planChangedEmail(user, newPlan) {
 
 function suspendedEmail(user, subscription) {
   return {
-    subject: 'Your account is now read-only — payment overdue',
+    subject: 'Your account is now read-only - payment overdue',
     html: emailShell(`
       <h2 style="margin-top:0">Your account is now read-only</h2>
       <p>Hi ${escapeHtml(user.name || 'there')},</p>
@@ -107,7 +107,7 @@ function suspendedEmail(user, subscription) {
       <p>What is paused until the account is reactivated: creating an assessment, inviting a candidate,
          generating an interview link or an offer, and adding topics.</p>
       ${button(PRICING_URL, 'Pay the outstanding invoice →')}
-      <p>Reactivation itself is done by an administrator — paying does not switch the account back on by
+      <p>Reactivation itself is done by an administrator - paying does not switch the account back on by
          itself. Once the payment is through, write to
          <a href="mailto:${env.supportEmail}" style="color:#1F3AE0">${env.supportEmail}</a> or use the help
          widget on our site and we will reactivate it.</p>
@@ -145,7 +145,7 @@ export async function runDunningSweep({ now = new Date() } = {}) {
       // 0. A downgrade the customer asked for, due now.
       //
       // Scheduled by POST /billing/plan/change so the period they already paid
-      // for is honoured in full — "changes will be reflected in your next
+      // for is honoured in full - "changes will be reflected in your next
       // billing cycle". This is the sweep that makes that true, and it runs
       // before the expiry checks below so an account that downgrades to free
       // is not also chased for a renewal it no longer owes.
@@ -174,7 +174,7 @@ export async function runDunningSweep({ now = new Date() } = {}) {
       const alreadyInactive = user.accountStatus === ACCOUNT_INACTIVE;
       const sent = user.dunning || {};
 
-      // 1. Grace has run out — switch the account off, once.
+      // 1. Grace has run out - switch the account off, once.
       if (state.derived && subscription.shouldSuspend && !alreadyInactive) {
         await store.setAccountStatus(user.email, {
           status: ACCOUNT_INACTIVE,
@@ -187,7 +187,7 @@ export async function runDunningSweep({ now = new Date() } = {}) {
           .catch(e => console.error(`[dunning] suspension email to ${user.email} failed:`, e.message));
         await store.markDunningSent(user.email, 'suspended');
         summary.suspended += 1;
-        console.log(`[dunning] suspended ${user.email} — payment overdue`);
+        console.log(`[dunning] suspended ${user.email} - payment overdue`);
         continue;
       }
 
@@ -230,7 +230,7 @@ let running = false;
 let timer = null;
 
 async function tick() {
-  // A slow pass must never overlap the next one — two sweeps at once would
+  // A slow pass must never overlap the next one - two sweeps at once would
   // race on the same dunning flags and could double-send.
   if (running) return;
   running = true;

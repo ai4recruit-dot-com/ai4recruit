@@ -58,12 +58,12 @@ ${code}
 \`\`\`
 
 TEST RESULTS: ${passedCount}/${totalTests} tests passed
-${testResults.map((t, i) => `Test ${i + 1}: ${t.passed ? 'PASS' : 'FAIL'} — Input: ${t.input} | Expected: ${t.expected} | Got: ${t.actual ?? 'error'}`).join('\n')}
+${testResults.map((t, i) => `Test ${i + 1}: ${t.passed ? 'PASS' : 'FAIL'} - Input: ${t.input} | Expected: ${t.expected} | Got: ${t.actual ?? 'error'}`).join('\n')}
 
 Score this submission on 3 dimensions (0-10 each):
-1. correctness — does it produce correct output for the test cases?
-2. codeQuality — is it readable, well-structured, does it use good naming?
-3. efficiency — is the time/space complexity reasonable?
+1. correctness - does it produce correct output for the test cases?
+2. codeQuality - is it readable, well-structured, does it use good naming?
+3. efficiency - is the time/space complexity reasonable?
 
 Return ONLY valid JSON and nothing else. No preamble, no markdown fences.
 

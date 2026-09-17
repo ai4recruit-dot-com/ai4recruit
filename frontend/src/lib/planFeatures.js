@@ -1,6 +1,6 @@
 // What the signed-in account's plan includes.
 //
-// Used to decide what the interface offers, never what it permits — every one
+// Used to decide what the interface offers, never what it permits - every one
 // of these features is refused server-side as well, and that refusal is the one
 // that counts. Showing a spreadsheet upload to an account that cannot use it
 // and letting it fail on submit is a worse way to learn the same thing.
@@ -29,7 +29,7 @@ function load() {
         return cache;
       })
       .catch(() => {
-        // A plan we could not read must not hide the controls — the server
+        // A plan we could not read must not hide the controls - the server
         // will say no if it means no, and a network blip should not look like
         // a downgrade.
         cache = { plan: null, planName: null, features: null };
@@ -49,7 +49,7 @@ export function refreshPlanFeatures() {
 
 /**
  * `has(feature)` is true when the plan includes it, and true as well when the
- * plan could not be read — see the catch above.
+ * plan could not be read - see the catch above.
  */
 export function usePlanFeatures() {
   const [state, setState] = useState(cache);

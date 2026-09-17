@@ -43,7 +43,7 @@ api.interceptors.response.use(
     const isAdmin = error.config?._admin;
 
     // An expired admin session returns to the admin sign-in, never to the
-    // recruiter one — they are different accounts in different key spaces.
+    // recruiter one - they are different accounts in different key spaces.
     if (status === 401 && isAdmin) {
       clearAdminAuth();
       if (window.location.pathname.startsWith('/admin') && window.location.pathname !== '/admin/login') {
@@ -54,7 +54,7 @@ api.interceptors.response.use(
 
     // Only a recruiter 401 should force a sign-in. Previously any 401 issued a
     // hard redirect to /login, which threw candidates out of a live assessment
-    // — and would now do the same to an interview participant who has no
+    // - and would now do the same to an interview participant who has no
     // account to sign in with.
     if (status === 401 && !isCandidate && !isInterview && !isAdmin) {
       clearAuth();
@@ -69,7 +69,7 @@ api.interceptors.response.use(
 );
 
 /**
- * True when the API answered 404 because the route does not exist — as opposed
+ * True when the API answered 404 because the route does not exist - as opposed
  * to answering 404 because the *thing* does not exist.
  *
  * The distinction matters and is easy to get wrong. "No invoice with that
@@ -86,7 +86,7 @@ export function isEndpointMissing(error) {
   if (error?.response?.status !== 404) return false;
   const body = error.response?.data;
   if (typeof body?.error === 'string') return /no such endpoint/i.test(body.error);
-  // No recognisable app error in the body — a proxy or an older build answered,
+  // No recognisable app error in the body - a proxy or an older build answered,
   // which means the route is not there either.
   return true;
 }
@@ -148,6 +148,14 @@ export const authAPI = {
 export const recruiterAPI = {
   listAssessments: () => api.get('/recruiter/assessments').then(r => r.data),
   createAssessment: (data) => api.post('/recruiter/assessments', data).then(r => r.data),
+  /**
+   * Reads a job description and proposes the form to build from it.
+   *
+   * Separate from createAssessment on purpose: the recruiter reviews the draft
+   * before anything is generated, so a misread JD costs nothing.
+   */
+  draftFromJd: (jobDescription, position) =>
+    api.post('/recruiter/assessments/draft-from-jd', { jobDescription, position }).then(r => r.data),
   getAssessment: (id) => api.get(`/recruiter/assessments/${id}`).then(r => r.data),
   deleteAssessment: (id) => api.delete(`/recruiter/assessments/${id}`).then(r => r.data),
   addTopics: (id, topics) => api.post(`/recruiter/assessments/${id}/topics`, { topics }).then(r => r.data),
@@ -156,7 +164,7 @@ export const recruiterAPI = {
   /**
    * Invite everyone from a parsed spreadsheet.
    *
-   * `candidates` is [{ name, email }] — the file is read in the browser so the
+   * `candidates` is [{ name, email }] - the file is read in the browser so the
    * recruiter sees what is about to be sent before anything goes out.
    */
   inviteBulk: (id, candidates) =>
@@ -165,7 +173,7 @@ export const recruiterAPI = {
   setSchedule: (id, window) =>
     api.patch(`/recruiter/assessments/${id}/schedule`, { window }).then(r => r.data),
   getAnswerKey: (id) => api.get(`/recruiter/assessments/${id}/answer-key`).then(r => r.data),
-  /** The same key as a PDF — the readable form for a coding answer. */
+  /** The same key as a PDF - the readable form for a coding answer. */
   downloadAnswerKey: (id, position) =>
     downloadFile(
       `/recruiter/assessments/${id}/answer-key.pdf`,
@@ -198,7 +206,7 @@ export const candidateOfferAPI = {
    * Identity check before signing.
    *
    * Reading an offer needs only the link, as it always has. Signing one now
-   * needs proof the caller is the invited candidate — a code sent to the
+   * needs proof the caller is the invited candidate - a code sent to the
    * address the offer was issued to, which is the same proof the assessment
    * flow asks for. Without it anyone holding the link could sign on their
    * behalf, and the record would look identical to a real signature.
@@ -236,7 +244,7 @@ export const billingAPI = {
     downloadFile(`/billing/invoices/${encodeURIComponent(id)}/pdf`, `invoice-${id}.pdf`),
 };
 
-// ── Support (public — no session required) ──────────────────────────────
+// ── Support (public - no session required) ──────────────────────────────
 // The help widget lives on the marketing site, in front of the login, because
 // a customer locked out of a deactivated account has no dashboard left to read.
 export const supportAPI = {
@@ -285,7 +293,7 @@ function adminConfig(extra = {}) {
 export const adminAPI = {
   /**
    * Registration is API-only and gated on ADMIN_TOKEN from the server's
-   * environment — there is no screen for it. Included here for completeness and
+   * environment - there is no screen for it. Included here for completeness and
    * for scripted setup; the panel never calls it.
    */
   register: (adminToken, data) =>
@@ -299,7 +307,7 @@ export const adminAPI = {
   configCheck: () => api.get('/admin/config-check', adminConfig()).then(r => r.data),
   admins: () => api.get('/admin/admins', adminConfig()).then(r => r.data),
 
-  /** Paginated, filtered and sorted server-side — see routes/admin.js. */
+  /** Paginated, filtered and sorted server-side - see routes/admin.js. */
   customers: (params = {}) => {
     const query = Object.fromEntries(
       Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
@@ -336,7 +344,7 @@ export const adminAPI = {
       }),
 
   // ── Activation ────────────────────────────────────────────────────────
-  // Reactivating a deactivated account is an operator-only action — there is
+  // Reactivating a deactivated account is an operator-only action - there is
   // no customer-facing equivalent of these two calls anywhere in the product.
   deactivateCustomer: (email, payload = {}) =>
     api.post(`/admin/customers/${encodeURIComponent(email)}/deactivate`, payload, adminConfig()).then(r => r.data),

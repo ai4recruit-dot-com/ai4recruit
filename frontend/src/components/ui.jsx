@@ -155,7 +155,7 @@ export const Input = forwardRef(function Input({ error, className = '', ...rest 
  * password inputs across this app, and a toggle implemented nine times is a
  * toggle that behaves nine slightly different ways.
  *
- * The button is `tabIndex={-1}` deliberately — tabbing out of a password field
+ * The button is `tabIndex={-1}` deliberately - tabbing out of a password field
  * should reach the submit button, not a decoration in between. It stays
  * reachable by pointer and by screen reader, and announces its own state.
  */

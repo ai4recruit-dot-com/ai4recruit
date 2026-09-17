@@ -2,7 +2,7 @@
 //
 // The list is shown with checkboxes rather than a single "send to everyone"
 // button, because "everyone" is rarely what a recruiter means once a round has
-// been running for a week — some of those people already have theirs, and a few
+// been running for a week - some of those people already have theirs, and a few
 // are not people you want to write to again. Anyone already sent is marked and
 // left unticked, so the default action is the safe one.
 
@@ -134,7 +134,7 @@ export default function SendReports({ assessmentId, sessions, onSent, onClose })
               {result.failed > 0 && (
                 <div className="mt-2 space-y-1">
                   {result.results.filter(r => r.status !== 'sent').map(r => (
-                    <p key={r.sessionId} className="text-sm">{r.email} — {r.reason || 'not sent'}</p>
+                    <p key={r.sessionId} className="text-sm">{r.email} - {r.reason || 'not sent'}</p>
                   ))}
                 </div>
               )}

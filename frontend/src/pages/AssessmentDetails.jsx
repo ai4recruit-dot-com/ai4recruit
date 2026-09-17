@@ -10,7 +10,7 @@ import BulkInvite from '../components/BulkInvite.jsx';
 // Rendered inside AppShell so the sidebar, account block, status banner and
 // help widget are the same here as on every other recruiter screen. The
 // heading chips, the invite flow, the topic form and the fairness tab are
-// unchanged — only the page chrome around them moved.
+// unchanged - only the page chrome around them moved.
 
 function ScoreBadge({ score, total }) {
   const pct = total > 0 ? (score / total) * 100 : 0;
@@ -23,6 +23,11 @@ export default function AssessmentDetails() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const justCreated = searchParams.get('created') === '1';
+  // Carried over from the create form, which invites from a spreadsheet the
+  // moment the assessment exists - so the outcome of that send is reported on
+  // the page the recruiter lands on rather than on the form they just left.
+  const invitedCount = Number(searchParams.get('invited')) || 0;
+  const inviteError = searchParams.get('inviteError') || '';
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [addingTopics, setAddingTopics] = useState(false);
@@ -168,8 +173,22 @@ export default function AssessmentDetails() {
           <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-green-700 flex items-center gap-3">
             <span className="text-xl">✅</span>
             <div>
-              <strong>Assessment created successfully!</strong> Share the candidate link below to start inviting candidates.
+              <strong>Assessment created successfully!</strong>{' '}
+              {invitedCount > 0
+                ? `${invitedCount} candidate${invitedCount === 1 ? ' was' : 's were'} invited from your spreadsheet.`
+                : 'Share the candidate link below to start inviting candidates.'}
             </div>
+          </div>
+        )}
+
+        {/* The assessment was created but the spreadsheet invitations were not
+            sent. Said here rather than on the form it was uploaded on, because
+            by then the form is gone and the assessment is what exists. */}
+        {inviteError && (
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+            <strong>The assessment was created, but the invitations were not sent.</strong>
+            <p className="mt-0.5 text-sm">{inviteError}</p>
+            <p className="mt-1 text-sm">Upload the file again below and nobody will be invited twice.</p>
           </div>
         )}
 
@@ -187,14 +206,14 @@ export default function AssessmentDetails() {
             </button>
           </div>
 
-          {/* The list of people already invited stays below either way — this
+          {/* The list of people already invited stays below either way - this
               replaces the form, not the section. */}
           <ReadOnlyNotice action="Inviting candidates" className="mb-4" />
 
           {inviteOpen && !readOnly && (
             <div className="mb-4">
               {/* One at a time, or a whole list. Same section, because they are
-                  the same job — which one you want depends only on how many
+                  the same job - which one you want depends only on how many
                   people you have. */}
               <div className="mb-3 flex gap-1 rounded-lg bg-ink-50 p-1 w-fit">
                 {[
@@ -429,7 +448,7 @@ export default function AssessmentDetails() {
                     <span className="text-2xl">{audit.status === 'clean' ? '✅' : '⚠️'}</span>
                     <div>
                       <p className={`font-semibold ${audit.status === 'clean' ? 'text-green-900' : 'text-yellow-900'}`}>
-                        {audit.status === 'clean' ? 'No significant score disparities detected' : 'Score disparities detected — manual review recommended'}
+                        {audit.status === 'clean' ? 'No significant score disparities detected' : 'Score disparities detected - manual review recommended'}
                       </p>
                       <p className="text-sm text-ink-600 mt-0.5">
                         Overall mean: {audit.overallMean != null ? `${(audit.overallMean * 100).toFixed(1)}%` : 'N/A'} · {audit.totalSessions} completed sessions
@@ -471,7 +490,7 @@ export default function AssessmentDetails() {
                       {audit.topicFlags.map((f, i) => (
                         <div key={i} className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-sm">
                           <span className="font-medium text-yellow-900">{f.topic}</span>
-                          <span className="text-yellow-700"> — {f.group} scored {f.deviation > 0 ? '+' : ''}{(f.deviation * 100).toFixed(1)}% vs topic average (n={f.count})</span>
+                          <span className="text-yellow-700"> - {f.group} scored {f.deviation > 0 ? '+' : ''}{(f.deviation * 100).toFixed(1)}% vs topic average (n={f.count})</span>
                         </div>
                       ))}
                     </div>

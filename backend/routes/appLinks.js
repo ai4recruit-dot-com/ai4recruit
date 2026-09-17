@@ -1,4 +1,4 @@
-// Mobile deep-link configuration — mounted at /api/app-links, plus the two
+// Mobile deep-link configuration - mounted at /api/app-links, plus the two
 // /.well-known documents the mobile platforms fetch.
 //
 // The web app asks this endpoint what the mobile app is called and how to
@@ -56,7 +56,7 @@ router.get('/resolve', (req, res) => {
 export default router;
 
 /* ─────────────────────────────────────────────────────────────────────────
- *  /.well-known — served from the API so the verification material is an
+ *  /.well-known - served from the API so the verification material is an
  *  environment value. Both 404 when nothing is configured: publishing an empty
  *  claim is worse than publishing none, because the platforms cache a failed
  *  verification for a long time.

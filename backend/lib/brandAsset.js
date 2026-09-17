@@ -15,7 +15,7 @@
 //     -> 200  image/png  45511 bytes      (the actual file)
 //
 // So the URL is checked once on boot. If it does not return an image, this
-// server's own copy is used instead — it serves backend/public at its root, so
+// server's own copy is used instead - it serves backend/public at its root, so
 // it is the one origin that is guaranteed to have the file. The configured
 // value still wins whenever it works; it just cannot silently break the logo
 // in every email any more.
@@ -31,7 +31,7 @@ let verified = false;
 
 export const currentLogoUrl = () => activeLogoUrl;
 
-/** This server's own copy — the fallback that cannot be misconfigured. */
+/** This server's own copy - the fallback that cannot be misconfigured. */
 function ownLogoUrl() {
   const origin = (env.publicApiUrl || '').replace(/\/$/, '');
   return origin ? `${origin}/logo.png` : null;
@@ -74,7 +74,7 @@ export async function verifyBrandLogo() {
   const result = await servesAnImage(configured);
 
   if (result.ok) {
-    console.log(`[brand] email logo OK — ${configured}`);
+    console.log(`[brand] email logo OK - ${configured}`);
     return activeLogoUrl;
   }
 
@@ -84,7 +84,7 @@ export async function verifyBrandLogo() {
   console.error(`[brand]   ${result.why}`);
 
   if (!fallback) {
-    console.error('[brand]   No fallback available — set PUBLIC_API_URL so this server can serve its own copy.');
+    console.error('[brand]   No fallback available - set PUBLIC_API_URL so this server can serve its own copy.');
     console.error(`[brand]   Emails will show a broken image until EMAIL_LOGO_URL points at a real image.`);
     console.error('');
     return activeLogoUrl;

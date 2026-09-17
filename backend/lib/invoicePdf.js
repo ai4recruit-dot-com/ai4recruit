@@ -1,8 +1,8 @@
 // Renders a stored invoice record as a PDF.
 //
 // The same document the customer received by email, downloadable later from
-// the billing page or the admin panel. It reads only from the invoice record —
-// never from the live plan catalogue — so re-downloading a two-year-old invoice
+// the billing page or the admin panel. It reads only from the invoice record -
+// never from the live plan catalogue - so re-downloading a two-year-old invoice
 // still shows the price that was actually charged.
 
 import fs from 'fs';
@@ -35,7 +35,7 @@ function formatDate(value) {
 }
 
 /**
- * Streams the invoice into `res`. The caller sets no headers — this owns the
+ * Streams the invoice into `res`. The caller sets no headers - this owns the
  * content type and filename so every download is labelled the same way.
  */
 export function streamInvoicePdf(invoice, res) {

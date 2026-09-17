@@ -12,7 +12,7 @@ export default function QuestionCard({ question, selected, onSelect, disabled })
       <legend className="sr-only">Choose one answer</legend>
       {/* whitespace-pre-wrap keeps the deliberate line breaks a generated
           question sometimes has. On its own it also preserves an over-long
-          token — a snippet, a URL, an identifier — which then runs off the
+          token - a snippet, a URL, an identifier - which then runs off the
           side of a phone. break-words lets exactly those break, and nothing
           else.
 
@@ -53,7 +53,7 @@ export default function QuestionCard({ question, selected, onSelect, disabled })
               </span>
               {/* min-w-0 is the fix, and it is not optional.
                   A flex child defaults to min-width:auto, which means it
-                  refuses to shrink below the width of its own content — so one
+                  refuses to shrink below the width of its own content - so one
                   long option without spaces pushed this row wider than the
                   screen no matter what wrapping the text was allowed. */}
               <span

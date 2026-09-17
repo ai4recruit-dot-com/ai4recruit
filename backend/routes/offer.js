@@ -69,10 +69,10 @@ router.post('/', requireAuth, async (req, res) => {
     const link = smartLink(`/offer/${offer.id}`);
     const emailResult = await sendEmail({
       to: offer.candidateEmail,
-      subject: `Your job offer — ${offer.position}`,
+      subject: `Your job offer - ${offer.position}`,
       // Every interpolated value here is typed by a recruiter and none of it
-      // was escaped, so a candidate name of `<script>…</script>` — or simply a
-      // company called "Smith & Sons" — went into the HTML raw. The first is an
+      // was escaped, so a candidate name of `<script>…</script>` - or simply a
+      // company called "Smith & Sons" - went into the HTML raw. The first is an
       // injection path into an inbox, the second silently mangles the layout.
       // escapeHtml is used for exactly this everywhere else in the codebase;
       // these three routes were the ones that missed it.
@@ -114,7 +114,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 export default router;
 
 // ─────────────────────────────────────────────────────────────
-// PUBLIC candidate-facing offer routes (no auth — token is the id)
+// PUBLIC candidate-facing offer routes (no auth - token is the id)
 // ─────────────────────────────────────────────────────────────
 export const publicOfferRouter = Router();
 
@@ -169,7 +169,7 @@ const offerOtpVerifyLimiter = rateLimit({
  * Candidate: ask for a code.
  *
  * The code is always delivered to the address stored on the offer, never to
- * one supplied here — otherwise this endpoint would forward an offer to any
+ * one supplied here - otherwise this endpoint would forward an offer to any
  * address a stranger typed. The response is identical whether the claimed
  * address matched or not, so it cannot be used to discover who an offer
  * belongs to.
@@ -188,13 +188,13 @@ publicOfferRouter.post('/:id/otp/request', offerOtpRequestLimiter, async (req, r
 
       await sendEmail({
         to,
-        subject: `Your verification code — ${offer.position}`,
+        subject: `Your verification code - ${offer.position}`,
         html: emailShell(`
           <h2 style="margin-top:0">Verify it is you</h2>
           <p>Use this code to sign your offer for <strong>${escapeHtml(offer.position)}</strong>:</p>
           <p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:18px 0">${code}</p>
           <p style="color:#6b7280;font-size:13px">
-            It expires in 10 minutes and can be used once. If you did not ask for it, ignore this email —
+            It expires in 10 minutes and can be used once. If you did not ask for it, ignore this email -
             nothing has been signed.
           </p>
         `),
@@ -271,7 +271,7 @@ publicOfferRouter.post('/:id/sign', async (req, res) => {
     const offer = await store.getOffer(req.params.id);
     if (!offer) return res.status(404).json({ error: 'Offer not found' });
 
-    // The recruiter holds this link too — they created it — and nothing here
+    // The recruiter holds this link too - they created it - and nothing here
     // stopped them signing on the candidate's behalf. The signature record
     // stamps a name, a timestamp and an IP, so a recruiter-signed offer was
     // indistinguishable from a real one.
@@ -291,13 +291,13 @@ publicOfferRouter.post('/:id/sign', async (req, res) => {
 
     // Knowing the link is not the same as being the candidate.
     //
-    // The link is a fine credential for READING an offer — that is the bargain
+    // The link is a fine credential for READING an offer - that is the bargain
     // every e-signature product makes, and the candidate has no account. It is
     // not enough to sign one: the record stamps a name, a timestamp and an
     // IP, so a forwarded or guessed link could produce a signature nobody could
     // tell from the real thing.
     //
-    // The proof is the same one the assessment flow already asks for — a code
+    // The proof is the same one the assessment flow already asks for - a code
     // sent to the address the offer was issued to. See lib/offerIdentity.js.
     if (!(await isOfferVerified(offer))) {
       return res.status(403).json({
@@ -327,7 +327,7 @@ publicOfferRouter.post('/:id/sign', async (req, res) => {
     // Notify recruiter
     await sendEmail({
       to: offer.recruiterId,
-      subject: `✅ ${offer.candidateName} signed the offer — ${offer.position}`,
+      subject: `✅ ${offer.candidateName} signed the offer - ${offer.position}`,
       html: emailShell(`
         <h2 style="margin-top:0">Offer signed</h2>
         <p><strong>${escapeHtml(offer.candidateName)}</strong> has accepted and signed the offer for <strong>${escapeHtml(offer.position)}</strong>.</p>
@@ -362,13 +362,13 @@ publicOfferRouter.post('/:id/decline', async (req, res) => {
 
     // Knowing the link is not the same as being the candidate.
     //
-    // The link is a fine credential for READING an offer — that is the bargain
+    // The link is a fine credential for READING an offer - that is the bargain
     // every e-signature product makes, and the candidate has no account. It is
     // not enough to decline one: the record stamps a name, a timestamp and an
     // IP, so a forwarded or guessed link could produce a signature nobody could
     // tell from the real thing.
     //
-    // The proof is the same one the assessment flow already asks for — a code
+    // The proof is the same one the assessment flow already asks for - a code
     // sent to the address the offer was issued to. See lib/offerIdentity.js.
     if (!(await isOfferVerified(offer))) {
       return res.status(403).json({
@@ -394,7 +394,7 @@ publicOfferRouter.post('/:id/decline', async (req, res) => {
 
     await sendEmail({
       to: offer.recruiterId,
-      subject: `${offer.candidateName} declined the offer — ${offer.position}`,
+      subject: `${offer.candidateName} declined the offer - ${offer.position}`,
       html: emailShell(`
         <h2 style="margin-top:0">Offer declined</h2>
         <p><strong>${escapeHtml(offer.candidateName)}</strong> has declined the offer for <strong>${escapeHtml(offer.position)}</strong>.</p>
@@ -420,7 +420,7 @@ publicOfferRouter.get('/:id/document.pdf', async (req, res) => {
      * The previous version had the same three faults as the candidate report,
      * and they produced exactly the overlap in the signature block:
      *
-     *   · `const sigY = doc.y - 55` — a shape does not move the cursor, so the
+     *   · `const sigY = doc.y - 55` - a shape does not move the cursor, so the
      *     signature was drawn 55 points ABOVE the line it belonged on, printing
      *     over "Candidate signature".
      *   · after positioning that text absolutely, `doc.y + 6` read the cursor

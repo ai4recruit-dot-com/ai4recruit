@@ -139,7 +139,7 @@ export default function TakeCodeChallenge() {
     setSubmitting(true);
     try {
       await candidateAPI.submitCodeChallenge(id, sessionId, topicIndex, submissions);
-      // Move straight on — candidates never see scores.
+      // Move straight on - candidates never see scores.
       handleContinue();
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to submit');
@@ -156,7 +156,7 @@ export default function TakeCodeChallenge() {
       if (codeTopic >= 0) {
         loadTopic(nextIdx + codeTopic);
       } else {
-        // No more code topics — go back to MCQ flow or final
+        // No more code topics - go back to MCQ flow or final
         sessionStorage.removeItem(`session_${id}`);
         sessionStorage.removeItem(`assessment_${id}`);
         setPhase(PHASE.FINAL);
@@ -214,7 +214,7 @@ export default function TakeCodeChallenge() {
             </p>
             <div className="alert alert-info mt-5 text-left">
               <span>
-                The recruiter reviews your submission and follows up with the outcome — scores are not
+                The recruiter reviews your submission and follows up with the outcome - scores are not
                 shown here. You can close this page now.
               </span>
             </div>
@@ -259,7 +259,7 @@ export default function TakeCodeChallenge() {
                   key={i}
                   role="tab"
                   aria-selected={i === challengeIndex}
-                  title={`Challenge ${i + 1}${started ? ' — in progress' : ''}`}
+                  title={`Challenge ${i + 1}${started ? ' - in progress' : ''}`}
                   onClick={() => goToChallenge(i)}
                   className={`rounded px-2.5 py-1 font-mono text-xs transition-colors ${
                     i === challengeIndex

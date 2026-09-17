@@ -6,7 +6,7 @@
  *
  * Covers the findings from the QA report that were actually code defects:
  *
- *   TC-043  offer links had no identity check — anyone with the id could sign
+ *   TC-043  offer links had no identity check - anyone with the id could sign
  *   TC-044  offer emails interpolated candidate text without escaping
  *   TC-046  declining an already-declined offer succeeded twice
  *   race    free-plan assessment quota could be beaten by concurrent requests
@@ -20,7 +20,7 @@ import 'dotenv/config';
 // Unset BEFORE anything imports the mailer: with a key present this suite
 // would post real messages to a real provider while exercising the offer
 // flow. Without one, sendEmail short-circuits to { sent: false } and the test
-// asserts on the OTP store instead — which is a stronger check anyway, because
+// asserts on the OTP store instead - which is a stronger check anyway, because
 // a code that was never issued cannot have been delivered anywhere.
 delete process.env.RESEND_API_KEY;
 
@@ -34,7 +34,7 @@ const check = (label, pass, detail = '') =>
 
 async function expectStatus(label, run, expected) {
   const { status, body } = await run();
-  check(label, status === expected, `HTTP ${status}${body?.error ? ` — ${body.error}` : ''}`);
+  check(label, status === expected, `HTTP ${status}${body?.error ? ` - ${body.error}` : ''}`);
   return { status, body };
 }
 
@@ -66,7 +66,7 @@ store.markVerified = async (email, scope) => { verified.add(`${scope}:${String(e
 store.isVerified = async (email, scope) => verified.has(`${scope}:${String(email).toLowerCase()}`);
 
 // The Upstash client's methods are non-writable own properties, so it cannot
-// be stubbed — and it should not be. The two things below depend on Redis
+// be stubbed - and it should not be. The two things below depend on Redis
 // primitives rather than on JavaScript:
 //
 //   · reserveQuota's atomicity comes from a SET NX lock
@@ -136,7 +136,7 @@ const OFFER_ID = `offer-${RUN}`;
 const SECOND_OFFER_ID = `offer2-${RUN}`;
 
 /* ══════════════════════════════════════════════════════════════════════
-   TC-043 — an offer can only be signed by the invited candidate
+   TC-043 - an offer can only be signed by the invited candidate
    ══════════════════════════════════════════════════════════════════════ */
 group('TC-043 offer identity');
 
@@ -215,7 +215,7 @@ await expectStatus(
 
 // The right code verifies, and only then can she sign.
 // The issued code is genuinely random and only its hash is stored, which is
-// the point — so the test cannot read it back. It substitutes the hash of a
+// the point - so the test cannot read it back. It substitutes the hash of a
 // code it does know, which exercises the same comparison path.
 const stored = otps.get(`${offerScope(OFFER_ID)}:asha@example.com`);
 const goodCode = '424242';
@@ -242,7 +242,7 @@ await expectStatus(
 check('the offer is now signed', offers.get(OFFER_ID).status === 'signed');
 
 /* ══════════════════════════════════════════════════════════════════════
-   TC-045 / TC-046 — terminal states are terminal
+   TC-045 / TC-046 - terminal states are terminal
    ══════════════════════════════════════════════════════════════════════ */
 group('TC-045/046 terminal states');
 
@@ -258,7 +258,7 @@ await expectStatus('declining an already-declined offer is refused (was allowed 
   () => callChain(declineChain, makeReq({ params: { id: SECOND_OFFER_ID } })), 409);
 
 /* ══════════════════════════════════════════════════════════════════════
-   TC-044 — candidate text is escaped in emails
+   TC-044 - candidate text is escaped in emails
    ══════════════════════════════════════════════════════════════════════ */
 group('TC-044 email escaping');
 
@@ -285,7 +285,7 @@ check('escapeHtml survives an ampersand in a company name',
   escapeHtml('Smith & Sons').includes('&amp;'));
 
 /* ══════════════════════════════════════════════════════════════════════
-   Quota race — the reservation is atomic
+   Quota race - the reservation is atomic
    ══════════════════════════════════════════════════════════════════════ */
 group('Quota race condition');
 
@@ -340,7 +340,7 @@ check('an unlimited plan grants every concurrent request',
 store.getUser = stubbedGetUser;
 
 /* ══════════════════════════════════════════════════════════════════════
-   Rate limiting — keyed by more than the IP
+   Rate limiting - keyed by more than the IP
    ══════════════════════════════════════════════════════════════════════ */
 group('Rate limiting');
 
@@ -360,7 +360,7 @@ check('reset is limited by the token being guessed', authSrc.includes("name: 'pw
 
 // Behavioural: the composed limiter really does stop at the tighter bucket.
 // Counting is INCR + EXPIRE in Redis, so this runs against the real thing with
-// a name unique to this run — otherwise a second run would inherit the first
+// a name unique to this run - otherwise a second run would inherit the first
 // run's counters and every request would already be over the limit.
 const { rateLimit, compose } = await import('../middleware/rateLimit.js');
 const IP_BUCKET = `t-ip-${RUN}`;

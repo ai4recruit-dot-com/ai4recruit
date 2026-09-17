@@ -1,7 +1,7 @@
 // Renders the executed register as a PDF laid out like the original QA report.
 //
 // PDFKit's built-in Helvetica is WinAnsi-encoded, so every string drawn here
-// goes through pdfSafe() — the same rule that turned the rupee sign into "¹" on
+// goes through pdfSafe() - the same rule that turned the rupee sign into "¹" on
 // invoices applies to an em dash or a curly quote in a comment.
 
 import PDFDocument from 'pdfkit';
@@ -26,15 +26,15 @@ const COLS = [
   { key: 'expected', label: 'Expected Result', w: 118 },
   { key: 'priority', label: 'Priority', w: 42 },
   { key: 'type', label: 'Type', w: 46 },
-  { key: 'comments', label: 'Comments — files changed', w: 132 },
+  { key: 'comments', label: 'Comments - files changed', w: 132 },
   { key: 'resolution', label: 'Resolution / Status', w: 82 },
 ];
 
 const PRIORITY_BG = { High: '#FCEDEC', Medium: '#FDF5E3', Low: '#E8F6EE' };
 const OUTCOME = {
-  pass: { label: 'Executed — PASS', colour: '#0E8A4F' },
-  fail: { label: 'Executed — FAIL', colour: '#D0342C' },
-  error: { label: 'Executed — ERROR', colour: '#D0342C' },
+  pass: { label: 'Executed - PASS', colour: '#0E8A4F' },
+  fail: { label: 'Executed - FAIL', colour: '#D0342C' },
+  error: { label: 'Executed - ERROR', colour: '#D0342C' },
   manual: { label: 'Manual verification', colour: '#B47800' },
 };
 

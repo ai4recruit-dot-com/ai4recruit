@@ -26,7 +26,7 @@ export function getUser() {
   }
 }
 
-/** Reads the exp claim without verifying — enough to avoid a doomed request. */
+/** Reads the exp claim without verifying - enough to avoid a doomed request. */
 export function isTokenExpired(token = getToken()) {
   if (!token) return true;
   try {
@@ -50,7 +50,7 @@ export function saveAuth(token, user) {
     localStorage.setItem(storageKeys.user, JSON.stringify(user));
     localStorage.removeItem(LEGACY_TOKEN);
     localStorage.removeItem(LEGACY_USER);
-  } catch { /* storage unavailable (private mode) — session stays in memory */ }
+  } catch { /* storage unavailable (private mode) - session stays in memory */ }
 }
 
 export function saveUser(user) {

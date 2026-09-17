@@ -278,7 +278,7 @@ export async function chat({
       if (typeof content === 'string' && content.trim()) return content;
 
       // A reasoning model that spends its whole budget thinking returns an
-      // empty message with finish_reason "length" — say so plainly rather than
+      // empty message with finish_reason "length" - say so plainly rather than
       // reporting a generic parse failure.
       const finish = data?.choices?.[0]?.finish_reason;
       lastError = new Error(
@@ -338,7 +338,7 @@ function describeProviderError(provider, status, detail) {
   if (status === 404) {
     return provider === 'azure'
       ? `Azure OpenAI returned 404. The deployment name in AZURE_OPENAI_MODEL must match a deployment that exists on this resource, and AZURE_OPENAI_ENDPOINT must be the resource endpoint. Details: ${message}`
-      : `Groq returned 404 — the model name may be wrong. Details: ${message}`;
+      : `Groq returned 404 - the model name may be wrong. Details: ${message}`;
   }
   if (status === 429) {
     return `${label} rate limit reached. Wait a moment and try again.`;

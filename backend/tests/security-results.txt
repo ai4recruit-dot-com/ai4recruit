@@ -1,19 +1,19 @@
 
 ── TC-043 offer identity ──
-PASS  a stranger holding the link cannot sign  -> HTTP 403 — Verify your email before you sign this offer. Request a code and enter it to confirm it is you.
-PASS  a stranger holding the link cannot decline  -> HTTP 403 — Verify your email before you decline this offer. Request a code and enter it to confirm it is you.
+PASS  a stranger holding the link cannot sign  -> HTTP 403 - Verify your email before you sign this offer. Request a code and enter it to confirm it is you.
+PASS  a stranger holding the link cannot decline  -> HTTP 403 - Verify your email before you decline this offer. Request a code and enter it to confirm it is you.
 PASS  the offer is untouched after both attempts  -> sent
 PASS  no code is minted for an address that is not on the offer
 PASS  and the response does not reveal that the address was wrong  -> HTTP 200
 PASS  a code IS minted for the invited address
-PASS  a wrong code is refused  -> HTTP 401 — That code is not correct.
+PASS  a wrong code is refused  -> HTTP 401 - That code is not correct.
 PASS  the correct code verifies  -> HTTP 200
 PASS  the verified candidate can now sign  -> HTTP 200
 PASS  the offer is now signed
 
 ── TC-045/046 terminal states ──
-PASS  signing an already-signed offer is refused  -> HTTP 409 — This offer has already been signed
-PASS  declining an already-declined offer is refused (was allowed twice)  -> HTTP 409 — This offer was already declined
+PASS  signing an already-signed offer is refused  -> HTTP 409 - This offer has already been signed
+PASS  declining an already-declined offer is refused (was allowed twice)  -> HTTP 409 - This offer was already declined
 
 ── TC-044 email escaping ──
 PASS  offer.js has email templates to check  -> 4 found

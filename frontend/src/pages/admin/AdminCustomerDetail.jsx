@@ -8,7 +8,7 @@ import { Modal, Button, Field, Input, Textarea } from '../../components/ui.jsx';
  * One customer in full.
  *
  * Everything here is about the recruiter and their company. Their assessments
- * appear as titles and counts, and candidates only as numbers — the people a
+ * appear as titles and counts, and candidates only as numbers - the people a
  * customer is interviewing are the customer's data, not ours to browse.
  */
 
@@ -56,7 +56,7 @@ const dateTime = (iso) =>
   iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
 
 const shortDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 
 const money = (paise) => `₹${((Number(paise) || 0) / 100).toLocaleString('en-IN')}`;
 
@@ -148,7 +148,7 @@ function StatusPanel({ customer, history, onChanged }) {
                         : ''}
                       {customer.inGrace ? ' · in grace period' : ''}
                     </>
-                  : 'Free plan — never suspended for non-payment.'}
+                  : 'Free plan - never suspended for non-payment.'}
               </p>
             ) : (
               <p className="text-xs text-red-700">
@@ -520,7 +520,7 @@ export default function AdminCustomerDetail() {
           </div>
 
           {/* Every payment this customer has made. The ledger, not a
-              projection — this is what actually cleared.
+              projection - this is what actually cleared.
 
               `payments` is absent entirely on an API that predates the ledger,
               so it is normalised to an empty one rather than read blind: this
@@ -589,12 +589,12 @@ export default function AdminCustomerDetail() {
             )}
           </div>
 
-          {/* What they have built. Counts only — no candidate identities. */}
+          {/* What they have built. Counts only - no candidate identities. */}
           <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-ink-200">
               <h3 className="text-sm font-semibold text-ink-900">Recent assessments</h3>
               <p className="text-xs text-ink-500 mt-0.5">
-                Titles and counts only — candidate details belong to the customer
+                Titles and counts only - candidate details belong to the customer
               </p>
             </div>
 

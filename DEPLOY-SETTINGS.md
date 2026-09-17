@@ -1,7 +1,7 @@
 # Deployment settings that are not in the repo
 
 `backend/.env` and `frontend/.env` are both git-ignored. Editing them changes
-your laptop and nothing else — a deployed server reads its own environment from
+your laptop and nothing else - a deployed server reads its own environment from
 its host's dashboard.
 
 That single fact is behind most of what has looked like a bug:
@@ -33,7 +33,7 @@ PUBLIC_API_URL=https://skill-asessment-backend.onrender.com
 ```
 
 The old value pointed at `https://www.ai4sees.com/Ai4see-logo-CFFvlTlG.png`.
-That URL returns **HTML, not an image** — the site there is a single-page app
+That URL returns **HTML, not an image** - the site there is a single-page app
 whose catch-all answers every path with its own shell. That is exactly why the
 logo never appeared.
 
@@ -45,7 +45,7 @@ $ curl -sI https://skill-asessment-backend.onrender.com/logo.png
 200  image/png  45511 bytes
 ```
 
-### 2. Where emailed links land — the important one
+### 2. Where emailed links land - the important one
 
 ```
 FRONTEND_URL=https://skill-asessment.vercel.app,https://www.ai4sees.com/ai4recruit,https://www.ai4sees.com,http://localhost:3000
@@ -60,7 +60,7 @@ $ curl -s https://www.ai4sees.com/ai4recruit/assess/abc-123 | grep title
 <title>AI4SEES - AI & ML Powered Business Solutions</title>     ← the parent site
 
 $ curl -s https://skill-asessment.vercel.app/assess/abc-123 | grep title
-<title>AI4RECRUIT — Technical hiring assessments you can defend</title>  ← this app
+<title>AI4RECRUIT - Technical hiring assessments you can defend</title>  ← this app
 ```
 
 Every assessment invitation, interview link and offer link sent so far has
@@ -68,8 +68,8 @@ landed on the AI4SEES marketing page instead of the assessment.
 
 Two ways to fix it, and you only need one:
 
-- **Quick** — put the Vercel origin first, as above. Links work immediately.
-- **Proper** — make `www.ai4sees.com/ai4recruit/*` proxy to the Vercel
+- **Quick** - put the Vercel origin first, as above. Links work immediately.
+- **Proper** - make `www.ai4sees.com/ai4recruit/*` proxy to the Vercel
   deployment, then keep it first. This is the better long-term answer and it
   also fixes the SEO score, because the audited URL would finally be this app.
   It needs a rewrite on whatever hosts `www.ai4sees.com`, plus building this app
@@ -83,7 +83,7 @@ Two ways to fix it, and you only need one:
 APP_LINKS_ENABLED=true
 ```
 
-That is the whole change. Everything else it needs is already set on the server —
+That is the whole change. Everything else it needs is already set on the server -
 verified live:
 
 ```
@@ -116,7 +116,7 @@ TEST_OTP=123456
 
 Only the addresses in `TEST_EMAILS` get the fixed code. Every other candidate
 keeps the random `crypto.randomInt` code, so this cannot weaken real
-verification. **Set `TEST_MODE_ENABLED=false` once the review has passed** — the
+verification. **Set `TEST_MODE_ENABLED=false` once the review has passed** - the
 server warns about it on every boot until you do.
 
 ### 5. Invoice identity
@@ -136,7 +136,7 @@ Blank GSTIN means what we issue is a receipt, not a tax invoice.
 ADMIN_NOTIFY_EMAIL=ai4recruit@ai4sees.com
 ```
 
-Paying does not reactivate an account — an admin does. Without this, nobody is
+Paying does not reactivate an account - an admin does. Without this, nobody is
 told the money arrived and a paying customer stays read-only.
 
 ---
@@ -169,6 +169,6 @@ Regenerate the accounts and the reviewer instructions at any time:
 npm run seed:test-accounts
 ```
 
-It is safe to re-run — every write is an upsert, and a reviewer part-way through
+It is safe to re-run - every write is an upsert, and a reviewer part-way through
 an attempt is not reset. It prints exactly what to paste into the Play Console
 listing, and warns you if `TEST_MODE_ENABLED` is not actually on yet.

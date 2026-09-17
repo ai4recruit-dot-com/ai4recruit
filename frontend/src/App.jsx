@@ -33,7 +33,7 @@ const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Billing = lazy(() => import('./pages/Billing.jsx'));
 const Pricing = lazy(() => import('./pages/Pricing.jsx'));
 // The fork an emailed link lands on: the mobile app when it is installed, the
-// website when it is not. Eager would be wrong — most visitors never see it —
+// website when it is not. Eager would be wrong - most visitors never see it -
 // but it is small, so the chunk lands fast.
 const OpenInApp = lazy(() => import('./pages/OpenInApp.jsx'));
 const CandidateHome = lazy(() => import('./pages/CandidateHome.jsx'));
@@ -41,7 +41,7 @@ const TakeAssessment = lazy(() => import('./pages/TakeAssessment.jsx'));
 const TakeCodeChallenge = lazy(() => import('./pages/TakeCodeChallenge.jsx'));
 const CandidateOffer = lazy(() => import('./pages/CandidateOffer.jsx'));
 
-// Admin panel. Its own auth, its own storage keys, its own shell — an operator
+// Admin panel. Its own auth, its own storage keys, its own shell - an operator
 // signing in here does not touch a recruiter session in the same browser.
 const AdminLogin = lazy(() => import('./pages/admin/AdminLogin.jsx'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard.jsx'));
@@ -68,7 +68,7 @@ export default function App() {
           <EmbedRouteSync />
           <Suspense fallback={<LoadingScreen />}>
             <Routes>
-              {/* Public. "/" is now a real landing page — it previously
+              {/* Public. "/" is now a real landing page - it previously
                   redirected to /recruiter, which redirected to /login, so a
                   logged-out visitor could never reach marketing or pricing. */}
               <Route path="/" element={<Landing />} />
@@ -92,13 +92,13 @@ export default function App() {
               <Route path="/recruiter/billing" element={guarded(<Billing />)} />
               <Route path="/recruiter/settings" element={guarded(<Settings />)} />
 
-              {/* Candidate — public by design, reached from an emailed link */}
+              {/* Candidate - public by design, reached from an emailed link */}
               <Route path="/assess/:id" element={<CandidateHome />} />
               <Route path="/assess/:id/take" element={<TakeAssessment />} />
               <Route path="/assess/:id/code" element={<TakeCodeChallenge />} />
               <Route path="/offer/:id" element={<CandidateOffer />} />
 
-              {/* Interview room — both participants join by link */}
+              {/* Interview room - both participants join by link */}
               <Route path="/interview/:roomId" element={<InterviewRoom />} />
 
               {/* The emailed-link fork. Public and unguarded by necessity: it
@@ -107,7 +107,7 @@ export default function App() {
               <Route path="/open" element={<OpenInApp />} />
 
               {/* Admin panel. AdminShell is the guard, so these are declared
-                  without a wrapper — an unauthenticated visit renders the
+                  without a wrapper - an unauthenticated visit renders the
                   session check and redirects to /admin/login. There is no
                   registration route: admins are created through the API with
                   the server's ADMIN_TOKEN. */}

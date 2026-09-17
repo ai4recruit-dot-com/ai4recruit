@@ -42,7 +42,7 @@ const planChangeLimiter = rateLimit({
 /**
  * Razorpay's SDK rejects with `{ statusCode, error: { description } }` rather
  * than an Error, so an unwrapped failure reached the central handler as a bare
- * 500 "Internal server error" — which tells the recruiter nothing and the
+ * 500 "Internal server error" - which tells the recruiter nothing and the
  * operator less. Bad credentials in particular are worth naming: the
  * integration is fine, the keys are not.
  */
@@ -57,7 +57,7 @@ async function razorpayCall(label, fn) {
     if (status === 401) {
       throw new HttpError(503,
         'The payment gateway rejected our credentials, so checkout is unavailable. ' +
-        'Check RAZORPAY_API_KEY and RAZORPAY_API_SECRET on the API — the secret must be the one issued with that key id.',
+        'Check RAZORPAY_API_KEY and RAZORPAY_API_SECRET on the API - the secret must be the one issued with that key id.',
         { code: 'BILLING_CREDENTIALS_REJECTED' });
     }
     if (status === 400) {
@@ -98,14 +98,14 @@ function publicInvoice(invoice) {
 /**
  * Everything that happens after money has definitely moved.
  *
- * The plan change itself is left where it was — this runs alongside it and adds
+ * The plan change itself is left where it was - this runs alongside it and adds
  * the two things a payment used to leave undone: it starts the clock on the
  * paid period (so the subscription can actually expire), and it produces the
  * invoice, emails it with the PDF attached, and files it in the ledger the
  * admin panel reads.
  *
  * Shared by the browser's verify call and the gateway webhook, because whichever
- * arrives first is the one that has to send the invoice — and the single-use
+ * arrives first is the one that has to send the invoice - and the single-use
  * payment claim upstream guarantees only one of them gets here per payment.
  */
 async function finalisePayment({ email, plan, amount, currency, paymentId, orderId, provider = 'razorpay' }) {
@@ -115,7 +115,7 @@ async function finalisePayment({ email, plan, amount, currency, paymentId, order
   // Read after the plan change so the invoice records the plan actually held.
   const user = await store.getUser(email);
   if (!user) {
-    console.error(`[billing] cannot invoice ${email} — account not found`);
+    console.error(`[billing] cannot invoice ${email} - account not found`);
     return null;
   }
 
@@ -155,7 +155,7 @@ async function finalisePayment({ email, plan, amount, currency, paymentId, order
 
   sendEmail({
     to: email,
-    subject: `Invoice ${invoice.id} — ${invoice.line.planName} plan`,
+    subject: `Invoice ${invoice.id} - ${invoice.line.planName} plan`,
     html: emailShell(invoiceEmailHtml(invoice, {
       billingUrl: `${primaryFrontendUrl}/recruiter/billing`,
       hasAttachment: !!attachments,
@@ -205,7 +205,7 @@ async function finalisePayment({ email, plan, amount, currency, paymentId, order
 // ── Public plan catalogue ────────────────────────────────────────────────
 // The pricing page reads amounts from here rather than hard-coding them, so a
 // price change cannot leave the marketing copy and the actual charge
-// disagreeing. The key id is publishable — Checkout needs it in the browser.
+// disagreeing. The key id is publishable - Checkout needs it in the browser.
 router.get('/plans', (req, res) => {
   res.json({
     provider: razorpay ? 'razorpay' : null,
@@ -269,7 +269,7 @@ router.get('/invoices', requireAuth, asyncRoute(async (req, res) => {
 
 router.get('/invoices/:id', requireAuth, asyncRoute(async (req, res) => {
   const invoice = await store.getInvoice(String(req.params.id || '').trim().toUpperCase());
-  // Same 404 whether it does not exist or belongs to someone else — an invoice
+  // Same 404 whether it does not exist or belongs to someone else - an invoice
   // number should not confirm another customer's payment.
   if (!invoice || invoice.recruiterEmail !== req.user.email) {
     return res.status(404).json({ error: 'No invoice with that number on this account.' });
@@ -304,7 +304,7 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
 
   // "You are already on the Growth plan" is the right answer to an upgrade and
   // the wrong one to a renewal. Plans are sold monthly, so the same plan has to
-  // be buyable again once its period has ended — otherwise the only account
+  // be buyable again once its period has ended - otherwise the only account
   // that cannot pay is the one that owes money, and a lapsed customer is stuck
   // behind a 409 with no way to settle it.
   //
@@ -324,7 +324,7 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
   // Swapping one paid plan for another cannot be bought mid-cycle either.
   //
   // Blocking it in /plan/change and leaving it purchasable here would be no
-  // block at all — the customer would simply pay and land on the new plan on
+  // block at all - the customer would simply pay and land on the new plan on
   // day 20 with the month's candidate allowance already half spent, which is
   // exactly the state the boundary rule exists to prevent. Both doors have to
   // agree, so this one points at the other.
@@ -337,7 +337,7 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
       : 'the end of your current period';
     return res.status(409).json({
       error: `You are on ${PLANS[planOf(user).id].name} until ${when}. `
-        + `A switch to ${PLANS[plan].name} takes effect from your next billing cycle — `
+        + `A switch to ${PLANS[plan].name} takes effect from your next billing cycle - `
         + 'schedule it and your next payment will be for that plan.',
       code: 'PLAN_CHANGE_NEXT_CYCLE',
       effectiveAt: state.expiresAt || null,
@@ -378,7 +378,7 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
     planName: definition.name,
     // True when this order renews the plan the account already holds rather
     // than moving it to a new one. Renewing extends the period; it does not
-    // reactivate a deactivated account — that stays an operator action.
+    // reactivate a deactivated account - that stays an operator action.
     renewal: renewing,
     // Prefills Checkout so the payer does not retype what we already know.
     customer: { name: user.name, email: user.email },
@@ -561,7 +561,7 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
     });
   }
 
-  // Joining a paid plan is a purchase, not a preference — it goes through
+  // Joining a paid plan is a purchase, not a preference - it goes through
   // Razorpay, and lands the moment the payment does.
   if (target !== 'free' && planOf(user).id === 'free') {
     return res.status(402).json({
@@ -575,7 +575,7 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
    * Leaving a paid plan for the free one happens straight away.
    *
    * Free's three assessments are a LIFETIME allowance rather than a monthly
-   * one, so there is no half-spent month to reconcile — which is why this is
+   * one, so there is no half-spent month to reconcile - which is why this is
    * the one change that does not have to wait. planChangeCheck has already
    * refused it if none of those three are left.
    */
@@ -660,7 +660,7 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
     effectiveAt,
     scheduled: true,
     message: `You will move to the ${PLANS[target].name} plan on ${when}. `
-      + `Until then nothing changes — you keep the ${PLANS[planOf(updated).id].name} plan you have paid for.`,
+      + `Until then nothing changes - you keep the ${PLANS[planOf(updated).id].name} plan you have paid for.`,
     ...usageSnapshot(updated),
   });
 }));

@@ -43,8 +43,8 @@ function hashesMatch(a, b) {
 
 /**
  * Each email may attempt an assessment only once. A session is created the
- * moment a candidate starts, so the presence of *any* session for this email —
- * whether still in progress or already completed — means the attempt is used
+ * moment a candidate starts, so the presence of *any* session for this email -
+ * whether still in progress or already completed - means the attempt is used
  * up. Returns the matching session, or null if this email has not started.
  */
 function findAttempt(assessment, email) {
@@ -78,7 +78,7 @@ const NOT_INVITED_MESSAGE =
 // ── Question sets ──
 // An assessment stores its questions once. Unless the recruiter has explicitly
 // asked for variation, every candidate is served the first set and nothing
-// else — so the paper in the database is the paper people sit, and one answer
+// else - so the paper in the database is the paper people sit, and one answer
 // key is true of all of them.
 function assessmentSetCount(assessment) {
   if (Number.isInteger(assessment.setCount) && assessment.setCount > 0) return assessment.setCount;
@@ -93,8 +93,8 @@ function assessmentSetCount(assessment) {
  *
  * The assessment decides, not the session. Sessions carry a `setIndex` that was
  * picked at random when they were created, and honouring it was not enough:
- * anyone who had already started — or who started before the assessment was
- * switched to a single paper — kept whichever set they were handed, so two
+ * anyone who had already started - or who started before the assessment was
+ * switched to a single paper - kept whichever set they were handed, so two
  * candidates on the same assessment still answered different questions and
  * their scores measured different things.
  *
@@ -133,7 +133,7 @@ function topicChallenges(topic, setIndex) {
  *
  * There is no background job doing this, deliberately. A sweep is another thing
  * to run, to monitor and to get wrong, and it would still have to be repeated
- * here in case it ran late — a candidate must never be able to keep answering
+ * here in case it ran late - a candidate must never be able to keep answering
  * past the close just because a worker was behind. Closing on contact makes the
  * next request the candidate makes the thing that ends their attempt, which is
  * both immediate and impossible to miss.
@@ -243,7 +243,7 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
       return res.status(403).json({ error: NOT_INVITED_MESSAGE, notInvited: true });
     }
 
-    // One attempt per email — tell a returning candidate up front, before they
+    // One attempt per email - tell a returning candidate up front, before they
     // spend a code verifying. Session start enforces this authoritatively too.
     const prior = findAttempt(assessment, email);
     if (prior) {
@@ -260,7 +260,7 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
     // must never generate an authentication credential.
     //
     // fixedOtpFor() returns a code only for the handful of addresses named in
-    // TEST_EMAILS while TEST_MODE_ENABLED is on — the store-reviewer accounts,
+    // TEST_EMAILS while TEST_MODE_ENABLED is on - the store-reviewer accounts,
     // which have no inbox to receive a real one. It returns null for everybody
     // else, so every real candidate still gets the random code.
     const code = fixedOtpFor(email)
@@ -279,7 +279,7 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
     });
 
     // Without an email provider the code is otherwise unrecoverable, which makes
-    // the whole candidate flow untestable locally. Print it to the server log —
+    // the whole candidate flow untestable locally. Print it to the server log -
     // never to the HTTP response, and never in production.
     if (!result.sent && !isProd) {
       console.log(`\n[otp] Email is not configured. Verification code for ${email}: ${code}\n`);
@@ -375,7 +375,7 @@ router.post('/:id/sessions', async (req, res) => {
       return res.status(403).json({ error: NOT_INVITED_MESSAGE, notInvited: true });
     }
 
-    // The candidate's name comes from the recruiter's invite — they were already
+    // The candidate's name comes from the recruiter's invite - they were already
     // named when invited, so we don't ask the candidate for it again.
     const invite = (assessment.invites || []).find(
       i => String(i.candidateEmail || '').trim().toLowerCase() === email
@@ -391,7 +391,7 @@ router.post('/:id/sessions', async (req, res) => {
       });
     }
 
-    // One attempt per email. As soon as a candidate starts, a session exists —
+    // One attempt per email. As soon as a candidate starts, a session exists -
     // so any existing session (in progress or completed) means this email has
     // already used its single attempt. This is the authoritative check; the
     // frontend and OTP step only surface it earlier for a better message.
@@ -416,7 +416,7 @@ router.post('/:id/sessions', async (req, res) => {
       //
       // Every candidate gets the same set unless the recruiter asked for
       // variation. Handing each person a different paper made the results
-      // incomparable — two candidates' scores measured different questions —
+      // incomparable - two candidates' scores measured different questions -
       // and left no single answer key to check or to publish. Varying it is
       // still available for anyone who would rather trade that for making
       // answers harder to pass around.
@@ -445,8 +445,8 @@ router.post('/:id/sessions', async (req, res) => {
     // the pre-check above. If a session for this email already slipped in, this
     // returns a conflict instead of adding a second attempt.
     //
-    // A demo assessment skips the uniqueness constraint — that is the whole
-    // point of the flag — and takes the plain append instead. Every other field
+    // A demo assessment skips the uniqueness constraint - that is the whole
+    // point of the flag - and takes the plain append instead. Every other field
     // of the session is identical, so a test attempt scores, reports and shows
     // up in the pipeline exactly like a real one.
     const result = (assessment.unlimitedAttempts || isTestAccount(email))
@@ -508,7 +508,7 @@ router.post('/:id/sessions/:sessionId/proctor', requireCandidate, async (req, re
   }
 });
 
-// GET questions — works for both MCQ and code-challenge topics
+// GET questions - works for both MCQ and code-challenge topics
 router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandidate, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;
@@ -540,7 +540,7 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
     const setIdx = setIndexFor(session, assessment);
 
     // The moment the questions leave the server is the only honest start time
-    // for this topic — the countdown used to exist purely in a setTimeout in
+    // for this topic - the countdown used to exist purely in a setTimeout in
     // the browser, where it could be paused, reloaded or ignored.
     //
     // Written once: a reload must not hand back a fresh clock, which would be
@@ -589,7 +589,7 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
   }
 });
 
-// POST run — execute code against a test case (code-challenge topics)
+// POST run - execute code against a test case (code-challenge topics)
 router.post('/:id/sessions/:sessionId/topics/:topicIndex/run', requireCandidate, runCodeLimiter, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;
@@ -634,7 +634,7 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/run', requireCandidate,
   }
 });
 
-// POST submit — handles both MCQ and code-challenge
+// POST submit - handles both MCQ and code-challenge
 router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandidate, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;

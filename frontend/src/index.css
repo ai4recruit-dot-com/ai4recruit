@@ -22,8 +22,8 @@
   body {
     @apply bg-paper text-ink-900 font-sans antialiased;
     font-feature-settings: 'kern' 1, 'liga' 1, 'cv05' 1;
-    /* The page itself never scrolls sideways. Anything genuinely wide — a
-       table, a diagram, a code block — scrolls inside its own container, so a
+    /* The page itself never scrolls sideways. Anything genuinely wide - a
+       table, a diagram, a code block - scrolls inside its own container, so a
        single long word can no longer drag the whole layout off-screen. */
     overflow-x: hidden;
   }
@@ -32,7 +32,7 @@
      Assessment content is written by an AI and pasted by recruiters, so it
      regularly contains things prose does not: `Array.prototype.map()`, a URL,
      a 40-character identifier, a stack trace. None of those contain a space,
-     and a word with no space in it cannot wrap — it just runs off the side of
+     and a word with no space in it cannot wrap - it just runs off the side of
      the screen, which is why only *some* assessments overflowed.
 
      break-word rather than break-all: ordinary words still break at their
@@ -59,7 +59,7 @@
   }
 
   /* <summary> draws its own disclosure triangle, and `list-style: none` alone
-     does not remove it in Safari — it needs the WebKit pseudo-element too.
+     does not remove it in Safari - it needs the WebKit pseudo-element too.
      Without this the FAQ accordions show a stray triangle beside their own
      chevron on every Apple device. */
   summary {
@@ -193,7 +193,7 @@
     @apply text-2xs font-medium uppercase tracking-eyebrow text-ink-400 font-mono;
   }
 
-  /* Score bar. The tick marks are gradations at 25/50/75 — they mark where
+  /* Score bar. The tick marks are gradations at 25/50/75 - they mark where
      the value sits on the scale, which is information, not ornament. */
   .meter {
     @apply relative h-1.5 w-full rounded-full bg-ink-100 overflow-hidden;

@@ -144,7 +144,7 @@ export default function CandidateHome() {
 
   // The consent step shows a live preview so the candidate can check framing
   // and lighting before the clock starts. The stream is released the moment we
-  // leave this page — TakeAssessment acquires its own.
+  // leave this page - TakeAssessment acquires its own.
   const previewRef = useRef(null);
   const previewStreamRef = useRef(null);
 
@@ -187,7 +187,7 @@ export default function CandidateHome() {
         res.sent
           ? `We sent a 6-digit code to ${email.trim()}. Enter it below.`
           : res.devCode
-            ? 'Development mode — email is not configured, so your code has been filled in below. Just click Verify.'
+            ? 'Development mode - email is not configured, so your code has been filled in below. Just click Verify.'
             : 'Email delivery is not configured on this server. Ask the recruiter to enable email (RESEND_API_KEY) to receive a code.'
       );
       setStep('otp');
@@ -236,7 +236,7 @@ export default function CandidateHome() {
     } catch (err) {
       // The old code discarded the error and always said "allow access in your
       // browser, then try again". On a phone the usual causes are an insecure
-      // origin or an email app's in-app browser — and in both of those no
+      // origin or an email app's in-app browser - and in both of those no
       // prompt ever appears, so that advice describes a dialog that does not
       // exist. Which is precisely how it gets reported as "it never asks".
       const failure = cameraFailure(err);
@@ -363,7 +363,7 @@ export default function CandidateHome() {
             </span>
           </div>
 
-          {/* Questions and coding challenges are counted separately — folding
+          {/* Questions and coding challenges are counted separately - folding
               them into one "questions" figure misdescribes a mixed assessment. */}
           <div className={`mt-5 grid gap-2.5 ${tiles.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
             {tiles.map(tile => (
@@ -415,13 +415,13 @@ export default function CandidateHome() {
                       {new Date(assessment.window.opensAt).toLocaleString(undefined, {
                         dateStyle: 'medium', timeStyle: 'short',
                       })}
-                      . Come back then — the link will work from that moment.
+                      . Come back then - the link will work from that moment.
                     </p>
                   </>
                 )}
                 {assessment.window.state === 'open' && (
                   <>
-                    <p className="font-medium">Open now — closes at{' '}
+                    <p className="font-medium">Open now - closes at{' '}
                       {new Date(assessment.window.closesAt).toLocaleString(undefined, {
                         dateStyle: 'medium', timeStyle: 'short',
                       })}
@@ -458,7 +458,7 @@ export default function CandidateHome() {
             <div className="space-y-5">
               <div>
                 <h2 className="font-display text-base font-semibold text-ink-900">
-                  Before you begin — please read
+                  Before you begin - please read
                 </h2>
                 <p className="mt-0.5 text-sm text-ink-500">
                   These instructions describe this assessment specifically.
@@ -605,7 +605,7 @@ export default function CandidateHome() {
                 </p>
                 {devMode && (
                   <p className="mt-1 text-xs text-ink-400">
-                    Development mode — no email provider is configured, so the code is filled in for you.
+                    Development mode - no email provider is configured, so the code is filled in for you.
                   </p>
                 )}
               </div>
@@ -657,7 +657,7 @@ export default function CandidateHome() {
               {!s.cameraOn ? (
                 <>
                   <p className="text-sm text-ink-600">
-                    You're ready to begin. No webcam is required for this assessment — the timer starts
+                    You're ready to begin. No webcam is required for this assessment - the timer starts
                     as soon as you press start.
                   </p>
                   <button
@@ -719,7 +719,7 @@ export default function CandidateHome() {
                     />
                   </div>
                   <p className="text-sm text-ink-600">
-                    Camera ready. Check that your face is centred and well lit — snapshots are captured
+                    Camera ready. Check that your face is centred and well lit - snapshots are captured
                     throughout the assessment.
                   </p>
                   <button

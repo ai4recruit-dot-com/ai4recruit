@@ -7,7 +7,7 @@ import {
 import { notifyQuotaExhausted } from '../lib/quotaNotice.js';
 
 /**
- * requirePlan('growth') — 403 if the account's plan ranks below `minPlan`.
+ * requirePlan('growth') - 403 if the account's plan ranks below `minPlan`.
  * Attaches the loaded user to req.account so a later middleware in the same
  * chain does not have to read it again.
  */
@@ -33,7 +33,7 @@ export function requirePlan(minPlan) {
 }
 
 /**
- * requireFeature('bulk-invite') — 403 unless the account's plan includes it.
+ * requireFeature('bulk-invite') - 403 unless the account's plan includes it.
  *
  * Ranks are the wrong tool for this. requirePlan() asks "is this account at
  * least Growth", which happens to be true for every feature Growth has today
@@ -114,7 +114,7 @@ export function enforceAssessmentQuota(req, res, next) {
 
     // Checked and reserved in one atomic step.
     //
-    // This used to read the allowance, decide, and then spend it — three
+    // This used to read the allowance, decide, and then spend it - three
     // awaits apart. Two requests arriving together both read the same "2 of 3
     // used", both decided one was left, and both spent it: a free account
     // could create four assessments, or ten, by firing the requests at once.
@@ -133,7 +133,7 @@ export function enforceAssessmentQuota(req, res, next) {
     if (!reservation.ok) {
       const allowance = assessmentAllowance(user);
       // The 403 below is only seen by whoever happens to be looking at the
-      // screen. Tell the account holder too, once — running out of allowance
+      // screen. Tell the account holder too, once - running out of allowance
       // is the moment an upgrade is actually relevant to them.
       notifyQuotaExhausted(user, 'assessment', allowance);
       return res.status(403).json({
@@ -190,7 +190,7 @@ export function enforceCandidateQuota(req, res, next) {
       return res.status(403).json({
         error:
           `Your plan includes ${reservation.limit} candidate invitations per month and you have used all of them. ` +
-          `Upgrade for a higher limit — the allowance resets at the start of next month.`,
+          `Upgrade for a higher limit - the allowance resets at the start of next month.`,
         code: 'CANDIDATE_QUOTA_EXCEEDED',
         currentPlan: planOf(user).id,
         usage: { used: reservation.used, limit: reservation.limit, remaining: 0, period },
@@ -222,7 +222,7 @@ export function usageSnapshot(user) {
     planName: plan.name,
     // What this plan includes, so the app can show an upgrade prompt in place
     // of a control that would only ever return 403. The server still refuses
-    // on its own account — this decides what to offer, never what to allow.
+    // on its own account - this decides what to offer, never what to allow.
     features: plan.features,
     planActivatedAt: user?.planActivatedAt || null,
     provider: user?.planProvider || null,

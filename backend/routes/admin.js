@@ -1,4 +1,4 @@
-// Admin panel API — mounted at /api/admin.
+// Admin panel API - mounted at /api/admin.
 //
 // The customer of AI4RECRUIT is the recruiter and the company they hire for.
 // Candidates are the recruiter's data, not ours, so nothing in this file
@@ -8,10 +8,10 @@
 //
 // Two auth paths, deliberately different:
 //
-//   POST /register  — gated on ADMIN_TOKEN from the environment. There is no
+//   POST /register  - gated on ADMIN_TOKEN from the environment. There is no
 //                     self-serve admin signup and no UI for this; it is an API
 //                     call made by someone who already holds the server secret.
-//   POST /login     — ordinary credentials, checked against the admin record.
+//   POST /login     - ordinary credentials, checked against the admin record.
 
 import bcrypt from 'bcryptjs';
 import { compareDummyPassword } from '../lib/password.js';
@@ -60,7 +60,7 @@ function publicAdmin(admin) {
  * Requires: Authorization: Bearer <ADMIN_TOKEN>   (the value from .env)
  * Body:     { name, email, password }
  *
- * API-only by design — there is no registration screen in the panel, because
+ * API-only by design - there is no registration screen in the panel, because
  * anything reachable from a browser is reachable by anyone who finds the URL.
  */
 router.post('/register', adminRegisterLimiter, requireAdminRegistrationToken, asyncRoute(async (req, res) => {
@@ -85,7 +85,7 @@ router.post('/register', adminRegisterLimiter, requireAdminRegistrationToken, as
   console.log(`[admin] registered ${admin.email}`);
 
   // No session token is returned. Registration proves possession of the server
-  // secret, not of the new account's password — signing in is a separate step.
+  // secret, not of the new account's password - signing in is a separate step.
   res.status(201).json({ admin: publicAdmin(admin), message: 'Admin registered. Sign in at /admin/login.' });
 }));
 
@@ -149,7 +149,7 @@ function customerRow(user) {
     // needs to answer a billing or activation query.
     //
     // PAN is deliberately NOT here. taxProfileOf() exists for it and is only
-    // spread into the owner's own payload — a tax identifier is not something
+    // spread into the owner's own payload - a tax identifier is not something
     // an operator browsing the customer list has a reason to read, and once it
     // is in this response it is in the panel, the logs and every screenshot.
     ...billingProfileOf(user),
@@ -184,7 +184,7 @@ function customerRow(user) {
         statusChangedBy: state.deactivatedBy,
         statusNote: state.note,
         // True when the grace window has lapsed but the sweep has not written
-        // it yet — the account is already refused at the door.
+        // it yet - the account is already refused at the door.
         pendingSuspension: state.derived,
         renewsAt: state.subscription.expiresAt,
         graceEndsAt: state.subscription.graceEndsAt,
@@ -200,7 +200,7 @@ function customerRow(user) {
       lastInvoiceId: user.lastInvoiceId || null,
       invoiceCount: (user.invoices || []).length,
       // Every rupee this customer has actually paid, from their own invoice
-      // copies — the figure an operator is asked for on a support call.
+      // copies - the figure an operator is asked for on a support call.
       totalPaidPaise: (user.invoices || [])
         .filter(i => i.status === 'paid')
         .reduce((sum, i) => sum + (Number(i.amount) || 0), 0),
@@ -215,7 +215,7 @@ const SORTS = {
   company: (a, b) => String(a.company || '~').localeCompare(String(b.company || '~')),
   plan: (a, b) => (b.isPaying - a.isPaying) || String(a.plan).localeCompare(String(b.plan)),
   assessments: (a, b) => b.usage.assessmentsCreated - a.usage.assessmentsCreated,
-  // Deactivated accounts first — the ones with somebody waiting on an operator.
+  // Deactivated accounts first - the ones with somebody waiting on an operator.
   status: (a, b) => (a.accountActive - b.accountActive)
     || new Date(b.statusChangedAt || 0) - new Date(a.statusChangedAt || 0),
   // Soonest renewal first, accounts with no renewal date last.
@@ -229,7 +229,7 @@ const STATUS_FILTERS = ['active', 'inactive', 'expiring', 'overdue'];
 function matchesStatus(row, filter) {
   if (filter === 'active') return row.accountActive;
   if (filter === 'inactive') return !row.accountActive;
-  // Inside the last stretch of a paid period — worth a nudge before it lapses.
+  // Inside the last stretch of a paid period - worth a nudge before it lapses.
   if (filter === 'expiring') {
     return row.accountActive && row.daysRemaining !== null && row.daysRemaining <= 7 && row.daysRemaining >= 0;
   }
@@ -244,7 +244,7 @@ function matchesStatus(row, filter) {
  * Query: page, pageSize, q, plan, sort, order, hasCompany
  *
  * Filtering and sorting happen here rather than in the client, so the page the
- * browser receives is the page it renders — a client-side filter over a
+ * browser receives is the page it renders - a client-side filter over a
  * server-side page silently hides matches that fall on other pages.
  */
 router.get('/customers', asyncRoute(async (req, res) => {
@@ -296,7 +296,7 @@ router.get('/customers', asyncRoute(async (req, res) => {
 
   const total = rows.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  // A page beyond the end returns the last page rather than an empty table —
+  // A page beyond the end returns the last page rather than an empty table -
   // narrowing a filter while on page 9 should not look like "no results".
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * pageSize;
@@ -325,8 +325,8 @@ router.get('/customers', asyncRoute(async (req, res) => {
 /**
  * GET /api/admin/customers/:email
  *
- * One customer in full. Assessment and interview activity is summarised —
- * titles and counts — with no candidate identity anywhere in the payload.
+ * One customer in full. Assessment and interview activity is summarised -
+ * titles and counts - with no candidate identity anywhere in the payload.
  */
 router.get('/customers/:email', asyncRoute(async (req, res) => {
   const email = requireEmail(req.params.email, 'customer email');
@@ -359,7 +359,7 @@ router.get('/customers/:email', asyncRoute(async (req, res) => {
     activity: {
       assessments: assessments.length,
       interviews: interviews.length,
-      // Candidate counts only — never who they were.
+      // Candidate counts only - never who they were.
       candidateSessions: sessions.length,
       completedSessions: sessions.filter(s => s.status === 'completed').length,
       lastAssessmentAt: assessments[0]?.createdAt || null,
@@ -482,7 +482,7 @@ router.get('/payments', asyncRoute(async (req, res) => {
   if (from) rows = rows.filter(r => new Date(r.issuedAt) >= from);
   if (to) rows = rows.filter(r => new Date(r.issuedAt) <= to);
 
-  // Totals describe the filtered set, not the page — a table showing 25 of 300
+  // Totals describe the filtered set, not the page - a table showing 25 of 300
   // payments should still total all 300, or the number is worse than useless.
   const paid = rows.filter(r => r.status === 'paid');
   const collectedPaise = paid.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
@@ -535,7 +535,7 @@ router.get('/payments/:id', asyncRoute(async (req, res) => {
  * The stored invoice minus the buyer's PAN.
  *
  * An invoice records the PAN because a tax document has to carry it, and the
- * PDF below is the document the customer received — an operator resending it
+ * PDF below is the document the customer received - an operator resending it
  * must send the real thing. But the panel's own JSON is a different audience:
  * it is read on screen, cached, logged and screenshotted, and a government tax
  * identifier has no business being in it. Same reasoning as taxProfileOf() in
@@ -576,7 +576,7 @@ router.get('/customers/:email/payments', asyncRoute(async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────
 //  Activation
 //
-//  Reactivating a deactivated account is an operator-only action — there is no
+//  Reactivating a deactivated account is an operator-only action - there is no
 //  customer-facing route that does it, deliberately. An account switched off
 //  for non-payment must not be able to switch itself back on, and one an
 //  operator closed must not reopen because a stray webhook arrived.
@@ -589,8 +589,8 @@ function statusEmail({ user, active, note, reason }) {
       html: emailShell(`
         <h2 style="margin-top:0">You're back in</h2>
         <p>Hi ${escapeHtml(user.name || 'there')},</p>
-        <p>An administrator has reactivated your account. You can sign in again straight away, and everything —
-           assessments, candidates, reports — is exactly where you left it.</p>
+        <p>An administrator has reactivated your account. You can sign in again straight away, and everything -
+           assessments, candidates, reports - is exactly where you left it.</p>
         ${button(`${primaryFrontendUrl}/login`, 'Sign in →')}
         ${note ? `<p style="color:#6b7280;font-size:13px">Note from our team: ${escapeHtml(note)}</p>` : ''}
       `),
@@ -604,7 +604,7 @@ function statusEmail({ user, active, note, reason }) {
       <p>Your account has been deactivated by an administrator${
         reason === DEACTIVATION_REASONS.PAYMENT_OVERDUE ? ' because a subscription payment is outstanding' : ''
       }. Sign-in is refused until it is switched back on.</p>
-      <p><strong>Nothing has been deleted.</strong> Reactivation is done by an administrator — write to
+      <p><strong>Nothing has been deleted.</strong> Reactivation is done by an administrator - write to
          <a href="mailto:${env.supportEmail}" style="color:#1F3AE0">${env.supportEmail}</a> and we will sort it out.</p>
       ${note ? `<p style="color:#6b7280;font-size:13px">Reason given: ${escapeHtml(note)}</p>` : ''}
     `),
@@ -728,7 +728,7 @@ router.post('/customers/:email/activate', asyncRoute(async (req, res) => {
  *
  * Admin-only: the findings name environment variables and the hosts they point
  * at, which is not information for a customer. It reads configuration only, and
- * no secret value is ever included — only whether one is present and whether it
+ * no secret value is ever included - only whether one is present and whether it
  * looks right.
  */
 router.get('/config-check', (req, res) => {
@@ -745,7 +745,7 @@ router.get('/stats', asyncRoute(async (req, res) => {
   const byPlan = Object.fromEntries(Object.keys(PLANS).map(id => [id, 0]));
   for (const r of rows) byPlan[r.plan] = (byPlan[r.plan] || 0) + 1;
 
-  // Monthly recurring revenue in paise, from the plan catalogue — the same
+  // Monthly recurring revenue in paise, from the plan catalogue - the same
   // numbers the checkout charges, so this cannot drift from what was billed.
   const mrrPaise = rows.reduce((sum, r) => sum + (PLANS[r.plan]?.amount || 0), 0);
 
@@ -758,7 +758,7 @@ router.get('/stats', asyncRoute(async (req, res) => {
       newThisWeek: rows.filter(r => within(r.createdAt, 7)).length,
       newThisMonth: rows.filter(r => within(r.createdAt, 30)).length,
       activeThisWeek: rows.filter(r => within(r.lastLoginAt, 7)).length,
-      // Never signed in since signing up — the ones onboarding lost.
+      // Never signed in since signing up - the ones onboarding lost.
       neverLoggedIn: rows.filter(r => !r.lastLoginAt).length,
       withCompanyDetails: rows.filter(r => r.companyName).length,
     },
@@ -795,14 +795,14 @@ router.get('/stats', asyncRoute(async (req, res) => {
 
     // ── Money actually collected ─────────────────────────────────────────
     // MRR is a projection from the plan mix; this is the invoice ledger, which
-    // is what was really charged. Keeping both visible is the point — a gap
+    // is what was really charged. Keeping both visible is the point - a gap
     // between them is exactly what an operator needs to notice.
     payments: await (async () => {
       const invoices = await store.getAllInvoices();
       const paid = invoices.filter(i => i.status === 'paid');
 
       // Customers who have paid and are still switched off. Reactivation is
-      // deliberately an operator action, so nothing clears this by itself —
+      // deliberately an operator action, so nothing clears this by itself -
       // which is exactly why it has to be visible rather than only emailed.
       const deactivated = new Set(
         rows.filter(r => !r.accountActive).map(r => String(r.email).toLowerCase())
@@ -836,7 +836,7 @@ router.get('/stats', asyncRoute(async (req, res) => {
   });
 }));
 
-/** GET /api/admin/admins — who else can sign in here. */
+/** GET /api/admin/admins - who else can sign in here. */
 router.get('/admins', asyncRoute(async (req, res) => {
   const admins = await store.listAdmins();
   res.json({ data: admins.map(publicAdmin), total: admins.length });

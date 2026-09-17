@@ -21,7 +21,7 @@ const MINOR_WORDS = new Set(['a', 'an', 'and', 'at', 'de', 'for', 'in', 'of', 'o
 
 /**
  * Present a job title the way a person would write it. Recruiters type
- * "electrician", "senior QA engineer", "iOS developer" — we capitalise the
+ * "electrician", "senior QA engineer", "iOS developer" - we capitalise the
  * plain words and leave anything that already carries capitals alone, so
  * "QA" and "iOS" survive intact.
  */
@@ -38,7 +38,7 @@ export function formatRole(role) {
     .join(' ');
 }
 
-/** "Senior level · 7 yrs experience" — whichever parts the recruiter supplied. */
+/** "Senior level · 7 yrs experience" - whichever parts the recruiter supplied. */
 export function experienceLabel(assessment) {
   const level = EXPERIENCE_LABELS[assessment?.experienceLevel] || null;
   const years =
@@ -130,7 +130,7 @@ export function assessmentKindLabel(summary) {
 
 /**
  * The instruction list, assembled from this assessment's actual shape.
- * Each entry is { id, icon, title, body } — `icon` names a glyph the page maps
+ * Each entry is { id, icon, title, body } - `icon` names a glyph the page maps
  * to a real SVG, so no copy here depends on emoji rendering.
  */
 export function buildInstructions(assessment) {
@@ -151,7 +151,7 @@ export function buildInstructions(assessment) {
     body: 'We send a 6-digit code to the address your invitation was sent to. Enter it to unlock the assessment.',
   });
 
-  // What you will actually be asked — the part that differs most between a
+  // What you will actually be asked - the part that differs most between a
   // trade-skills test and a coding round.
   if (s.isMixed) {
     items.push({
@@ -165,7 +165,7 @@ export function buildInstructions(assessment) {
       id: 'format',
       icon: 'code',
       title: `${s.codeCount} coding ${pluralize(s.codeCount, 'challenge')}`,
-      body: `You get ${formatDuration(s.totalSeconds)} in total. Write and run your solution in the built-in editor, then submit — you can move between challenges freely until you do.`,
+      body: `You get ${formatDuration(s.totalSeconds)} in total. Write and run your solution in the built-in editor, then submit - you can move between challenges freely until you do.`,
     });
   } else {
     items.push({
@@ -173,7 +173,7 @@ export function buildInstructions(assessment) {
       icon: 'list',
       title: `${s.mcqCount} multiple-choice ${pluralize(s.mcqCount, 'question')}`,
       body: s.uniformPace
-        ? `Across ${s.topicCount} ${pluralize(s.topicCount, 'topic')}, ${s.uniformPace} seconds per question — about ${formatDuration(s.totalSeconds)} in total.`
+        ? `Across ${s.topicCount} ${pluralize(s.topicCount, 'topic')}, ${s.uniformPace} seconds per question - about ${formatDuration(s.totalSeconds)} in total.`
         : `Across ${s.topicCount} ${pluralize(s.topicCount, 'topic')}, about ${formatDuration(s.totalSeconds)} in total. The time allowed per question varies by topic.`,
     });
   }
@@ -193,7 +193,7 @@ export function buildInstructions(assessment) {
       id: 'code-timing',
       icon: 'clock',
       title: 'The coding section is timed as a whole',
-      body: 'Your work is submitted automatically when the countdown ends. Run your code against the sample tests as you go — only your latest code counts.',
+      body: 'Your work is submitted automatically when the countdown ends. Run your code against the sample tests as you go - only your latest code counts.',
     });
   }
 
@@ -204,7 +204,7 @@ export function buildInstructions(assessment) {
           id: 'proctoring',
           icon: 'camera',
           title: 'Webcam proctoring is on',
-          body: 'Your camera stays on for the whole assessment. It captures periodic snapshots and checks that one person — you — stays in frame and facing the screen. Tab-switching, copying and pasting are recorded too. Nothing blocks you; everything is shared with the recruiter.',
+          body: 'Your camera stays on for the whole assessment. It captures periodic snapshots and checks that one person - you - stays in frame and facing the screen. Tab-switching, copying and pasting are recorded too. Nothing blocks you; everything is shared with the recruiter.',
         }
       : {
           id: 'proctoring',
@@ -227,7 +227,7 @@ export function buildInstructions(assessment) {
     id: 'stay',
     icon: 'window',
     title: 'Stay on this page',
-    body: 'Do not refresh, close, or navigate away once you have begun — leaving is recorded as an integrity event and you may lose the time remaining.',
+    body: 'Do not refresh, close, or navigate away once you have begun - leaving is recorded as an integrity event and you may lose the time remaining.',
   });
 
   return items;

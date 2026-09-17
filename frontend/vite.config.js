@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  * Where the dev server forwards /api.
  *
  * Read from backend/.env rather than hard-coded, so changing PORT there does
- * not silently break the proxy — that failure looks exactly like "the backend
+ * not silently break the proxy - that failure looks exactly like "the backend
  * is down" and costs an afternoon. VITE_DEV_API_TARGET overrides it outright.
  */
 function apiTarget() {
@@ -21,7 +21,7 @@ function apiTarget() {
     const port = envFile.match(/^PORT\s*=\s*(\d+)/m)?.[1];
     if (port) return `http://localhost:${port}`;
   } catch {
-    // No backend/.env yet — the documented default below is right.
+    // No backend/.env yet - the documented default below is right.
   }
   return 'http://localhost:5000';
 }
@@ -33,8 +33,8 @@ const target = apiTarget();
  *
  * Two things produce these, and they mean different things:
  *
- *   ECONNREFUSED — nothing is listening. The backend is not running.
- *   ECONNRESET   — it was listening and went away mid-request. Almost always
+ *   ECONNREFUSED - nothing is listening. The backend is not running.
+ *   ECONNRESET   - it was listening and went away mid-request. Almost always
  *                  nodemon restarting after a file save, which is harmless and
  *                  clears itself in a second.
  *
@@ -57,7 +57,7 @@ function quietProxyErrors(proxy) {
       lastWarned = now;
       console.log(
         restarting
-          ? '\n  [api] backend restarted mid-request — this clears itself\n'
+          ? '\n  [api] backend restarted mid-request - this clears itself\n'
           : `\n  [api] cannot reach the backend at ${target}\n`
             + '        start it with:  npm run dev:backend   (or npm run dev from the repo root)\n'
       );
@@ -86,7 +86,7 @@ function quietProxyErrors(proxy) {
  *       ...
  *
  * Registering an 'error' listener does not replace that, so both appear and the
- * useful line is buried under the useless one. This drops just those messages —
+ * useful line is buried under the useless one. This drops just those messages -
  * every other error Vite reports is passed through untouched, because silencing
  * a logger wholesale is how a real failure goes unnoticed.
  */
@@ -113,7 +113,7 @@ function loggerWithoutProxyNoise() {
 }
 
 export default defineConfig({
-  // The app is served at ai4sees.com/ai4recruit — sitemap.xml, robots.txt and
+  // The app is served at ai4sees.com/ai4recruit - sitemap.xml, robots.txt and
   // the og:url already declare that mount, so assets have to resolve there too.
   base: '/',
   customLogger: loggerWithoutProxyNoise(),

@@ -30,7 +30,7 @@ const RESET_TTL_SECONDS = 10 * 60;
 const bodyEmail = (req) => String(req.body?.email || '').trim().toLowerCase() || null;
 
 // Keyed by IP *and* by the address being targeted. IP alone lets a single
-// address be hammered from a proxy pool — which both floods a real customer's
+// address be hammered from a proxy pool - which both floods a real customer's
 // inbox and grinds through reset tokens; email alone lets one machine work
 // through a list. Neither figure is lower than it was, so nothing that used to
 // pass now fails.
@@ -135,7 +135,7 @@ router.post('/login', authLimiter, asyncRoute(async (req, res) => {
   // are suspended without knowing their password first.
   //
   // Being switched off no longer refuses the sign-in. A deactivated account
-  // signs in, reads everything it already has, and pays — paying is the whole
+  // signs in, reads everything it already has, and pays - paying is the whole
   // point of still letting it in, and a payment needs a session token. What it
   // cannot do is create anything, and that is enforced server-side by
   // middleware/accountStatus.js rather than by withholding the token, so the
@@ -275,9 +275,9 @@ router.post('/forgot-password', forgotLimiter, asyncRoute(async (req, res) => {
       html: emailShell(`
         <h2 style="margin-top:0">Reset your password</h2>
         <p>We received a request to reset the password for this account. This link is valid for 10 minutes and can be used once.</p>
-        <p style="color:#6b7280;font-size:13px;margin:0 0 8px">If you ask for another link, this one stops working straight away — always use the most recent email.</p>
+        <p style="color:#6b7280;font-size:13px;margin:0 0 8px">If you ask for another link, this one stops working straight away - always use the most recent email.</p>
         ${button(link, 'Choose a new password')}
-        <p style="color:#6b7280;font-size:13px;margin-top:16px">If you didn't request this, you can ignore this email — your password will not change.</p>
+        <p style="color:#6b7280;font-size:13px;margin-top:16px">If you didn't request this, you can ignore this email - your password will not change.</p>
       `),
     });
 

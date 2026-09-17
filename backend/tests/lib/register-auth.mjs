@@ -1,9 +1,9 @@
-// TC-001 … TC-019 — auth, assessment creation, invitations.
+// TC-001 … TC-019 - auth, assessment creation, invitations.
 //
 // Each entry carries the case as the QA report wrote it, plus a `run` that
 // actually exercises it. `run: null` marks a case that cannot honestly be
-// automated here — a browser behaviour, a third-party integration, or a
-// deployment fact — and says why in `manualReason` so the report does not
+// automated here - a browser behaviour, a third-party integration, or a
+// deployment fact - and says why in `manualReason` so the report does not
 // claim more than was done.
 
 import crypto from 'crypto';
@@ -19,7 +19,7 @@ export function authCases({ store, db, restore }) {
       expected: 'Request is rejected with 409 Conflict; no duplicate account created.',
       priority: 'Medium',
       type: 'Negative',
-      comments: 'backend/routes/auth.js — userExists() check before saveUser().',
+      comments: 'backend/routes/auth.js - userExists() check before saveUser().',
       async run() {
         const auth = (await import('../../routes/auth.js')).default;
         const chain = chainOf(auth, 'post', '/signup');
@@ -47,7 +47,7 @@ export function authCases({ store, db, restore }) {
       expected: 'Identical generic error, no distinguishable timing difference.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/routes/auth.js — a dummy bcrypt.compare runs for unknown emails so the timing matches.',
+      comments: 'backend/routes/auth.js - a dummy bcrypt.compare runs for unknown emails so the timing matches.',
       async run() {
         const bcrypt = (await import('bcryptjs')).default;
         const auth = (await import('../../routes/auth.js')).default;
@@ -93,7 +93,7 @@ export function authCases({ store, db, restore }) {
       expected: 'Request rejected; password is not changed.',
       priority: 'Medium',
       type: 'Negative',
-      comments: 'backend/routes/auth.js — bcrypt.compare on currentPassword before hashing the new one.',
+      comments: 'backend/routes/auth.js - bcrypt.compare on currentPassword before hashing the new one.',
       async run() {
         const bcrypt = (await import('bcryptjs')).default;
         const auth = (await import('../../routes/auth.js')).default;
@@ -123,7 +123,7 @@ export function authCases({ store, db, restore }) {
       expected: 'Rejected with a clear message that the new password must differ.',
       priority: 'Low',
       type: 'Negative',
-      comments: 'backend/routes/auth.js — explicit equality check after the current-password verification.',
+      comments: 'backend/routes/auth.js - explicit equality check after the current-password verification.',
       async run() {
         const bcrypt = (await import('bcryptjs')).default;
         const auth = (await import('../../routes/auth.js')).default;
@@ -140,7 +140,7 @@ export function authCases({ store, db, restore }) {
 
         return {
           pass: status >= 400 && /different/i.test(body?.error || ''),
-          detail: `HTTP ${status} — ${body?.error || 'no message'}`,
+          detail: `HTTP ${status} - ${body?.error || 'no message'}`,
         };
       },
     },
@@ -153,7 +153,7 @@ export function authCases({ store, db, restore }) {
       expected: 'Both return the same generic "if an account exists" message.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/routes/auth.js — the token is only minted when the user exists, but the response is identical either way.',
+      comments: 'backend/routes/auth.js - the token is only minted when the user exists, but the response is identical either way.',
       async run() {
         const auth = (await import('../../routes/auth.js')).default;
         const chain = chainOf(auth, 'post', '/forgot-password');
@@ -179,7 +179,7 @@ export function authCases({ store, db, restore }) {
       expected: 'The reset link never appears in logs; only console-logged in dev with no provider.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/routes/auth.js — the console.log is guarded by `!result.sent && !isProd`.',
+      comments: 'backend/routes/auth.js - the console.log is guarded by `!result.sent && !isProd`.',
       async run() {
         const src = (await import('node:fs')).readFileSync(
           new URL('../../routes/auth.js', import.meta.url), 'utf8',
@@ -202,7 +202,7 @@ export function authCases({ store, db, restore }) {
       expected: 'A reused token is rejected; a token older than 10 minutes is rejected.',
       priority: 'Medium',
       type: 'Negative',
-      comments: 'backend/routes/auth.js — clearPasswordReset() on success; the store row carries a 10-minute TTL.',
+      comments: 'backend/routes/auth.js - clearPasswordReset() on success; the store row carries a 10-minute TTL.',
       async run() {
         const auth = (await import('../../routes/auth.js')).default;
         const chain = chainOf(auth, 'post', '/reset-password');
@@ -245,7 +245,7 @@ export function authCases({ store, db, restore }) {
       expected: 'Only the newest link works; the earlier one is dead the moment the new one is issued.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/store.js — savePasswordReset() now keeps a pwreset:current:<email> pointer, deletes '
+      comments: 'backend/store.js - savePasswordReset() now keeps a pwreset:current:<email> pointer, deletes '
         + 'the account\'s previous token row when a new one is issued, and does both inside the account lock so '
         + 'two simultaneous requests cannot each believe they are current. clearPasswordReset() drops the '
         + 'pointer too, but only when it still names the token being consumed. Reported by the client as a '
@@ -325,21 +325,21 @@ export function authCases({ store, db, restore }) {
           return { token, hash };
         };
 
-        // 7:00 — the first request.
+        // 7:00 - the first request.
         const first = mint();
         await store.savePasswordReset(first.hash, email, 600);
 
-        // 7:05 — nothing has arrived yet, so the user asks again.
+        // 7:05 - nothing has arrived yet, so the user asks again.
         const second = mint();
         await store.savePasswordReset(second.hash, email, 600);
 
-        // 7:06 — the FIRST email lands. Its link must already be dead, even
+        // 7:06 - the FIRST email lands. Its link must already be dead, even
         // though only six minutes of its own ten have passed.
         const oldLink = await callChain(reset, makeReq({
           body: { token: first.token, newPassword: 'from-the-first-email' },
         }));
 
-        // 7:07 — the second email lands, and this is the one that works.
+        // 7:07 - the second email lands, and this is the one that works.
         const newLink = await callChain(reset, makeReq({
           body: { token: second.token, newPassword: 'from-the-second-email' },
         }));

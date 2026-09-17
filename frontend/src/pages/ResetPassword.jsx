@@ -19,7 +19,7 @@ export default function ResetPassword() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // A link with no token is meaningless — say so rather than letting the user
+  // A link with no token is meaningless - say so rather than letting the user
   // fill in a form that can only fail.
   const missingToken = !token;
 

@@ -6,7 +6,7 @@
 # reads every customer record.
 #
 # The application also sets <meta name="robots" content="noindex"> on those
-# routes at runtime, because a Disallow only stops the crawl — it does not stop
+# routes at runtime, because a Disallow only stops the crawl - it does not stop
 # a URL discovered elsewhere from being listed.
 
 User-agent: *

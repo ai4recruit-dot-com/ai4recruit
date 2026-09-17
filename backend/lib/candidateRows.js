@@ -2,7 +2,7 @@
 //
 // The file itself is parsed in the browser, where the recruiter can be shown a
 // preview and fix a bad column before uploading anything. What arrives here is
-// therefore already rows of {name, email} — but it arrives from a client, so
+// therefore already rows of {name, email} - but it arrives from a client, so
 // none of it is trusted and all of it is checked again.
 //
 // The rule the product owner set is that name and email are both required. A
@@ -28,8 +28,8 @@ const cell = (value) => (typeof value === 'string' ? value : value == null ? '' 
  * sheet with ten new names on the end is a normal thing to do and should not
  * read as ten errors.
  *
- * Returns { valid, rejected, duplicates }, where every entry carries `row` —
- * the 1-based line in the sheet, header included — so the UI can point at it.
+ * Returns { valid, rejected, duplicates }, where every entry carries `row` -
+ * the 1-based line in the sheet, header included - so the UI can point at it.
  */
 export function reviewCandidateRows(rows, existing = new Set()) {
   const valid = [];

@@ -10,7 +10,7 @@ import { useLocation } from 'react-router-dom';
  * or bookmarked, and a reload always lands back on the landing page.
  *
  * The host cannot fix that on its own. Reading a cross-origin frame's location is
- * forbidden by the same-origin policy and there is no API that relaxes it — the
+ * forbidden by the same-origin policy and there is no API that relaxes it - the
  * only way the host can know where the frame went is if the frame says so, which
  * is what this does. The host then rewrites its own address bar to match.
  *
@@ -30,8 +30,8 @@ import { useLocation } from 'react-router-dom';
 export const EMBED_CHANNEL = 'ai4recruit-embed';
 
 /**
- * Hosts allowed to learn the current path. Extra origins — a preview
- * deployment of the main site, say — can be added through the environment
+ * Hosts allowed to learn the current path. Extra origins - a preview
+ * deployment of the main site, say - can be added through the environment
  * rather than a code change, comma separated.
  */
 const ALLOWED_HOSTS = [

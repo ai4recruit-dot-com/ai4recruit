@@ -19,7 +19,7 @@ const EXTRA_LANGUAGES = {
  * The languages offered for this particular challenge.
  *
  * The fixed six above plus whatever the challenge's own starter code is written
- * in. A SQL challenge ships SQL starter code, and SQL was not in the list — so
+ * in. A SQL challenge ships SQL starter code, and SQL was not in the list - so
  * the one question that can only be answered in SQL offered every language
  * except SQL, and the candidate had to type a query into an editor set to
  * JavaScript. Judge0 has always been able to run it.
@@ -53,7 +53,7 @@ export default function CodeEditor({
   disabled,
 }) {
   const languages = languagesFor(challenge);
-  // Python unless the challenge cannot be answered in it — a SQL challenge
+  // Python unless the challenge cannot be answered in it - a SQL challenge
   // opening on Python starter code that does not exist left the candidate with
   // an empty editor and no hint which language was wanted.
   const [language, setLanguage] = useState(

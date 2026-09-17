@@ -68,7 +68,7 @@ async function releaseLock(key, token) {
 
 /**
  * Run `fn` while holding the lock for `key`. Falls through and runs anyway if
- * the lock can't be acquired in time — a delayed write is better than a lost
+ * the lock can't be acquired in time - a delayed write is better than a lost
  * submission, and the window is small.
  */
 async function withLock(key, fn) {
@@ -236,7 +236,7 @@ export const store = {
    * leave a recruiter permanently unable to create anything, so the lock
    * expires on its own even if release() is never reached.
    *
-   * Returns a token on success and null when someone else already holds it —
+   * Returns a token on success and null when someone else already holds it -
    * so the caller can tell "I have it" from "wait your turn".
    */
   async acquireNamedLock(name, ttlSeconds = 120) {
@@ -250,7 +250,7 @@ export const store = {
    *
    * The token check matters: without it a request that overran its TTL would
    * delete the lock a *different* request had since taken, and two creations
-   * would run at once anyway — the exact thing the lock exists to prevent.
+   * would run at once anyway - the exact thing the lock exists to prevent.
    */
   async releaseNamedLock(name, token) {
     if (!token) return false;
@@ -272,7 +272,7 @@ export const store = {
    *
    * spendQuota is individually atomic, but the gap between the read and the
    * write is not. Two requests arriving together on a free account with 2 of 3
-   * used both read "2", both conclude one is left, and both spend — so three
+   * used both read "2", both conclude one is left, and both spend - so three
    * becomes four. Fire ten at once and you get ten. That is a paid limit
    * defeated by holding down a button, and no amount of rate limiting closes
    * it, because the requests are individually legitimate.
@@ -281,7 +281,7 @@ export const store = {
    * reads the value the first one already wrote.
    *
    * `limitFor` is passed in rather than imported so this file keeps knowing
-   * nothing about plans — the caller owns the rule, the store owns the atomicity.
+   * nothing about plans - the caller owns the rule, the store owns the atomicity.
    *
    * `count` reserves several units in one decision, for a spreadsheet upload
    * that invites thirty people at once. All or nothing: reserving whatever
@@ -421,8 +421,8 @@ export const store = {
       // A scheduled downgrade is answered by any plan change that actually
       // happens, whichever way it went:
       //
-      //   · the sweep applying it — it has landed, so it is no longer pending
-      //   · a payment moving them back up — they changed their mind, and a
+      //   · the sweep applying it - it has landed, so it is no longer pending
+      //   · a payment moving them back up - they changed their mind, and a
       //     downgrade firing weeks later on an account that has since renewed
       //     would silently undo something they paid for
       //
@@ -437,8 +437,8 @@ export const store = {
 
   /**
    * Marks a Razorpay payment id as consumed. Returns false if it was already
-   * claimed, so a replayed verify call — or a webhook arriving after the
-   * client-side verify already ran — cannot upgrade an account twice.
+   * claimed, so a replayed verify call - or a webhook arriving after the
+   * client-side verify already ran - cannot upgrade an account twice.
    */
   async claimPaymentOnce(paymentId, ttlSeconds = 60 * 60 * 24 * 30) {
     const ok = await redis.set(`payment:${paymentId}`, Date.now(), { nx: true, ex: ttlSeconds });
@@ -638,7 +638,7 @@ export const store = {
    *
    * That is backwards from what a person asking for a second link means. They
    * ask because the first did not arrive, went to the wrong place, or they
-   * think someone else has seen it — and in every one of those cases the old
+   * think someone else has seen it - and in every one of those cases the old
    * link is the one that should stop working. Leaving it live keeps an
    * attacker's copy valid precisely when the user is trying to shut them out.
    *
@@ -767,7 +767,7 @@ export const store = {
    * Used to stamp the outcome of the invoice email onto the record, so a
    * rejected send is visible to an operator instead of living only in a log
    * line. Returns null when the invoice does not exist or does not belong to
-   * `email` — an id alone must not be enough to write to someone else's row.
+   * `email` - an id alone must not be enough to write to someone else's row.
    */
   async updateInvoice(email, id, updater) {
     if (!id) return null;
@@ -904,8 +904,8 @@ export const store = {
 
   // ── Support queries (the help widget) ──────────────────────────────────
   //
-  // Anyone can leave one — the whole point is to help someone who cannot sign
-  // in — so these are keyed by their own id rather than by an account.
+  // Anyone can leave one - the whole point is to help someone who cannot sign
+  // in - so these are keyed by their own id rather than by an account.
 
   async saveSupportQuery(query, ttlSeconds) {
     await redis.set(`support:${query.id}`, query, ttlSeconds ? { ex: ttlSeconds } : undefined);

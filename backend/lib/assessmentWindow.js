@@ -1,7 +1,7 @@
 // The optional window an assessment is open for.
 //
 // A recruiter running a live drive wants everyone sitting the same paper at the
-// same hour — "3 to 4, everybody" — rather than a link that works whenever each
+// same hour - "3 to 4, everybody" - rather than a link that works whenever each
 // candidate gets round to it. That is what this describes: an absolute start
 // and end, not a recurring daily slot, because the honest question is "which
 // hour on which day".
@@ -10,7 +10,7 @@
 // before this existed, which is why every function here treats an absent window
 // as "open" rather than as a missing configuration to complain about.
 //
-// This is separate from `expiresAt`. Expiry is the link's shelf life — after it
+// This is separate from `expiresAt`. Expiry is the link's shelf life - after it
 // the invitation is stale. A window is a sitting: it has a beginning as well as
 // an end, and reaching the end finalises attempts that are already under way
 // instead of only refusing new ones.
@@ -31,7 +31,7 @@ function parseInstant(value, field) {
 /**
  * Validates a window from a request body.
  *
- * Returns null when neither end is given — the ordinary case of an assessment
+ * Returns null when neither end is given - the ordinary case of an assessment
  * with no schedule. Half a window is rejected rather than guessed at: a start
  * with no end is an assessment that never closes, which is what leaving the
  * window off already means, and an end with no start reads as an expiry date
@@ -147,7 +147,7 @@ export function closeOutSession(session, closesAt) {
   session.status = 'completed';
   session.completedAt = new Date().toISOString();
   session.closedByWindow = true;
-  // The scheduled end, not the moment we noticed — a sweep that runs late must
+  // The scheduled end, not the moment we noticed - a sweep that runs late must
   // not make the attempt look longer than it was allowed to be.
   session.windowClosedAt = closesAt || session.completedAt;
   return true;

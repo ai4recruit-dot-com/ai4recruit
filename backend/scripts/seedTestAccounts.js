@@ -10,7 +10,7 @@
 //     joined by an invitation. Creating them by hand means three screens and a
 //     working mailbox, every time the database is reset.
 //   · The questions are written here rather than generated, so seeding needs no
-//     AI provider, costs nothing, and produces the same assessment every run —
+//     AI provider, costs nothing, and produces the same assessment every run -
 //     a reviewer following a script should see what the script describes.
 //
 // Safe to re-run. Every write is an upsert, so a second run refreshes the
@@ -40,7 +40,7 @@ const SET_SIZE = 5;           // questions served per attempt
 
 /* ── The assessment ──────────────────────────────────────────────────────
    Short on purpose: a reviewer is checking that the flow works, not sitting a
-   real exam. Five questions, generous time, no camera — a review device in a
+   real exam. Five questions, generous time, no camera - a review device in a
    data centre has no usable webcam and a proctoring block would look like a
    crash. */
 const QUESTIONS = [
@@ -94,7 +94,7 @@ const QUESTIONS = [
     question: 'What does a 401 response mean, as distinct from a 403?',
     options: [
       'The server is unreachable',
-      'Not authenticated — no valid credentials were supplied',
+      'Not authenticated - no valid credentials were supplied',
       'Authenticated, but not allowed to do this',
       'The resource does not exist',
     ],
@@ -170,8 +170,8 @@ async function seed() {
     // Off deliberately: a review device usually has no usable camera, and a
     // proctoring prompt that cannot be satisfied reads as a broken app.
     cameraEnabled: false,
-    // No one-attempt rule on this one. It exists to be tested — by us, by other
-    // testers, and by the store reviewers, each with their own address — and
+    // No one-attempt rule on this one. It exists to be tested - by us, by other
+    // testers, and by the store reviewers, each with their own address - and
     // "Assessment already completed" would stop every one of them after a
     // single go. Only this script sets this flag; an assessment created from
     // the dashboard never has it.
@@ -228,7 +228,7 @@ function report({ assessmentId }) {
 
   line();
   rule();
-  line('  STORE REVIEW ACCOUNTS — paste this into the listing review notes');
+  line('  STORE REVIEW ACCOUNTS - paste this into the listing review notes');
   rule();
   line();
   line('  RECRUITER (sign in with these on the sign-in screen)');
@@ -236,7 +236,7 @@ function report({ assessmentId }) {
   line(`    Email     ${RECRUITER_EMAIL}`);
   line(`    Password  ${RECRUITER_PASSWORD}`);
   line();
-  line('  CANDIDATE (the assessment flow — no mailbox needed)');
+  line('  CANDIDATE (the assessment flow - no mailbox needed)');
   line(`    Link      ${plain}`);
   line(`    Email     ${CANDIDATE_EMAIL}`);
   line(`    OTP       ${env.testOtp}   <- always this code, never emailed`);

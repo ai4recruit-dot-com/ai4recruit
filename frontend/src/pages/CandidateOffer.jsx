@@ -107,7 +107,7 @@ export default function CandidateOffer() {
   const [verifyError, setVerifyError] = useState('');
   const [verifyNote, setVerifyNote] = useState('');
   const [actionError, setActionError] = useState('');
-  // Declining is irreversible for the candidate, so it asks first — in the
+  // Declining is irreversible for the candidate, so it asks first - in the
   // product's own dialog rather than window.confirm(), which on a phone is an
   // unlabelled system sheet that does not say who is asking.
   const [confirmingDecline, setConfirmingDecline] = useState(false);
@@ -166,7 +166,7 @@ export default function CandidateOffer() {
       return;
     }
     if (verifyStage !== 'verified') {
-      setActionError('Verify your email first — the code confirms it is really you signing.');
+      setActionError('Verify your email first - the code confirms it is really you signing.');
       return;
     }
     setSubmitting(true);
@@ -335,7 +335,7 @@ export default function CandidateOffer() {
             <div className="rounded-lg border border-ink-200 bg-ink-50/60 p-4">
               {verifyStage === 'verified' ? (
                 <p className="flex items-center gap-2 text-sm font-medium text-pass-700">
-                  <span aria-hidden="true">✓</span> Email verified — you can sign below.
+                  <span aria-hidden="true">✓</span> Email verified - you can sign below.
                 </p>
               ) : (
                 <>

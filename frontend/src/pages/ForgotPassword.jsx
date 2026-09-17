@@ -24,7 +24,7 @@ export default function ForgotPassword() {
       const data = await authAPI.forgotPassword(email.trim());
       setEmailConfigured(data.emailConfigured !== false);
       // The screen switches to a confirmation regardless of whether the account
-      // exists — the API deliberately does not reveal which, so the UI mustn't
+      // exists - the API deliberately does not reveal which, so the UI mustn't
       // either.
       setSent(true);
     } catch (err) {
@@ -119,7 +119,7 @@ export default function ForgotPassword() {
         </div>
       </aside>
 
-      {/* Public page — the same help the landing page offers. */}
+      {/* Public page - the same help the landing page offers. */}
       <SupportWidget />
     </div>
   );

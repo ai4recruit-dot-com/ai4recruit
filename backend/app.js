@@ -91,15 +91,15 @@ app.use('/.well-known', wellKnownRouter);
 // Mounted as a prefix guard rather than added inside each router, so no
 // existing route needed editing and anything added later is covered by
 // default. It verifies the bearer token itself and passes through anything
-// that is not a signed-in recruiter — see middleware/accountStatus.js.
+// that is not a signed-in recruiter - see middleware/accountStatus.js.
 //
 // A deactivated account is read-only, not locked out. It can still sign in,
-// still open its assessments, pipelines and reports, and still pay — because
+// still open its assessments, pipelines and reports, and still pay - because
 // paying is what gets it reopened, and a payment needs a valid session token.
 // What it cannot do is create: an assessment, a candidate invitation, an
 // interview link, a topic on an existing assessment, a disclosure run. Every
 // one of those is a POST/PATCH/PUT/DELETE, so guardInactiveWrites gates on
-// the method and covers all of them — plus anything added later — while every
+// the method and covers all of them - plus anything added later - while every
 // GET passes through untouched.
 //
 // Reactivation stays an operator action: paying does not clear the flag, an
@@ -135,7 +135,7 @@ app.use('/api/offers', publicOfferRouter);
 app.use('/api/interview', publicInterviewRouter);
 
 // Reports whether dependencies are actually reachable, not just that the
-// process is alive — a health check that always returns ok is not a check.
+// process is alive - a health check that always returns ok is not a check.
 app.get('/api/health', async (req, res) => {
   const redisOk = await store.ping();
   res.status(redisOk ? 200 : 503).json({

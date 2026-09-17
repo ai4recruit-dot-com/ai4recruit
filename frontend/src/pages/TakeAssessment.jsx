@@ -114,7 +114,7 @@ export default function TakeAssessment() {
       return;
     }
 
-    // Submit topic, then move straight on — candidates never see scores.
+    // Submit topic, then move straight on - candidates never see scores.
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -128,7 +128,7 @@ export default function TakeAssessment() {
         setPhase(PHASE.FINAL);
       }
     } catch (err) {
-      // A closed window is not a failure to submit — the attempt was finalised
+      // A closed window is not a failure to submit - the attempt was finalised
       // on the server with everything already answered. Sending them to the
       // error screen would tell a candidate their work was lost when it was
       // not, so this ends the same way finishing normally does.
@@ -157,7 +157,7 @@ export default function TakeAssessment() {
 
   if (!sessionId || !assessment) return null;
 
-  // Real per-topic counts, not an assumed fixed size — recruiters can set any
+  // Real per-topic counts, not an assumed fixed size - recruiters can set any
   // question count per skill.
   const summary = summarizeAssessment(assessment);
   const totalTopics = summary.topicCount;
@@ -216,7 +216,7 @@ export default function TakeAssessment() {
             </p>
             <div className="alert alert-info mt-5 text-left">
               <span>
-                The recruiter reviews your submission and follows up with the outcome — scores are not
+                The recruiter reviews your submission and follows up with the outcome - scores are not
                 shown here. You can close this page now.
               </span>
             </div>
@@ -246,7 +246,7 @@ export default function TakeAssessment() {
           onStatusChange={setCameraStatus}
         />
       )}
-      {/* Top bar. The role is named here too — a candidate landing mid-test
+      {/* Top bar. The role is named here too - a candidate landing mid-test
           should never have to wonder which assessment they are sitting. */}
       <header className="sticky top-0 z-30 border-b border-ink-100 bg-white/95 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3 sm:gap-4">
@@ -305,7 +305,7 @@ export default function TakeAssessment() {
             <div className="mt-7 flex flex-col-reverse items-center gap-3 border-t border-ink-100 pt-5 sm:flex-row sm:justify-between">
               <p className="text-xs text-ink-400">
                 {selected === null
-                  ? 'No answer selected — moving on will leave this question blank.'
+                  ? 'No answer selected - moving on will leave this question blank.'
                   : 'You cannot return to this question once you move on.'}
               </p>
               <button

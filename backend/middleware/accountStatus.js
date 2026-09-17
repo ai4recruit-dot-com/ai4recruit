@@ -2,9 +2,9 @@
 //
 // Deactivation has to hold in two places, and they are not the same place:
 //
-//   · the door — POST /api/auth/login, so a suspended customer cannot start a
+//   · the door - POST /api/auth/login, so a suspended customer cannot start a
 //     new session. Handled in routes/auth.js.
-//   · the rooms — every authenticated endpoint, so a session minted *before*
+//   · the rooms - every authenticated endpoint, so a session minted *before*
 //     the suspension stops working too. A recruiter token lives for seven days,
 //     so blocking only the login would leave a suspended account fully usable
 //     for the rest of the week.
@@ -53,7 +53,7 @@ function inactiveResponse(res, state) {
     accountStatus: state.status,
     reason: state.reason,
     deactivatedAt: state.deactivatedAt,
-    // Reactivation is deliberately not self-service — say so, rather than
+    // Reactivation is deliberately not self-service - say so, rather than
     // sending someone to a payment page that will not let them back in.
     reactivation: 'admin-only',
     supportEmail: env.supportEmail,
@@ -77,7 +77,7 @@ export async function guardInactiveAccounts(req, res, next) {
     try {
       payload = jwt.verify(token, env.jwtSecret);
     } catch {
-      return next();   // invalid or expired — requireAuth will say so
+      return next();   // invalid or expired - requireAuth will say so
     }
     if (payload?.role !== 'recruiter' || !payload.email) return next();
 
@@ -98,7 +98,7 @@ export async function guardInactiveAccounts(req, res, next) {
 }
 
 /**
- * The same check for a router that has already authenticated — reads
+ * The same check for a router that has already authenticated - reads
  * `req.user` instead of the header. Nothing uses it yet; it is here so a route
  * that needs the guarantee locally does not have to re-derive it.
  */
@@ -122,14 +122,14 @@ export async function requireActiveAccount(req, res, next) {
 // ── Read-only mode ───────────────────────────────────────────────────────
 // The blanket guard above is the hard lockout: a suspended session is refused
 // everywhere. That turned out to be too much. It also blocked the two things a
-// suspended customer legitimately needs — seeing the work they have already
-// done, and paying the invoice that gets them reopened — so the only route out
+// suspended customer legitimately needs - seeing the work they have already
+// done, and paying the invoice that gets them reopened - so the only route out
 // of a lapsed plan ran through support.
 //
 // What actually has to stop is *creating*: a new assessment, a new candidate
 // invitation, a new interview link, a topic added to an existing assessment, a
 // fresh AI-disclosure run. Every one of those is a POST, PATCH, PUT or DELETE,
-// and every read is a GET or a HEAD — so gating on the method covers all of
+// and every read is a GET or a HEAD - so gating on the method covers all of
 // them, including a route added after this was written, without touching a
 // single existing handler.
 //

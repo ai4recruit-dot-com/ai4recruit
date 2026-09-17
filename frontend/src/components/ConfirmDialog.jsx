@@ -3,7 +3,7 @@
 // window.confirm blocks the whole tab, cannot be styled, cannot be themed, and
 // on mobile browsers renders as an unlabelled system sheet that says nothing
 // about which product is asking. It is also untestable. This is the same
-// question asked in the product's own dialog — built on the existing Modal, so
+// question asked in the product's own dialog - built on the existing Modal, so
 // it inherits Escape-to-close, the focus move and the scroll lock.
 //
 // Destructive by default: the confirming button is the danger variant, because
@@ -27,7 +27,7 @@ export default function ConfirmDialog({
       title={title}
       description={description}
       size="sm"
-      // Clicking away or pressing Escape is a "no" — never a silent yes.
+      // Clicking away or pressing Escape is a "no" - never a silent yes.
       onClose={loading ? () => {} : onCancel}
       footer={
         <>

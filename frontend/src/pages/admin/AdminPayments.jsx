@@ -5,7 +5,7 @@ import Pagination from '../../components/Pagination.jsx';
 import { adminAPI, billingAPI, errorMessage } from '../../api.js';
 
 /*
- * The payment ledger — every invoice on the platform.
+ * The payment ledger - every invoice on the platform.
  *
  * Distinct from the MRR figure on the overview, and deliberately so: MRR is a
  * projection from the plan mix, this is what was actually charged and
@@ -13,7 +13,7 @@ import { adminAPI, billingAPI, errorMessage } from '../../api.js';
  * can notice, so both are visible rather than one standing in for the other.
  *
  * Filtering, sorting and paging all happen on the server, and the URL holds the
- * state — the same rules as the customer list, so the two tables behave
+ * state - the same rules as the customer list, so the two tables behave
  * identically and a filtered view can be linked to a colleague.
  */
 
@@ -40,11 +40,11 @@ const COLUMNS = [
 ];
 
 function fullDate(iso) {
-  return iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  return iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 }
 
 function shortDate(iso) {
-  return iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '—';
+  return iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '-';
 }
 
 /** A headline figure over the filtered set, not the visible page. */
@@ -187,7 +187,7 @@ export default function AdminPayments() {
             label="Average payment"
             value={totals.paidPayments
               ? `₹${Math.round(totals.collectedPaise / totals.paidPayments / 100).toLocaleString('en-IN')}`
-              : '—'}
+              : '-'}
             sub="Per invoice"
           />
         </div>

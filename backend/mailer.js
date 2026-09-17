@@ -16,13 +16,13 @@ const FROM = process.env.EMAIL_FROM || 'AI4RECRUIT <ai4recruit@ai4sees.com>';
  */
 export async function sendEmail({ to, subject, html, attachments, replyTo }) {
   if (!resend) {
-    console.warn(`[mailer] RESEND_API_KEY not set — skipping email to ${to} ("${subject}")`);
+    console.warn(`[mailer] RESEND_API_KEY not set - skipping email to ${to} ("${subject}")`);
     return { sent: false, reason: 'no_api_key' };
   }
   try {
     // The Resend SDK returns { data, error } and does NOT throw on API errors
     // (unverified domain, restricted recipient, bad key). We must check `error`
-    // ourselves — otherwise a rejected send is reported as a success.
+    // ourselves - otherwise a rejected send is reported as a success.
     const { data, error } = await resend.emails.send({
       from: FROM,
       to,
@@ -47,7 +47,7 @@ export async function sendEmail({ to, subject, html, attachments, replyTo }) {
  * The shared email chrome.
  *
  * Every email now opens with the same ai4sees mark the web app and the favicon
- * use, loaded over https from the public site — an email client cannot resolve
+ * use, loaded over https from the public site - an email client cannot resolve
  * a relative path, and inlining a 45KB PNG into every message would be worse.
  * If images are blocked, the alt text carries the brand name and the body below
  * is unaffected.
@@ -69,7 +69,7 @@ export function emailShell(bodyHtml) {
                style="height:36px;width:41px;display:inline-block;vertical-align:middle;border:0;outline:none;text-decoration:none">
           <!-- And a wordmark beside it. Most clients block remote images on
                first contact, so an email whose only branding is an <img>
-               arrives anonymous — alt text alone does not carry it. -->
+               arrives anonymous - alt text alone does not carry it. -->
           <span style="display:inline-block;vertical-align:middle;margin-left:10px;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:17px;font-weight:700;letter-spacing:-0.02em;color:#14181f">${env.brandName}</span>
         </a>
       </div>

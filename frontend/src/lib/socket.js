@@ -7,7 +7,7 @@ import { io } from 'socket.io-client';
  *
  *  1. The backend origin is passed in by the caller, which reads it from the
  *     access endpoint. The old client used `VITE_API_URL || 'http://localhost:5000'`
- *     — and since the app reaches the API through a same-origin `/api/*`
+ *     - and since the app reaches the API through a same-origin `/api/*`
  *     rewrite, VITE_API_URL is normally unset in production, so every deployed
  *     interview room tried to open a WebSocket to the visitor's own machine.
  *     It never connected, so no signaling was exchanged and both video tiles

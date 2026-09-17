@@ -14,7 +14,7 @@ import AnswerKey from '../components/AnswerKey.jsx';
 import SendReports from '../components/SendReports.jsx';
 
 // Rendered inside AppShell like every other recruiter screen. The kanban is
-// wide, so the shell is given `wide` — the sidebar stays, the content is not
+// wide, so the shell is given `wide` - the sidebar stays, the content is not
 // squeezed into the 6xl column the narrower pages use.
 
 function pct(score, total) { return total > 0 ? Math.round((score / total) * 100) : 0; }
@@ -89,7 +89,7 @@ function IntegrityBadge({ proctoring }) {
 function ProctoringModal({ session, onClose }) {
   const { rows, total, snaps } = proctorSummary(session.proctoring);
   return (
-    <Modal title={`Proctoring — ${session.candidateName}`} onClose={onClose}>
+    <Modal title={`Proctoring - ${session.candidateName}`} onClose={onClose}>
       {total === 0 && snaps.length === 0 ? (
         <p className="text-sm text-ink-500">No integrity flags were recorded for this candidate.</p>
       ) : (
@@ -173,7 +173,7 @@ function InterviewModal({ session, assessmentId, position, onClose }) {
   }
 
   return (
-    <Modal title={`Interview — ${session.candidateName}`} onClose={onClose}>
+    <Modal title={`Interview - ${session.candidateName}`} onClose={onClose}>
       {result ? (
         <div className="space-y-3">
           <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
@@ -199,7 +199,7 @@ function InterviewModal({ session, assessmentId, position, onClose }) {
         <div className="space-y-3">
           <p className="text-sm text-ink-600">Schedule a live technical interview with {session.candidateName} for the {position} role.</p>
           <div>
-            <label className="label">Date & time (optional — emails invite if set)</label>
+            <label className="label">Date & time (optional - emails invite if set)</label>
             <input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} className="input" />
           </div>
           <div>
@@ -265,11 +265,11 @@ function OfferModal({ session, assessmentId, position, onClose }) {
   }
 
   return (
-    <Modal title={`Offer — ${session.candidateName}`} onClose={onClose}>
+    <Modal title={`Offer - ${session.candidateName}`} onClose={onClose}>
       {result ? (
         <div className="space-y-3">
           <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
-            🎉 Offer created{result.emailSent ? ' and emailed to the candidate' : ' (email not configured — share link manually)'}.
+            🎉 Offer created{result.emailSent ? ' and emailed to the candidate' : ' (email not configured - share link manually)'}.
           </div>
           {/* The recruiter's own copy. Reading and keeping the letter needs no
               access to the page the candidate signs on. */}
@@ -305,14 +305,14 @@ function OfferModal({ session, assessmentId, position, onClose }) {
               </div>
               <p className="mt-1.5 text-xs text-ink-400">
                 The email could not be sent, so pass this on yourself. It is the candidate&rsquo;s
-                signing link — only they can sign the offer.
+                signing link - only they can sign the offer.
               </p>
             </div>
           )}
 
           {result.emailSent !== false && (
             <p className="text-xs text-ink-400">
-              The signing link went to {session.candidateEmail} and is not shown here — only the
+              The signing link went to {session.candidateEmail} and is not shown here - only the
               candidate can sign the offer.
             </p>
           )}
@@ -437,8 +437,8 @@ function CandidateAnalysisModal({ session, position, onClose }) {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Stat label="Overall score" value={`${p}%`} sub={`${session.totalScore}/${session.totalPossible} pts`} color={g.color} />
             <Stat label="Result" value={g.label} color={g.color} />
-            <Stat label="MCQ accuracy" value={totalQ ? `${Math.round(correctQ / totalQ * 100)}%` : '—'} sub={`${correctQ}/${totalQ} correct`} />
-            <Stat label="Time taken" value={mins ? `${mins} min` : '—'} sub={session.completedAt ? new Date(session.completedAt).toLocaleDateString() : ''} />
+            <Stat label="MCQ accuracy" value={totalQ ? `${Math.round(correctQ / totalQ * 100)}%` : '-'} sub={`${correctQ}/${totalQ} correct`} />
+            <Stat label="Time taken" value={mins ? `${mins} min` : '-'} sub={session.completedAt ? new Date(session.completedAt).toLocaleDateString() : ''} />
           </div>
 
           <div className="rounded-lg border border-ink-200 p-3">
@@ -490,7 +490,7 @@ function CandidateAnalysisModal({ session, position, onClose }) {
 }
 
 function CandidateCard({ session, assessmentId, position, onChanged }) {
-  // Reviewing a candidate is entirely reads — scores, topics, the analysis,
+  // Reviewing a candidate is entirely reads - scores, topics, the analysis,
   // the PDF, the proctoring evidence. Only the two shortlist actions below
   // write anything, so only those two stop.
   const { readOnly } = useAccountStatus();
@@ -597,7 +597,7 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
                     disabled={emailing || readOnly}
                     title={
                       session.reportSentAt
-                        ? `Already emailed ${new Date(session.reportSentAt).toLocaleDateString()} — sends another copy`
+                        ? `Already emailed ${new Date(session.reportSentAt).toLocaleDateString()} - sends another copy`
                         : `Email this report to ${session.candidateEmail}`
                     }
                     className="text-xs text-ink-500 hover:text-ink-700 disabled:opacity-50"
@@ -635,7 +635,7 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
               </div>
             )}
 
-            {/* Shortlist actions — the only writes on this card. */}
+            {/* Shortlist actions - the only writes on this card. */}
             <div className="mt-3 pt-3 border-t border-ink-100 flex gap-2">
               <button
                 onClick={() => setShowInterview(true)}
@@ -825,7 +825,7 @@ export default function Pipeline() {
                   : assessment.window.closesAt,
               ).toLocaleString()}
             </strong>
-            {assessment.window.state === 'closed' && ' — any attempt still running was submitted as it stood.'}
+            {assessment.window.state === 'closed' && ' - any attempt still running was submitted as it stood.'}
           </p>
         </div>
       )}

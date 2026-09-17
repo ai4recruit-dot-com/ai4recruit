@@ -2,7 +2,7 @@
 //
 // A recruiter marking a coding submission has nothing to mark it against. The
 // challenge bank stores the question, the starter code and the tests, but never
-// an answer — so the answer key had a row of titles and the line "marked by
+// an answer - so the answer key had a row of titles and the line "marked by
 // their tests", and the CSV had nothing in it at all.
 //
 // Kept here rather than in questionBank.js on purpose. That file is what the
@@ -13,9 +13,9 @@
 //
 // A candidate may answer in any of the languages the editor offers, not only
 // the one the starter code happens to be written in, so a reference exists per
-// language. Where a challenge is genuinely language-specific — debounce is a
+// language. Where a challenge is genuinely language-specific - debounce is a
 // question about JavaScript's event loop, and a Go version would be a different
-// exercise wearing the same name — only the languages it makes sense in are
+// exercise wearing the same name - only the languages it makes sense in are
 // given, and `note` says why.
 
 /** The languages a candidate can choose in the editor, in its order. */
@@ -34,12 +34,12 @@ export const CHALLENGE_SOLUTIONS = {
   'js-flatten': {
     approach:
       'Walk the array once. An element is either a value, which goes straight to the output, or another '
-      + 'array, which is flattened by the same function and appended. Recursion is what handles "any depth" — '
+      + 'array, which is flattened by the same function and appended. Recursion is what handles "any depth" - '
       + 'a loop with a fixed number of passes only handles the depths you thought of. An explicit stack is '
       + 'equally acceptable and avoids the recursion limit on deeply nested input.',
     complexity: { time: 'O(n) in the total number of elements', space: 'O(d) for the recursion, d = depth' },
     watchFor:
-      'Array.prototype.flat() or flat(Infinity) — the question rules it out. Also accept an iterative stack '
+      'Array.prototype.flat() or flat(Infinity) - the question rules it out. Also accept an iterative stack '
       + 'version. A solution that only flattens one level passes the [[1,2],[3,4]] case and fails the nested one.',
     solutions: {
       javascript: `function flatten(arr) {
@@ -141,7 +141,7 @@ func flatten(arr []interface{}) []int {
     watchFor:
       'A timer stored outside the closure, so two debounced functions share one timer. Arguments not '
       + 'forwarded. `fn()` called directly instead of through apply, losing `this`. Throttle written by '
-      + 'mistake — it fires on the first call rather than the last.',
+      + 'mistake - it fires on the first call rather than the last.',
     note:
       'The question is written against the JavaScript event loop, where the wait is a timer and nothing '
       + 'blocks. The other languages reach the same behaviour with a scheduler or a thread, so the shape of '
@@ -286,7 +286,7 @@ func Debounce(fn func(), d time.Duration) func() {
       + 'this one. Storing after the lookup is what stops an element pairing with itself.',
     complexity: { time: 'O(n)', space: 'O(n)' },
     watchFor:
-      'The nested-loop O(n²) version — correct, but the hint asks for the map. Storing before the lookup, '
+      'The nested-loop O(n²) version - correct, but the hint asks for the map. Storing before the lookup, '
       + 'which lets [3] pair with itself for target 6. Returning the values instead of the indices.',
     solutions: {
       javascript: `function twoSum(nums, target) {
@@ -374,7 +374,7 @@ func twoSum(nums []int, target int) []int {
       + 'valid when the stack finishes empty.',
     complexity: { time: 'O(n)', space: 'O(n)' },
     watchFor:
-      'Counting brackets instead of stacking them — that accepts "([)]". Popping an empty stack on a leading '
+      'Counting brackets instead of stacking them - that accepts "([)]". Popping an empty stack on a leading '
       + 'closing bracket. Returning True without checking the stack is empty, which accepts "(((".',
     solutions: {
       javascript: `function isValid(s) {
@@ -493,7 +493,7 @@ func isValid(s string) bool {
     complexity: { time: 'O(n)', space: 'O(n) for the returned list' },
     watchFor:
       'Checking 3 and 5 before 15, which prints "Fizz" for 15. Printing instead of returning a list. '
-      + 'Off-by-one at the ends — the range is 1 to n inclusive.',
+      + 'Off-by-one at the ends - the range is 1 to n inclusive.',
     solutions: {
       javascript: `function fizzbuzz(n) {
   const out = [];
@@ -598,9 +598,9 @@ func fizzbuzz(n int) []string {
     watchFor:
       'ROW_NUMBER, which gives two people on the same salary different ranks and drops the third distinct '
       + 'salary. A LIMIT 3, which caps the whole result rather than each department. Filtering on the window '
-      + 'function in WHERE instead of wrapping it in a subquery — most engines reject that outright.',
+      + 'function in WHERE instead of wrapping it in a subquery - most engines reject that outright.',
     note:
-      'This one is a query against two tables, so SQL is the only language it has an answer in — the '
+      'This one is a query against two tables, so SQL is the only language it has an answer in - the '
       + 'editor offers SQL for this challenge for that reason. A submission written in one of the general '
       + 'languages has answered a different question and should be marked as such rather than against this.',
     solutions: {
@@ -627,7 +627,7 @@ ORDER BY Department ASC, Salary DESC;`,
     approach:
       'Split on runs of whitespace, discard the empty pieces that leading and trailing spaces produce, '
       + 'reverse the list of words and join it back with single spaces. Most languages have a split that '
-      + 'already drops the empties — Python\'s bare split(), Go\'s strings.Fields, C++\'s stream extraction — '
+      + 'already drops the empties - Python\'s bare split(), Go\'s strings.Fields, C++\'s stream extraction - '
       + 'which is why the "extra whitespace" part of the question disappears in those.',
     complexity: { time: 'O(n)', space: 'O(n)' },
     watchFor:
@@ -726,5 +726,5 @@ export function solutionsFor(challengeId) {
   };
 }
 
-/** How many challenges in the bank have a model answer — used by the tests. */
+/** How many challenges in the bank have a model answer - used by the tests. */
 export const SOLVED_CHALLENGE_IDS = Object.keys(CHALLENGE_SOLUTIONS);

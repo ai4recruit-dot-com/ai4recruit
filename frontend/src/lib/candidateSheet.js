@@ -1,8 +1,8 @@
 // Reading a candidate list out of a spreadsheet, in the browser.
 //
 // Parsed here rather than on the server so the recruiter sees exactly what is
-// about to be sent — the matched columns, the rows that will go out, and the
-// rows that will not — before a single email leaves. An upload that turns into
+// about to be sent - the matched columns, the rows that will go out, and the
+// rows that will not - before a single email leaves. An upload that turns into
 // "48 of 60 sent" after the fact cannot be taken back.
 //
 // The server validates all of it again. This is for the person, not for safety.
@@ -11,7 +11,7 @@
 //
 // SheetJS is about 400KB. Bundling it into the assessment page would make every
 // recruiter pay for it on every visit so that the few who upload a list do not
-// wait a moment — the wrong way round. It is fetched when a file is actually
+// wait a moment - the wrong way round. It is fetched when a file is actually
 // chosen, and cached by the browser after that.
 let xlsxPromise = null;
 const loadXlsx = () => (xlsxPromise ||= import('xlsx'));
@@ -42,7 +42,7 @@ function matchColumn(headers, candidates) {
 /**
  * Reads the first sheet of a file into { rows, headers, nameColumn, emailColumn }.
  *
- * Throws with a message meant for a recruiter, not a developer — a file with no
+ * Throws with a message meant for a recruiter, not a developer - a file with no
  * email column is a normal mistake and the fix is to say which columns were
  * actually found.
  */
@@ -90,26 +90,40 @@ export async function parseCandidateFile(file) {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
 /**
- * Splits parsed rows into what can be sent and what cannot, matching the checks
- * the server will apply so the preview does not promise more than it delivers.
+ * Splits parsed rows three ways, matching the checks the server will apply so
+ * the preview does not promise more than it delivers.
+ *
+ *   ready      - will be invited
+ *   problems   - cannot be invited: a missing field or an address that is not one
+ *   duplicates - already handled: on this file twice, or already invited
+ *
+ * The third group is separate from the second on purpose. Re-uploading last
+ * week's sheet with ten new names on the end is a completely normal thing to
+ * do, and showing forty already-invited people as forty errors makes a working
+ * upload look broken. They are not problems; they are people who already have
+ * their invitation.
  */
 export function reviewRows(rows, alreadyInvited = []) {
   const existing = new Set(alreadyInvited.map(e => String(e).trim().toLowerCase()));
   const seen = new Set();
   const ready = [];
   const problems = [];
+  const duplicates = [];
 
   for (const r of rows) {
     if (!r.name) { problems.push({ ...r, reason: 'Name is missing' }); continue; }
     if (!r.email) { problems.push({ ...r, reason: 'Email is missing' }); continue; }
     if (!EMAIL_RE.test(r.email)) { problems.push({ ...r, reason: 'Not a valid email address' }); continue; }
-    if (seen.has(r.email)) { problems.push({ ...r, reason: 'Appears twice in this file' }); continue; }
-    if (existing.has(r.email)) { problems.push({ ...r, reason: 'Already invited' }); continue; }
+    if (seen.has(r.email)) { duplicates.push({ ...r, reason: 'Listed twice in this file' }); continue; }
+    if (existing.has(r.email)) {
+      duplicates.push({ ...r, reason: 'Already invited to this assessment' });
+      continue;
+    }
     seen.add(r.email);
     ready.push(r);
   }
 
-  return { ready, problems };
+  return { ready, problems, duplicates };
 }
 
 /** A starter file, so nobody has to guess the column names. */

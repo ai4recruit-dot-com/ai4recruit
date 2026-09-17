@@ -20,7 +20,7 @@ export default function Interviews() {
   const [created, setCreated] = useState(null);
   const [copyMsg, setCopyMsg] = useState('');
   const toast = useToast();
-  // Rooms already scheduled stay listed and stay open — an interview booked
+  // Rooms already scheduled stay listed and stay open - an interview booked
   // before the account lapsed still has to be able to happen. Scheduling a
   // new one is the write, and that is what stops.
   const { readOnly } = useAccountStatus();
@@ -126,7 +126,7 @@ export default function Interviews() {
                 </div>
               </div>
               <div>
-                <label className="label">Scheduled Date & Time <span className="text-ink-400 font-normal">(optional — triggers email invite)</span></label>
+                <label className="label">Scheduled Date & Time <span className="text-ink-400 font-normal">(optional - triggers email invite)</span></label>
                 <input className="input max-w-xs" type="datetime-local" value={form.scheduledAt}
                   onChange={e => setForm(f => ({ ...f, scheduledAt: e.target.value }))}
                   min={new Date().toISOString().slice(0, 16)} />
@@ -190,9 +190,9 @@ export default function Interviews() {
         <div className="card bg-cobalt-50 border border-cobalt-200">
           <h3 className="font-semibold text-cobalt-900 mb-2">How Live Interviews Work</h3>
           <ul className="text-sm text-cobalt-800 space-y-1.5">
-            <li>• Create an interview room — both links are emailed automatically, and each one carries its own access token</li>
+            <li>• Create an interview room - both links are emailed automatically, and each one carries its own access token</li>
             <li>• Nobody signs in: the link is the credential, and it only opens that room in that role</li>
-            <li>• The room asks for camera and microphone on arrival — allow it, or the other side sees nothing</li>
+            <li>• The room asks for camera and microphone on arrival - allow it, or the other side sees nothing</li>
             <li>• Video connects peer-to-peer once <em>both</em> participants have a camera running</li>
             <li>• Code, chat and language selection sync live; interviewer notes stay private</li>
             <li>• Interviewer ends the session with the "End Interview" button</li>

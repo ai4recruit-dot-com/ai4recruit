@@ -9,7 +9,7 @@ import SupportWidget from '../components/support/SupportWidget.jsx';
 import { Logo, Button, Field, Input, Textarea, Alert, ArrowRightIcon, CheckIcon, PasswordInput } from '../components/ui.jsx';
 
 // Billing identity is collected here rather than chased later, because the
-// first invoice is issued the moment someone upgrades — and an invoice with no
+// first invoice is issued the moment someone upgrades - and an invoice with no
 // address, no GSTIN and no one to contact is not a document anybody can file.
 //
 // PAN and GST are optional: plenty of small companies have one, neither, or
@@ -102,7 +102,7 @@ export default function Signup() {
       // so it says how many and the fields themselves carry the detail.
       toast.error(count === 1
         ? Object.values(errors)[0]
-        : `${count} fields need attention — the first one is highlighted.`);
+        : `${count} fields need attention - the first one is highlighted.`);
 
       // Focus, and scroll, the first field that is actually marked invalid.
       // Queried from the DOM rather than mapped from the error keys: the
@@ -313,7 +313,7 @@ export default function Signup() {
         </div>
       </aside>
 
-      {/* Public page — the same help the landing page offers. */}
+      {/* Public page - the same help the landing page offers. */}
       <SupportWidget />
     </div>
   );

@@ -4,7 +4,7 @@ import { AlertIcon, CameraOffIcon } from './ui.jsx';
 import { requestCameraStream, cameraFailure } from '../lib/camera.js';
 
 /**
- * ProctorCam — live webcam preview + integrity monitoring for a proctored
+ * ProctorCam - live webcam preview + integrity monitoring for a proctored
  * assessment. It reports (and warns the candidate about):
  *   - leaving the assessment: tab switch, window blur/minimise, fullscreen exit
  *   - copy / paste / right-click
@@ -12,10 +12,10 @@ import { requestCameraStream, cameraFailure } from '../lib/camera.js';
  *   - head position: a bounding box is drawn over the detected head and a
  *     rough estimate of where they're looking flags sustained deviation
  * Every event is sent to the backend so the recruiter sees what happened and how
- * often. It never blocks the candidate — it only warns and records.
+ * often. It never blocks the candidate - it only warns and records.
  *
  * When `cameraEnabled` is false (recruiter turned camera proctoring off for this
- * assessment), the camera is never requested and nothing camera-related runs —
+ * assessment), the camera is never requested and nothing camera-related runs -
  * only the behavioural checks (tab switch, copy/paste, fullscreen) stay active.
  */
 
@@ -26,21 +26,21 @@ const MESSAGES = {
   copy: 'Copying is not permitted during the assessment.',
   paste: 'Pasting is not permitted during the assessment.',
   'right-click': 'Right-click is disabled during the assessment.',
-  'no-face': 'No face detected — please stay visible to the camera.',
+  'no-face': 'No face detected - please stay visible to the camera.',
   'multiple-faces': 'More than one person is visible to the camera.',
   'camera-dark': 'Your camera is dark or covered.',
-  'head-deviation': 'Please face the camera directly — you are looking away too much.',
+  'head-deviation': 'Please face the camera directly - you are looking away too much.',
   'camera-denied': 'The camera could not be started. This assessment is proctored, so this is recorded.',
   'camera-lost': 'Camera access stopped during the assessment. This has been recorded.',
 };
 
 // Face-detection model weights, served from a CDN. If this fails to load the
-// face checks are simply skipped — the rest of proctoring still works.
+// face checks are simply skipped - the rest of proctoring still works.
 const FACE_MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
 
 // Maps a face-api detection box (in the video's native pixel space) onto the
 // canvas overlaid on the displayed video. The video uses object-cover, so the
-// two don't share a simple scale — this replicates cover's crop math.
+// two don't share a simple scale - this replicates cover's crop math.
 function drawFaceBox(canvas, video, box, color) {
   const dw = video.clientWidth, dh = video.clientHeight;
   if (!canvas || !dw || !dh) return;
@@ -71,7 +71,7 @@ function drawFaceBox(canvas, video, box, color) {
  * back. Off by default, so nothing that mounts this today changes behaviour.
  *
  * `onStatusChange` reports 'starting' | 'requesting' | 'live' | 'denied' so the
- * page can pause its clock — blocking the screen while the timer runs would
+ * page can pause its clock - blocking the screen while the timer runs would
  * charge the candidate for a fault that is not theirs.
  */
 export default function ProctorCam({
@@ -90,7 +90,7 @@ export default function ProctorCam({
   // first called it and still has to know if the component went away.
   const cancelledRef = useRef(false);
   // True once the camera has worked at least once, so a failure on the very
-  // first attempt — while the permission dialog may still be open — is not
+  // first attempt - while the permission dialog may still be open - is not
   // recorded as a violation.
   const hasHadCameraRef = useRef(false);
   // reportViolation is declared below this point; the ref lets the acquisition
@@ -193,7 +193,7 @@ export default function ProctorCam({
   }, [cameraEnabled, requestCamera]);
 
   // Watch the live track. Revoking camera permission from the address bar, or
-  // another app seizing the device, ends the track — and that is the only
+  // another app seizing the device, ends the track - and that is the only
   // notice the browser gives. Without this the widget goes dark and the
   // recruiter's report shows nothing at all.
   useEffect(() => {
@@ -235,7 +235,7 @@ export default function ProctorCam({
         faceReadyRef.current = true;
         landmarksReadyRef.current = true;
       } catch {
-        // Face + head-pose checks unavailable — behavioural checks still run.
+        // Face + head-pose checks unavailable - behavioural checks still run.
       }
     })();
     return () => { cancelled = true; };
@@ -312,7 +312,7 @@ export default function ProctorCam({
 
   // Head-pose tracking every 1s: draws a bounding box over the head and flags
   // sustained deviation. This is a lightweight proxy, not a real 3D pose
-  // estimate — it looks at where the nose tip sits inside the face box
+  // estimate - it looks at where the nose tip sits inside the face box
   // (centred when facing the camera, shifted toward an edge when the head
   // turns or tilts) since a proper pose solve needs camera calibration we
   // don't have in the browser.
@@ -366,7 +366,7 @@ export default function ProctorCam({
     return () => clearInterval(iv);
   }, [status, cameraEnabled, reportViolation]);
 
-  // Behavioural events — these run regardless of camera proctoring, since they
+  // Behavioural events - these run regardless of camera proctoring, since they
   // don't need the webcam at all.
   useEffect(() => {
     const onVisibility = () => { if (document.hidden) reportViolation('tab-hidden'); };
@@ -483,7 +483,7 @@ export default function ProctorCam({
                   {cameraError.detail}
                 </p>
                 <p className="mt-1.5 text-xs text-warn-700/80">
-                  You can carry on with the assessment either way — this is recorded for the recruiter.
+                  You can carry on with the assessment either way - this is recorded for the recruiter.
                 </p>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -511,7 +511,7 @@ export default function ProctorCam({
         </div>
       )}
 
-      {/* Live camera widget — hidden entirely when camera proctoring is off */}
+      {/* Live camera widget - hidden entirely when camera proctoring is off */}
       {cameraEnabled && (
         <div className="fixed bottom-4 right-4 z-50">
           <div className="w-40 overflow-hidden rounded-card border border-ink-200 bg-white shadow-lg">
@@ -533,7 +533,7 @@ export default function ProctorCam({
                 </span>
               </div>
             </div>
-            {/* Dismissing the panel should not be a one-way door — the badge
+            {/* Dismissing the panel should not be a one-way door - the badge
                 brings it back, which is also the only affordance a candidate
                 has if they change their mind about the camera. */}
             {status === 'denied' && errorDismissed && (
@@ -542,7 +542,7 @@ export default function ProctorCam({
                 onClick={() => setErrorDismissed(false)}
                 className="w-full border-t border-warn-100 bg-warn-50 px-2 py-1.5 text-[10px] font-semibold text-warn-700 hover:bg-warn-100"
               >
-                Camera off — fix
+                Camera off - fix
               </button>
             )}
             <div className="flex items-center justify-between gap-1 border-t border-ink-100 px-2 py-1.5 text-[10px]">

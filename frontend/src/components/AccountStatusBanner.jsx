@@ -3,7 +3,7 @@
 // Before this, deactivation was invisible until something failed: the sign-in
 // was simply refused, or a button 403'd without saying which of the several
 // possible reasons applied. A restricted account now reads the same sentence
-// on every screen, next to the two things that resolve it — Billing, and a
+// on every screen, next to the two things that resolve it - Billing, and a
 // human.
 //
 // Both components render nothing at all for a healthy account, so they are
@@ -56,12 +56,12 @@ export default function AccountStatusBanner({ className = '' }) {
             <div className="min-w-0">
               <h2 className="font-display text-base font-semibold text-fail-700">{status.title}</h2>
               <p className="mt-1 text-sm leading-relaxed text-fail-700/90 text-pretty">
-                {/* The server's own sentence first — it knows the exact reason. */}
+                {/* The server's own sentence first - it knows the exact reason. */}
                 {status.message || status.nextStep}
               </p>
               <p className="mt-2 text-sm text-fail-700/90 text-pretty">
                 Your account is <strong>read-only</strong>. Nothing has been deleted and nothing has
-                been cancelled — you can still open and download everything.
+                been cancelled - you can still open and download everything.
                 {status.daysOverdue > 0
                   && ` Payment is ${status.daysOverdue} day${status.daysOverdue === 1 ? '' : 's'} overdue.`}
               </p>
@@ -103,7 +103,7 @@ export default function AccountStatusBanner({ className = '' }) {
             {/* Paying does not lift the lock by itself. Saying so here is the
                 difference between a resolved problem and a support ticket. */}
             <p className="text-xs text-fail-700/80 sm:ml-1">
-              Reactivation is done by our team — write to{' '}
+              Reactivation is done by our team - write to{' '}
               <a href={`mailto:${brand.supportEmail}`} className="font-medium underline">
                 {brand.supportEmail}
               </a>{' '}
@@ -130,7 +130,7 @@ export default function AccountStatusBanner({ className = '' }) {
           <p className="mt-0.5 text-sm text-warn-700/90 text-pretty">
             Everything still works for now.
             {deadline
-              ? ` Renew by ${deadline} to keep it that way — after that the account becomes read-only.`
+              ? ` Renew by ${deadline} to keep it that way - after that the account becomes read-only.`
               : ' Renew to keep the account out of read-only mode.'}
           </p>
         </div>

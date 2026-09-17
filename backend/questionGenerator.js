@@ -59,7 +59,7 @@ function buildPrompt({ topic, position, experienceLevel, yearsOfExperience, focu
   const jdBlock = jd
     ? fromJobDescription
       ? `\n\nJob description:\n"""\n${jd}\n"""`
-      : `\n\nRole context — prefer questions relevant to this job description:\n"""\n${jd}\n"""`
+      : `\n\nRole context - prefer questions relevant to this job description:\n"""\n${jd}\n"""`
     : '';
 
   return `${intro}

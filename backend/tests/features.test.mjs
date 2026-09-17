@@ -19,7 +19,7 @@
  *   reports     a scored report rendering to a buffer for an email attachment
  *
  * Runs against an in-memory store except where atomicity is the thing under
- * test — a race against a fake Redis only tests the fake.
+ * test - a race against a fake Redis only tests the fake.
  */
 import 'dotenv/config';
 
@@ -39,7 +39,7 @@ const check = (label, pass, detail = '') =>
 const { store, redis } = await import('../store.js');
 
 // Captured before the in-memory store takes over. The bulk-quota group below
-// needs the real, Redis-backed refund — atomicity is the thing under test
+// needs the real, Redis-backed refund - atomicity is the thing under test
 // there, and the harness replaces refundQuota with a no-op.
 const realRefundQuota = store.refundQuota.bind(store);
 
@@ -58,7 +58,7 @@ const minutes = (n) => n * 60_000;
 const iso = (ms) => new Date(Date.now() + ms).toISOString();
 
 /* ══ Window: what it accepts ═════════════════════════════════════════ */
-group('Window — validation');
+group('Window - validation');
 
 check('no window at all is fine', normalizeWindow(null) === null);
 check('an empty pair is no window', normalizeWindow({ opensAt: '', closesAt: '' }) === null);
@@ -85,7 +85,7 @@ const good = normalizeWindow({ opensAt: iso(minutes(10)), closesAt: iso(minutes(
 check('a sensible window is stored as two instants', !!good?.opensAt && !!good?.closesAt);
 
 /* ══ Window: where "now" sits ════════════════════════════════════════ */
-group('Window — state');
+group('Window - state');
 
 const before = { window: { opensAt: iso(minutes(10)), closesAt: iso(minutes(70)) } };
 const open = { window: { opensAt: iso(-minutes(10)), closesAt: iso(minutes(50)) } };
@@ -113,7 +113,7 @@ check('an open window refuses nobody', windowAccessError(open) === null);
 check('no window refuses nobody', windowAccessError(none) === null);
 
 /* ══ Window: finalising an attempt ═══════════════════════════════════ */
-group('Window — auto-submit');
+group('Window - auto-submit');
 
 const midAttempt = {
   status: 'in-progress',
@@ -136,7 +136,7 @@ const finished = { status: 'completed', completedAt: '2026-01-01T00:00:00.000Z' 
 check('an already-completed attempt is left alone', closeOutSession(finished, null) === false);
 
 /* ══ Same questions for everyone ═════════════════════════════════════ */
-group('Questions — the same paper for everyone');
+group('Questions - the same paper for everyone');
 
 const candidate = (await import('../routes/candidate.js')).default;
 const startChain = chainOf(candidate, 'post', '/:id/sessions');
@@ -199,7 +199,7 @@ check('an assessment predating the option reads as "same for everyone"',
   db.assessments.get(legacy.id).sessions[0].setIndex === 0);
 
 /* ══ The set already written on an old session is overridden ═════════ */
-group('Questions — a session carrying an old random set');
+group('Questions - a session carrying an old random set');
 
 // The case that was still broken after the first attempt at this: candidates
 // who had already started, or who started before the assessment became a
@@ -236,7 +236,7 @@ check('a session still holding setIndex 7 is served set 0',
   served.body?.questions?.[0]?.question === 'set 0 q1',
   `served: ${served.body?.questions?.[0]?.question || `HTTP ${served.status}`}`);
 
-// And with variation deliberately on, the stored set is honoured — that is the
+// And with variation deliberately on, the stored set is honoured - that is the
 // case it was written for.
 const staleVaried = tenSets(`stale-varied-${RUN}`);
 staleVaried.varyQuestions = true;
@@ -260,7 +260,7 @@ check('with variation on, the set written on the session is still honoured',
   `served: ${servedVaried.body?.questions?.[0]?.question || `HTTP ${servedVaried.status}`}`);
 
 /* ══ What actually gets stored ═══════════════════════════════════════ */
-group('Questions — one paper means one set on disk');
+group('Questions - one paper means one set on disk');
 
 // The coding path builds from the local challenge bank, so this exercises the
 // set-count decision without asking the model for anything.
@@ -281,7 +281,7 @@ const byDefault = await buildTopics(codeTopic, 'Dev', {});
 check('with nothing passed it defaults to one set', byDefault[0].challengeSets.length === 1);
 
 /* ══ Window blocks a start ═══════════════════════════════════════════ */
-group('Window — starting an attempt');
+group('Window - starting an attempt');
 
 const scheduled = tenSets(`sched-${RUN}`);
 scheduled.invites = [{ candidateEmail: 'early@example.com' }];
@@ -307,7 +307,7 @@ check('starting inside the window works', onTime.status === 201 || onTime.status
   `HTTP ${onTime.status}`);
 
 /* ══ Spreadsheet rows ════════════════════════════════════════════════ */
-group('Spreadsheet — name and email are both required');
+group('Spreadsheet - name and email are both required');
 
 const reviewed = reviewCandidateRows([
   { name: 'Asha Menon', email: 'asha@example.com' },
@@ -345,8 +345,85 @@ const alternate = reviewCandidateRows([
 ]);
 check('the columns are recognised however they are spelled', alternate.valid.length === 2);
 
+/* ══ The preview the recruiter actually sees ═════════════════════════ */
+group('Spreadsheet - the browser-side preview');
+
+// The same rules, in the browser, so the preview does not promise more than
+// the server delivers. Imported directly: reviewRows touches no spreadsheet
+// parsing, which is loaded on demand inside the functions that need it.
+const { reviewRows } = await import('../../frontend/src/lib/candidateSheet.js');
+
+const previewed = reviewRows([
+  { row: 2, name: 'Asha Menon', email: 'asha@example.com' },
+  { row: 3, name: '', email: 'noname@example.com' },
+  { row: 4, name: 'Bad Address', email: 'not-an-email' },
+  { row: 5, name: 'Asha Again', email: 'asha@example.com' },
+  { row: 6, name: 'Already In', email: 'existing@example.com' },
+  { row: 7, name: 'Rahul Verma', email: 'rahul@example.com' },
+], ['existing@example.com']);
+
+check('good rows are ready to invite', previewed.ready.length === 2,
+  previewed.ready.map(r => r.email).join(', '));
+
+// The bug the screenshot showed: every line read "row undefined", because the
+// picker reduced each row to name and email before anything could render the
+// number. The line number has to survive into what the list is handed.
+check('a ready row keeps the spreadsheet line it came from',
+  previewed.ready.every(r => Number.isInteger(r.row)),
+  previewed.ready.map(r => r.row).join(', '));
+
+check('a missing name is a problem, not a duplicate',
+  previewed.problems.some(r => r.email === 'noname@example.com'));
+check('a malformed address is a problem',
+  previewed.problems.some(r => r.email === 'not-an-email'));
+
+// Re-uploading a sheet you have grown is the normal way to use this. Showing
+// forty already-invited people as forty errors makes a working upload look
+// broken, so they are their own group.
+check('someone already invited is a duplicate, not a problem',
+  previewed.duplicates.some(r => r.email === 'existing@example.com')
+  && !previewed.problems.some(r => r.email === 'existing@example.com'));
+check('the reason says plainly that they are already invited',
+  /already invited/i.test(previewed.duplicates.find(r => r.email === 'existing@example.com')?.reason || ''),
+  previewed.duplicates.find(r => r.email === 'existing@example.com')?.reason);
+check('the same address twice in one file is also a duplicate',
+  previewed.duplicates.some(r => r.name === 'Asha Again'));
+check('nothing is counted in two groups at once',
+  previewed.ready.length + previewed.problems.length + previewed.duplicates.length === 6);
+
+// Uploading the very same file again: nobody is left to invite, and none of it
+// reads as an error.
+const reuploaded = reviewRows(
+  previewed.ready.map(r => ({ ...r })),
+  previewed.ready.map(r => r.email),
+);
+check('re-uploading the same file invites nobody and reports no problems',
+  reuploaded.ready.length === 0 && reuploaded.problems.length === 0
+  && reuploaded.duplicates.length === 2,
+  `${reuploaded.ready.length} ready, ${reuploaded.problems.length} problems, `
+  + `${reuploaded.duplicates.length} duplicates`);
+
+// The list is editable, so the panels must be reading the shared component.
+const listSrc = (await import('node:fs')).readFileSync(
+  new URL('../../frontend/src/components/CandidateList.jsx', import.meta.url), 'utf8',
+);
+check('a row can be removed from the list', /onRemove\(row\.email\)/.test(listSrc));
+check('someone not in the file can be added', /Add someone not in the file/.test(listSrc));
+check('adding refuses a malformed address', /not a valid email address/i.test(listSrc));
+check('adding refuses an address already on the list', /already on the list/i.test(listSrc));
+check('the add form never submits the page around it',
+  /e\.preventDefault\(\);\s*\n\s*e\.stopPropagation\(\);/.test(listSrc));
+
+for (const panel of ['BulkInvite.jsx', 'CandidateSheetPicker.jsx']) {
+  const src = (await import('node:fs')).readFileSync(
+    new URL(`../../frontend/src/components/${panel}`, import.meta.url), 'utf8',
+  );
+  check(`${panel} uses the shared editable list`, /<CandidateList/.test(src));
+  check(`${panel} shows already-invited apart from errors`, /duplicates=\{/.test(src));
+}
+
 /* ══ Bulk quota is all-or-nothing ════════════════════════════════════ */
-group('Bulk invite — the allowance is reserved as one');
+group('Bulk invite - the allowance is reserved as one');
 
 // Real Redis: reserving several units atomically is the point, and a fake
 // store would only prove the fake can count.
@@ -393,7 +470,7 @@ check('rows that never became an invitation are refunded',
   `counter at ${afterRefund.usage.candidatesInPeriod}`);
 
 /* ══ Plan gating ═════════════════════════════════════════════════════ */
-group('Plans — the new features are paid');
+group('Plans - the new features are paid');
 
 const NEW_FEATURES = ['bulk-invite', 'timed-window', 'answer-key', 'bulk-report'];
 
@@ -444,7 +521,7 @@ const allowed = await runGate(growthUser, 'bulk-invite');
 check('a Growth account passes through', allowed.status === 200 && allowed.body === null);
 
 /* ══ Coding answers ══════════════════════════════════════════════════ */
-group('Answer key — coding challenges');
+group('Answer key - coding challenges');
 
 const { solutionsFor, SOLUTION_LANGUAGES } = await import('../lib/challengeSolutions.js');
 const { CHALLENGE_BANK } = await import('../questionBank.js');
@@ -461,7 +538,7 @@ check('no model answer is written for a challenge that does not exist',
     .every(id => everyChallenge.some(c => c.id === id)));
 
 // The languages the editor offers, read from the editor itself rather than
-// copied here — a language added to the dropdown and not to this list would
+// copied here - a language added to the dropdown and not to this list would
 // otherwise leave a gap nobody notices until a recruiter cannot mark a
 // submission.
 const editorSrc = (await import('node:fs')).readFileSync(
@@ -469,7 +546,7 @@ const editorSrc = (await import('node:fs')).readFileSync(
 ).replace(/\r\n/g, '\n');
 
 // Only the fixed list every challenge gets. The extras below it in that file
-// are per-challenge — SQL is offered for a SQL challenge and nowhere else — so
+// are per-challenge - SQL is offered for a SQL challenge and nowhere else - so
 // reading the whole file would demand a SQL answer for "flatten an array".
 const listedBlock = editorSrc.slice(
   editorSrc.indexOf('const LANGUAGES = ['),
@@ -482,7 +559,7 @@ check('the editor language list could be read from the component',
 
 // The rule: a challenge either answers every language a candidate could pick
 // for it, or carries a note saying which it answers and why. Silence is the
-// thing that is not allowed — that is how a Go submission ends up with nothing
+// thing that is not allowed - that is how a Go submission ends up with nothing
 // to mark it against.
 for (const c of everyChallenge) {
   const model = solutionsFor(c.id);
@@ -494,7 +571,7 @@ for (const c of everyChallenge) {
 
   check(`${c.id}: every offered language is answered, or the gap is explained`,
     missing.length === 0 || !!model.note,
-    missing.length === 0 ? `all of ${answered.join(', ')}` : `missing ${missing.join(', ')} — note: ${!!model.note}`);
+    missing.length === 0 ? `all of ${answered.join(', ')}` : `missing ${missing.join(', ')} - note: ${!!model.note}`);
 }
 
 const algorithmic = ['js-flatten', 'py-two-sum', 'py-valid-parens', 'py-fizzbuzz', 'gen-reverse-string', 'js-debounce'];
@@ -540,7 +617,7 @@ check('the challenge bank the candidate is served holds no solutions',
   !/challengeSolutions/.test(bankSrc) && !/\bsolutions\s*:/.test(bankSrc));
 
 /* ══ The endpoint the panel actually calls ═══════════════════════════ */
-group('Answer key — the endpoint');
+group('Answer key - the endpoint');
 
 const recruiter = (await import('../routes/recruiter.js')).default;
 const keyChain = chainOf(recruiter, 'get', '/:id/answer-key');
@@ -587,7 +664,7 @@ check('the marking notes come through',
   !!firstChallenge?.approach && !!firstChallenge?.watchFor);
 
 /* ══ The answer key as a document ════════════════════════════════════ */
-group('Answer key — CSV and PDF');
+group('Answer key - CSV and PDF');
 
 const codeKey = {
   assessmentId: 'abcd1234',
@@ -621,7 +698,7 @@ check('the code fits on more than one page without losing any',
   keyPages >= 2, `${keyPages} page(s)`);
 
 // The bug this locks down: PDFKit cannot map a tab in a built-in font, and it
-// does not merely drop one — the encoder mis-maps the rest of the line. Go is
+// does not merely drop one - the encoder mis-maps the rest of the line. Go is
 // formatted with tabs, so every indented line of every Go answer came out as
 // mojibake while the unindented lines above it read fine.
 const { pdfSafe } = await import('../lib/invoice.js');
@@ -705,8 +782,90 @@ check('a coding challenge writes one CSV row per language',
 check('the panel offers both a CSV and a PDF download',
   /downloadAnswerKey/.test(answerKeySrc) && /toCsv\(key\)/.test(answerKeySrc));
 
+/* ══ Reading a job description into the form ═════════════════════════ */
+group('JD autofill - the draft the form loads');
+
+const { normalizeDraft } = await import('../lib/jdAutofill.js');
+
+// Whatever the model returns has to land on a form that will submit. A draft
+// whose difficulty split does not add up to its question count puts the
+// recruiter on a form that refuses and does not say why.
+const messy = normalizeDraft({
+  position: '  Senior   Frontend Engineer ',
+  yearsOfExperience: '7',
+  experienceLevel: 'senior',
+  skills: [
+    { name: 'React', questionCount: 10, easy: 2, medium: 2, hard: 2, timePerQuestion: 75 },
+    { name: 'TypeScript', questionCount: 6, easy: 4, medium: 4, hard: 4, timePerQuestion: 60 },
+    { name: '', questionCount: 5 },
+    { name: 'CSS', questionCount: 400, timePerQuestion: 9999 },
+  ],
+  inferred: ['yearsOfExperience'],
+});
+
+check('whitespace in the title is tidied',
+  messy.position === 'Senior Frontend Engineer', messy.position);
+check('a numeric string for years becomes a number',
+  messy.yearsOfExperience === 7, String(messy.yearsOfExperience));
+check('a nameless skill row is dropped', !messy.skills.some(s => !s.name));
+
+const react = messy.skills.find(s => s.name === 'React');
+check('a split that is short is topped up to the count',
+  react.difficulty.easy + react.difficulty.medium + react.difficulty.hard === react.questionCount,
+  JSON.stringify(react.difficulty));
+
+const ts = messy.skills.find(s => s.name === 'TypeScript');
+check('a split that overshoots is trimmed back to the count',
+  ts.difficulty.easy + ts.difficulty.medium + ts.difficulty.hard === ts.questionCount,
+  JSON.stringify(ts.difficulty));
+check('no bucket is trimmed below zero',
+  Object.values(ts.difficulty).every(v => v >= 0), JSON.stringify(ts.difficulty));
+
+// A select whose value is absent from its options renders blank, so a draft
+// that proposes 75 seconds would clear the field it was meant to fill.
+const createFormSrc = (await import('node:fs')).readFileSync(
+  new URL('../../frontend/src/pages/CreateAssessment.jsx', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+const timeBlockAt = createFormSrc.indexOf('const TIME_OPTIONS = [');
+const timeBlock = createFormSrc.slice(timeBlockAt, createFormSrc.indexOf('];', timeBlockAt));
+const FORM_TIMES = [...timeBlock.matchAll(/value: (\d+)/g)].map(m => Number(m[1]));
+
+check('the form time options could be read', FORM_TIMES.length >= 5, FORM_TIMES.join(', '));
+check('every drafted time is one the form actually offers',
+  messy.skills.every(s => FORM_TIMES.includes(s.timePerQuestion)),
+  messy.skills.map(s => s.timePerQuestion).join(', '));
+
+const css = messy.skills.find(s => s.name === 'CSS');
+check('an absurd question count is clamped, not passed through',
+  css.questionCount <= 30 && css.questionCount >= 1, String(css.questionCount));
+
+check('what the model guessed is carried through to the recruiter',
+  messy.inferred.includes('yearsOfExperience'));
+
+// Nothing at all from the model still has to produce a loadable form.
+const empty = normalizeDraft(null, { fallbackPosition: 'Typed By Hand' });
+check('an empty response falls back to what the recruiter typed',
+  empty.position === 'Typed By Hand' && empty.skills.length === 0);
+check('a missing seniority defaults to mid, not to undefined',
+  empty.experienceLevel === 'mid' && Number.isFinite(empty.yearsOfExperience));
+
+const noSplit = normalizeDraft({
+  experienceLevel: 'junior',
+  skills: [{ name: 'HTML', questionCount: 10 }],
+});
+const html = noSplit.skills[0];
+check('a skill with no difficulty given gets one that sums correctly',
+  html.difficulty.easy + html.difficulty.medium + html.difficulty.hard === 10,
+  JSON.stringify(html.difficulty));
+check('a junior role is weighted towards easy',
+  html.difficulty.easy >= html.difficulty.hard, JSON.stringify(html.difficulty));
+
+check('the skill list is capped so the form stays usable',
+  normalizeDraft({ skills: Array.from({ length: 20 }, (_, i) => ({ name: `S${i}`, questionCount: 5 })) })
+    .skills.length <= 6);
+
 /* ══ Reports render for attachment ═══════════════════════════════════ */
-group('Reports — rendering for email');
+group('Reports - rendering for email');
 
 const reportAssessment = { position: 'Backend Engineer', passingScore: 60, topics: [{ name: 'Node', type: 'mcq' }] };
 const reportSession = {

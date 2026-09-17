@@ -1,7 +1,7 @@
 // Proving that whoever is signing an offer is the candidate it was sent to.
 //
 // The public offer routes authorise on knowledge of the offer id alone. For
-// *reading* that is a deliberate design — the candidate has no account, so the
+// *reading* that is a deliberate design - the candidate has no account, so the
 // emailed link is the credential, the same bargain every e-signature product
 // makes. For *signing* it is not good enough: a signature is a legal act, the
 // record stamps a name, a timestamp and an IP, and anyone who forwarded,
@@ -10,7 +10,7 @@
 //
 // So signing and declining now need the same proof the assessment flow already
 // asks for: a one-time code delivered to the invited address. The code goes to
-// the address stored on the offer, never to one supplied in the request — a
+// the address stored on the offer, never to one supplied in the request - a
 // client-chosen recipient would turn this into an open relay and prove nothing.
 //
 // Nothing about viewing or downloading changes.
@@ -69,7 +69,7 @@ export function hashesMatch(a, b) {
  * The address a code may be sent to, given what the caller claims.
  *
  * Returns the offer's own address when the claim matches it, and null
- * otherwise — the caller then answers identically either way, so this cannot
+ * otherwise - the caller then answers identically either way, so this cannot
  * be used to discover which address an offer belongs to.
  */
 export function deliverableAddress(offer, claimedEmail) {

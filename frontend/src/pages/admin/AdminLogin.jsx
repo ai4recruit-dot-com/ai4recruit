@@ -9,7 +9,7 @@ import { LogoMark } from '../../components/ui.jsx';
 /**
  * Admin sign-in.
  *
- * Sign-in only — there is deliberately no "create an admin account" link.
+ * Sign-in only - there is deliberately no "create an admin account" link.
  * Registration is an API call gated on the server's ADMIN_TOKEN, so an admin
  * can only be created by someone who already holds the server environment. A
  * registration form here would put that behind nothing but a URL.
@@ -19,7 +19,7 @@ export default function AdminLogin() {
   const [searchParams] = useSearchParams();
   const next = searchParams.get('next');
 
-  // The operator console's front door. Never indexable — the rest of the panel
+  // The operator console's front door. Never indexable - the rest of the panel
   // gets this from AdminShell, but this screen sits outside it.
   useSeo({ title: 'Admin sign in', description: `${brand.name} operator panel`, noindex: true });
 

@@ -1,6 +1,6 @@
 // The customer record.
 //
-// For AI4RECRUIT the customer is the recruiter and the company they hire for —
+// For AI4RECRUIT the customer is the recruiter and the company they hire for -
 // candidates are the recruiter's data, not ours, and are deliberately absent
 // from everything in this file and from the admin panel that reads it.
 //
@@ -60,7 +60,7 @@ export function readCompanyProfile(body = {}) {
 }
 
 /**
- * PAN — ten characters, five letters, four digits, one letter.
+ * PAN - ten characters, five letters, four digits, one letter.
  *
  * Stored uppercase and without spaces, because that is how it is printed on a
  * tax document and how anyone searching for it will type it. Validated rather
@@ -79,7 +79,7 @@ function normalisePan(value) {
 }
 
 /**
- * GSTIN — 15 characters: two state digits, the holder's PAN, an entity code,
+ * GSTIN - 15 characters: two state digits, the holder's PAN, an entity code,
  * a literal Z, and a checksum character.
  *
  * The format is checked; the checksum is not. Getting that wrong would reject
@@ -97,8 +97,8 @@ function normaliseGstin(value) {
 }
 
 /**
- * Accepts what people actually type — "acme.com", "www.acme.com",
- * "https://acme.com/careers" — and stores an origin. Rejecting a bare domain
+ * Accepts what people actually type - "acme.com", "www.acme.com",
+ * "https://acme.com/careers" - and stores an origin. Rejecting a bare domain
  * would be technically correct and practically useless.
  */
 function normaliseWebsite(value) {
@@ -120,7 +120,7 @@ function normaliseWebsite(value) {
 
 /**
  * The email domain, used as a fallback grouping when a company name has not
- * been filled in — free-mail domains are excluded because they say nothing
+ * been filled in - free-mail domains are excluded because they say nothing
  * about which company the recruiter belongs to.
  */
 const FREE_MAIL = new Set([
@@ -161,7 +161,7 @@ export function companyProfileOf(user) {
  * The billing block: the buyer details an invoice needs, and the ones an
  * operator legitimately needs to see to answer a support query.
  *
- * Deliberately separate from companyProfileOf rather than folded into it —
+ * Deliberately separate from companyProfileOf rather than folded into it -
  * profileCompleteness() divides by that object's field count, so adding keys
  * there would silently move every existing customer's completeness score.
  */
@@ -180,7 +180,7 @@ export function billingProfileOf(user) {
  * It is a government tax identifier: the account owner needs to see and edit
  * it, and it has to appear on their invoice, but an operator browsing the
  * customer list has no reason to read it. So it is never spread into the admin
- * payload — see routes/admin.js, which uses billingProfileOf and not this.
+ * payload - see routes/admin.js, which uses billingProfileOf and not this.
  */
 export function taxProfileOf(user) {
   return { pan: user?.pan || null };

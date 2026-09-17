@@ -19,7 +19,7 @@ export default function Login() {
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
-  // A deactivated account is not a failed sign-in — the credentials were
+  // A deactivated account is not a failed sign-in - the credentials were
   // right. It gets its own state, and its own panel, because the useful reply
   // is an explanation and a route to support rather than "try again".
   const [deactivated, setDeactivated] = useState(null);
@@ -77,12 +77,12 @@ export default function Login() {
 
           {/* Deactivated: say what happened, say who can undo it, and put the
               help widget one sentence away. Offering "try again" here would be
-              actively misleading — the password was correct. */}
+              actively misleading - the password was correct. */}
           {deactivated && (
             <div className="mt-6 rounded-card border border-fail-100 bg-fail-50 p-4">
               <p className="font-medium text-fail-700">
                 {deactivated.reason === 'payment_overdue'
-                  ? 'This account is deactivated — payment overdue'
+                  ? 'This account is deactivated - payment overdue'
                   : 'This account has been deactivated'}
               </p>
               <p className="mt-1.5 text-sm leading-relaxed text-fail-700/90 text-pretty">
@@ -150,7 +150,7 @@ export default function Login() {
         </div>
       </div>
 
-      {/* Quiet supporting panel — no second hero competing with the form. */}
+      {/* Quiet supporting panel - no second hero competing with the form. */}
       <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-14 xl:px-20">
         <div className="pointer-events-none absolute inset-0 bg-dots opacity-40" aria-hidden="true" />
         <div
@@ -168,7 +168,7 @@ export default function Login() {
             every answer.
           </p>
 
-          {/* Three lines of substance rather than a lone paragraph — the panel
+          {/* Three lines of substance rather than a lone paragraph - the panel
               was mostly empty space at this width. */}
           <ul className="mt-8 space-y-3 border-t border-ink-100 pt-6">
             {[

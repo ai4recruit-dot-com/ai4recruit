@@ -158,7 +158,7 @@ function Scorecard() {
         })}
       </div>
 
-      {/* The evidence row — the reason this card exists. */}
+      {/* The evidence row - the reason this card exists. */}
       <div
         className="overflow-hidden border-t border-ink-100 transition-all duration-500"
         style={{ maxHeight: step >= 4 ? '13rem' : '0rem', opacity: step >= 4 ? 1 : 0 }}
@@ -170,7 +170,7 @@ function Scorecard() {
           </p>
           <p className="mt-1.5 text-xs leading-relaxed text-ink-500">
             Correct answer explains that the channel bounds memory and removes the lock
-            entirely — the mutex serialises every writer.
+            entirely - the mutex serialises every writer.
           </p>
           <p className="mt-3 flex items-center gap-1.5 font-mono text-2xs text-ink-400">
             <ClockIcon className="h-3 w-3" /> answered in 41s of 90s
@@ -289,7 +289,7 @@ const HERO_POINTS = [
  * it by identity, so a fresh object literal on every render would rewrite the
  * JSON-LD block on every render too.
  *
- * The questions are the ones people actually arrive with — including the two
+ * The questions are the ones people actually arrive with - including the two
  * about deactivation, which are the same answers the support assistant gives,
  * so a search result and the widget cannot contradict each other.
  */
@@ -301,7 +301,7 @@ const HOME_JSON_LD = {
       {
         question: 'How are the assessment questions generated?',
         answer:
-          'From the role itself — job title, seniority and the topics you choose. Questions are generated for '
+          'From the role itself - job title, seniority and the topics you choose. Questions are generated for '
           + 'that specific role rather than drawn from a fixed puzzle bank, and each assessment produces several '
           + 'parallel question sets so two candidates rarely see the same paper.',
       },
@@ -309,7 +309,7 @@ const HOME_JSON_LD = {
         question: 'Do candidates need to install anything?',
         answer:
           'No. Candidates open one emailed link, verify their email with a one-time code and answer in the '
-          + 'browser. Proctoring — webcam snapshots and tab-switch counting — runs in the browser with no plugin.',
+          + 'browser. Proctoring - webcam snapshots and tab-switch counting - runs in the browser with no plugin.',
       },
       {
         question: 'What happens if a subscription payment is missed?',
@@ -341,14 +341,14 @@ export default function Landing() {
 
   // "Start Hiring Smarter" means different things to the two people who click
   // it. A customer already has an account, so it is the way back into their
-  // dashboard; a visitor does not, so it is the plans page — signup lives on
+  // dashboard; a visitor does not, so it is the plans page - signup lives on
   // the other side of choosing one.
   const ctaHref = signedIn ? '/recruiter' : '/pricing';
 
   useSeo({
     // The home page title carries the brand already, so useSeo leaves it alone
     // rather than appending it twice.
-    title: `${brand.name} — ${brand.tagline}`,
+    title: `${brand.name} - ${brand.tagline}`,
     description: brand.description,
     path: '/',
     jsonLd: HOME_JSON_LD,
@@ -468,7 +468,7 @@ export default function Landing() {
                 </div>
               </div>
 
-              {/* Four costs of the status quo, divided rather than boxed —
+              {/* Four costs of the status quo, divided rather than boxed -
                   they are one idea in four parts, not four features. */}
               <ul className="grid grid-cols-2 gap-y-8 lg:grid-cols-4 lg:divide-x lg:divide-ink-100">
                 {PAIN_POINTS.map(({ Icon, label }) => (

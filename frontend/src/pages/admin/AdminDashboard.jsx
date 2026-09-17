@@ -214,7 +214,7 @@ export default function AdminDashboard() {
                     : `${stats.payments.awaitingReactivation} customers have paid and are still deactivated`}
                 </span>
                 <span className="mt-0.5 block text-sm text-amber-800">
-                  Paying does not switch an account back on — an administrator does. Until then they can
+                  Paying does not switch an account back on - an administrator does. Until then they can
                   sign in and read their data, but cannot create assessments or invite candidates.
                 </span>
               </span>
@@ -222,7 +222,7 @@ export default function AdminDashboard() {
             </Link>
           )}
 
-          {/* Account health — who can actually sign in.
+          {/* Account health - who can actually sign in.
               Deliberately its own row: a deactivated customer is somebody
               waiting on an operator, and that should never be buried among
               engagement metrics. */}

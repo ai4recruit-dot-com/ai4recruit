@@ -1,7 +1,7 @@
 // Fixed verification codes, for store reviewers only.
 //
 // Google Play and the App Store both review a build by using it. The candidate
-// flow in this product is gated on a one-time code emailed to the candidate —
+// flow in this product is gated on a one-time code emailed to the candidate -
 // and a reviewer has no inbox on our customers' domains, so they cannot get
 // past it. A build they cannot get past is a build they reject.
 //
@@ -12,7 +12,7 @@
 //   · AND the address must appear verbatim in TEST_EMAILS
 //
 // Anything else keeps the crypto.randomInt code it has always had. There is no
-// pattern match, no domain wildcard and no "starts with test" rule — each of
+// pattern match, no domain wildcard and no "starts with test" rule - each of
 // those would eventually match a real candidate, and this one cannot.
 //
 // The code still goes through the same hash, the same TTL, the same attempt
@@ -28,8 +28,8 @@ const allowed = new Set(env.testEmails.map(normalise));
  *
  * "playstore.candidate+reviewer2@ai4sees.com" is the same mailbox as
  * "playstore.candidate@ai4sees.com" at every provider that supports plus
- * addressing. A second tester can therefore take a distinct identity — and so a
- * distinct session — without anyone editing the server's environment first.
+ * addressing. A second tester can therefore take a distinct identity - and so a
+ * distinct session - without anyone editing the server's environment first.
  *
  * Still exact matching, not a wildcard: the local part before the "+" and the
  * whole domain must match an address that was explicitly listed.

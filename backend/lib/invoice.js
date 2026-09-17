@@ -3,7 +3,7 @@
 // A captured payment used to leave nothing behind but a line in planHistory.
 // This builds the document a customer expects after paying: a numbered
 // invoice with the seller's details, the plan that was bought, the period it
-// covers and the payment reference — emailed on capture, listed in the account,
+// covers and the payment reference - emailed on capture, listed in the account,
 // and readable by an operator from the admin panel.
 //
 // The amount is never recomputed here. It is copied from what the payment
@@ -16,7 +16,7 @@ import { env, brandLogoUrl, primaryFrontendUrl } from './env.js';
 import { escapeHtml } from './validate.js';
 import { PLANS } from './plans.js';
 
-/** "A4R-2026-0F3A91C2" — sortable by year, unique without a counter in Redis. */
+/** "A4R-2026-0F3A91C2" - sortable by year, unique without a counter in Redis. */
 export function invoiceNumber(at = new Date()) {
   const year = new Date(at).getUTCFullYear();
   const suffix = crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -34,7 +34,7 @@ export function money(paise, currency = 'INR') {
  * The same amount, written so a PDF can draw it.
  *
  * PDFKit's built-in Helvetica is WinAnsi-encoded and has no rupee glyph, so
- * "₹4,999.00" came out of the renderer as "¹4,999.00" — U+20B9 silently
+ * "₹4,999.00" came out of the renderer as "¹4,999.00" - U+20B9 silently
  * truncated to its low byte. The web app and the HTML email keep the real
  * symbol; only the PDF, which cannot draw it, falls back to "Rs.".
  *
@@ -73,7 +73,7 @@ export function pdfSafe(value) {
   let text = String(value ?? '');
   for (const [pattern, replacement] of PDF_SUBSTITUTIONS) text = text.replace(pattern, replacement);
   // A tab has no glyph in any of PDFKit's built-in fonts, and passing one to
-  // doc.text() does not merely drop it — the encoder mis-maps the rest of the
+  // doc.text() does not merely drop it - the encoder mis-maps the rest of the
   // line, so a single leading tab turns the whole line into mojibake. That is
   // what happened to the Go model answers in the answer key: gofmt indents with
   // tabs, so every indented line came out as garbage while the unindented ones
@@ -161,7 +161,7 @@ export function buildInvoice({
     line: {
       plan,
       planName: definition?.name || plan,
-      description: `${definition?.name || plan} plan — ${env.planCycleDays} day subscription`,
+      description: `${definition?.name || plan} plan - ${env.planCycleDays} day subscription`,
       quantity: 1,
     },
     period: {
@@ -215,7 +215,7 @@ export function invoiceEmailHtml(invoice, { billingUrl, hasAttachment = true } =
   return `
     <h2 style="margin:0 0 4px">Payment received</h2>
     <p style="margin:0 0 20px;color:#6b7280;font-size:14px">
-      Thank you — your ${escapeHtml(invoice.line.planName)} subscription is active.
+      Thank you - your ${escapeHtml(invoice.line.planName)} subscription is active.
       ${hasAttachment
         ? 'Your invoice is attached as a PDF, and the same details are below.'
         : 'This email is your invoice.'}
@@ -285,7 +285,7 @@ export function invoiceEmailHtml(invoice, { billingUrl, hasAttachment = true } =
 }
 
 function formatDate(value) {
-  if (!value) return '—';
+  if (!value) return '-';
   return new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 

@@ -1,7 +1,7 @@
 /**
  * Pagination control.
  *
- * Renders the range the server actually returned rather than recomputing it —
+ * Renders the range the server actually returned rather than recomputing it -
  * the API clamps an out-of-range page to the last one, so a client that derived
  * "Showing 181–200" from its own requested page number would disagree with the
  * rows on screen.
@@ -61,7 +61,7 @@ export default function Pagination({
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-4 py-3 border-t border-ink-200 bg-ink-50/60">
-      {/* Range — reads as a sentence, not three numbers stuck together */}
+      {/* Range - reads as a sentence, not three numbers stuck together */}
       <p className="text-xs text-ink-500 order-2 sm:order-1 tabular-nums">
         Showing <span className="font-semibold text-ink-700">{from.toLocaleString()}</span>–
         <span className="font-semibold text-ink-700">{to.toLocaleString()}</span> of{' '}

@@ -19,7 +19,7 @@ import { LogoMark } from '../components/ui.jsx';
  *     own origin from the access endpoint.
  *
  *  2. Both sides eagerly created a peer on "Start Video", and the offer handler
- *     began with `if (peerRef.current) return` — so the candidate always had a
+ *     began with `if (peerRef.current) return` - so the candidate always had a
  *     peer already and dropped every offer it received on the floor.
  *
  *  3. The interviewer sent its offer as soon as it had a camera, whether or not
@@ -61,7 +61,7 @@ export default function InterviewRoom() {
   const [searchParams] = useSearchParams();
   // Read as a primitive: useSearchParams hands back a fresh object identity on
   // some renders, and using it as an effect dependency would re-run the access
-  // check — and re-mint a socket token — for no reason.
+  // check - and re-mint a socket token - for no reason.
   const linkToken = searchParams.get('t') || searchParams.get('token') || '';
 
   // ── Access ──
@@ -122,8 +122,8 @@ export default function InterviewRoom() {
     let cancelled = false;
 
     (async () => {
-      // The link token, or — when the interviewer opens the room straight from
-      // the dashboard — their existing session.
+      // The link token, or - when the interviewer opens the room straight from
+      // the dashboard - their existing session.
       const token = linkToken || getToken();
 
       if (!token) {
@@ -220,7 +220,7 @@ export default function InterviewRoom() {
     });
 
     pc.ontrack = (event) => {
-      // One stream carries both tracks, so this fires per track — attaching the
+      // One stream carries both tracks, so this fires per track - attaching the
       // same stream twice is harmless and simpler than tracking which arrived.
       const [stream] = event.streams;
       if (stream) attachRemote(stream);
@@ -237,7 +237,7 @@ export default function InterviewRoom() {
 
     pc.onconnectionstatechange = () => {
       setPcState(pc.connectionState);
-      // A failed connection is recoverable — ICE can succeed on a second pass,
+      // A failed connection is recoverable - ICE can succeed on a second pass,
       // especially once a relay candidate turns up.
       if (pc.connectionState === 'failed') {
         socketRef.current?.emit('webrtc:renegotiate');
@@ -307,7 +307,7 @@ export default function InterviewRoom() {
       }
 
       // Tells the server this side is ready. The server starts negotiation only
-      // once both sides have said so — which is what stops an offer being sent
+      // once both sides have said so - which is what stops an offer being sent
       // into an empty room.
       socketRef.current?.emit('media:ready');
       return stream;
@@ -360,7 +360,7 @@ export default function InterviewRoom() {
     const onConnect = () => {
       setConnected(true);
       setSocketError(null);
-      // The room is joined by the handshake itself — the server reads the room
+      // The room is joined by the handshake itself - the server reads the room
       // and role from the token, so there is nothing to announce and no way to
       // claim a role the token does not carry.
       if (localStreamRef.current) socket.emit('media:ready');
@@ -433,7 +433,7 @@ export default function InterviewRoom() {
       targetIdRef.current = from || targetIdRef.current;
       try {
         // A renegotiated offer arrives on a live connection, so the peer is
-        // reused rather than refused — the old handler bailed out here, which
+        // reused rather than refused - the old handler bailed out here, which
         // is why the answer was never sent.
         const pc = ensurePeer();
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
@@ -632,7 +632,7 @@ export default function InterviewRoom() {
       <header className="bg-ink-800 border-b border-ink-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {/* The one ai4sees mark, as everywhere else. This was the last place
-              in the app still drawing its own logo — a cobalt box with an "A"
+              in the app still drawing its own logo - a cobalt box with an "A"
               in it. */}
           <LogoMark className="h-7 flex-shrink-0" alt="" />
           <span className="text-sm font-semibold whitespace-nowrap">Live Interview</span>
@@ -711,7 +711,7 @@ export default function InterviewRoom() {
         </div>
       </header>
 
-      {/* Diagnostics — say what is wrong instead of showing a black rectangle */}
+      {/* Diagnostics - say what is wrong instead of showing a black rectangle */}
       {(socketError || mediaError || (pcState === 'failed') || relayWarning) && (
         <div className="flex-shrink-0 px-4 py-2 bg-amber-950/60 border-b border-amber-900 text-xs text-amber-200 space-y-1">
           {socketError && <p>⚠ {socketError}</p>}
@@ -756,7 +756,7 @@ export default function InterviewRoom() {
           />
         </div>
 
-        {/* Right sidebar — video, notes, chat */}
+        {/* Right sidebar - video, notes, chat */}
         <div className="w-72 flex-shrink-0 bg-ink-800 border-l border-ink-700 flex flex-col">
           <div className="p-3 border-b border-ink-700 space-y-2">
             {/* Remote */}
@@ -799,7 +799,7 @@ export default function InterviewRoom() {
 
             {/* Local */}
             <div className="relative bg-ink-900 rounded-lg overflow-hidden" style={{ aspectRatio: '16/9' }}>
-              {/* Muted by design — playing your own microphone back is a feedback loop. */}
+              {/* Muted by design - playing your own microphone back is a feedback loop. */}
               <video
                 ref={localVideoRef}
                 autoPlay

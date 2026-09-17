@@ -7,7 +7,7 @@ import { adminAPI, errorMessage } from '../../api.js';
  * The support queue.
  *
  * Everything the help widget collected, including from people who could not
- * sign in when they wrote it — which is most of them, because the widget exists
+ * sign in when they wrote it - which is most of them, because the widget exists
  * for exactly that case. A deactivated customer's only route back is a message
  * here followed by an operator reactivating their account, so this screen and
  * the customer page are two halves of one job: the reply, and the switch.
@@ -31,7 +31,7 @@ const CATEGORY_LABELS = {
 };
 
 function when(iso) {
-  if (!iso) return '—';
+  if (!iso) return '-';
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes}m ago`;
@@ -39,7 +39,7 @@ function when(iso) {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
-/** One thread, expanded in place — a queue reads better than a master/detail. */
+/** One thread, expanded in place - a queue reads better than a master/detail. */
 function QueryCard({ query, onChanged }) {
   const [expanded, setExpanded] = useState(false);
   const [reply, setReply] = useState('');
@@ -192,7 +192,7 @@ function QueryCard({ query, onChanged }) {
               onChange={(e) => setReply(e.target.value)}
               rows={3}
               placeholder={isActivation
-                ? 'e.g. Your invoice is settled and your account has been reactivated — you can sign in now.'
+                ? 'e.g. Your invoice is settled and your account has been reactivated - you can sign in now.'
                 : 'Write a reply…'}
               aria-label="Reply"
               className="w-full resize-y rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-300 focus:border-cobalt-500 focus:outline-none"

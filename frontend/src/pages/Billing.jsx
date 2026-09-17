@@ -13,7 +13,7 @@ import {
  *
  * Two things a paying customer needs and previously had nowhere to find: when
  * the subscription runs out, and copies of the invoices. Both matter more than
- * usual here, because a plan that lapses is not a soft downgrade — after the
+ * usual here, because a plan that lapses is not a soft downgrade - after the
  * grace period the account is deactivated and only an operator can reopen it.
  * So the renewal date is stated plainly, and what happens if it passes is
  * stated with it.
@@ -25,10 +25,10 @@ const money = (paise, currency = 'INR') =>
     : `${currency} ${((Number(paise) || 0) / 100).toLocaleString()}`;
 
 const longDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
 
 const shortDate = (iso) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 
 /**
  * The renewal banner. Its tone is the deadline: quiet while there is time,
@@ -46,7 +46,7 @@ function RenewalNotice({ subscription }) {
           {inGrace ? (
             <>
               The subscription expired on <strong>{longDate(renewsAt)}</strong>. Everything still works until{' '}
-              <strong>{longDate(graceEndsAt)}</strong> — after that the account becomes read-only: readable and
+              <strong>{longDate(graceEndsAt)}</strong> - after that the account becomes read-only: readable and
               payable, but nothing new can be created until an administrator reactivates it.
             </>
           ) : (

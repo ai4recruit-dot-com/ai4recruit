@@ -9,8 +9,8 @@ import {
   Alert, Badge, Card, EmptyState, LoadingScreen, PlusIcon, TrashIcon,
 } from '../components/ui.jsx';
 
-// This screen used to carry its own header — its own logo, its own sign-out,
-// its own "New assessment" button — while Billing, Offers and Settings sat
+// This screen used to carry its own header - its own logo, its own sign-out,
+// its own "New assessment" button - while Billing, Offers and Settings sat
 // inside the sidebar shell. Two layouts for one product meant the navigation
 // appeared and disappeared depending on which recruiter page you were on.
 // It now renders inside AppShell like every other recruiter screen, so the
@@ -153,7 +153,7 @@ export default function RecruiterDashboard() {
         >
           <p className="text-sm text-ink-600 text-pretty">
             <strong className="text-ink-900">{pendingDelete.position}</strong> and everything recorded
-            against it — candidate sessions, scores and reports — will be removed. This cannot be undone.
+            against it - candidate sessions, scores and reports - will be removed. This cannot be undone.
           </p>
         </ConfirmDialog>
       )}

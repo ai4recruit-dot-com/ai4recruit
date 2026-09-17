@@ -6,7 +6,7 @@
 // rather than pretending the first one is the answer.
 //
 // Coding challenges used to appear here as a list of titles with the line
-// "marked by their tests" underneath, and the CSV skipped them entirely — a
+// "marked by their tests" underneath, and the CSV skipped them entirely - a
 // coding assessment exported a file containing one header row. They carry the
 // brief, the tests and a worked solution in every language the editor offers
 // now, because a recruiter reading a candidate's Go submission needs a Go
@@ -176,7 +176,7 @@ function Challenge({ c, index }) {
 
       {c.complexity && (
         <p className="mt-2 text-xs text-ink-500">
-          Complexity — time <strong>{c.complexity.time}</strong>, space <strong>{c.complexity.space}</strong>
+          Complexity - time <strong>{c.complexity.time}</strong>, space <strong>{c.complexity.space}</strong>
         </p>
       )}
 

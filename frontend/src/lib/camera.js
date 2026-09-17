@@ -1,7 +1,7 @@
 // Asking for the camera, and explaining it when the ask fails.
 //
-// Two screens need the camera — the consent step before an assessment starts,
-// and the proctoring widget during it — and both had the same shape of bug:
+// Two screens need the camera - the consent step before an assessment starts,
+// and the proctoring widget during it - and both had the same shape of bug:
 //
 //   try { await navigator.mediaDevices.getUserMedia(...) }
 //   catch { setError('Allow access in your browser, then try again.') }
@@ -10,7 +10,7 @@
 // the real cause was an insecure origin or an email app's in-app browser, that
 // sentence was actively wrong: the browser never showed a prompt and never
 // would, so "allow access" describes a dialog that does not exist. Which is
-// exactly how it gets reported — "it doesn't even ask for permission".
+// exactly how it gets reported - "it doesn't even ask for permission".
 //
 // So: one place that asks, one place that explains, shared by both callers.
 
@@ -51,8 +51,8 @@ export function cameraFailure(err) {
       detail: inApp
         ? 'Open this link in Chrome or Safari rather than inside your email app. Your browser will not '
           + 'offer the camera here, so no permission prompt can appear.'
-        : 'A browser only allows camera access on an https:// address. On http:// — or an IP address '
-          + 'like 192.168.x.x — no permission prompt will ever appear.',
+        : 'A browser only allows camera access on an https:// address. On http:// - or an IP address '
+          + 'like 192.168.x.x - no permission prompt will ever appear.',
       canRetry: false,
     };
   }
@@ -129,7 +129,7 @@ export function cameraFailure(err) {
  * cameraFailure().
  *
  * `facingMode: 'user'` matters on a phone: without it Android picks whichever
- * camera the platform prefers, which is often the rear one — no use for
+ * camera the platform prefers, which is often the rear one - no use for
  * proctoring. Sizes are `ideal` hints rather than demands, because an exact
  * size is how a camera that cannot do 320x240 produces an OverconstrainedError
  * instead of simply giving you what it has.

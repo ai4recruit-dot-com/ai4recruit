@@ -5,7 +5,7 @@
 //
 //   1. ORDER. The session record carries `currentTopicIndex`, but nothing ever
 //      read it. So a candidate could ask for topic 3's questions before
-//      touching topic 1 — collecting every question in the paper up front,
+//      touching topic 1 - collecting every question in the paper up front,
 //      then answering them at leisure in whatever order suited them. The UI
 //      always goes in order, which is exactly why nobody noticed.
 //
@@ -89,7 +89,7 @@ export function topicAllowanceSeconds(topic, questionCount) {
  * A grace margin on top of the allowance.
  *
  * The clock starts when the server hands the questions over, but the candidate
- * only sees them once they have downloaded and rendered — and the submit has
+ * only sees them once they have downloaded and rendered - and the submit has
  * to travel back. Without slack, a slow connection would be recorded as
  * cheating. 25%, floored at 60 seconds, is generous enough that no honest
  * attempt trips it and tight enough that an hour over a ten-minute topic still
@@ -104,8 +104,8 @@ export function graceSeconds(allowance) {
  *
  * Returns null when it was in time, or details when it was not. Reporting
  * rather than refusing is deliberate: a hard rejection would throw away a
- * candidate's real work over a network stall, and the recruiter — who can see
- * the flag alongside the score — is better placed to judge than a timeout is.
+ * candidate's real work over a network stall, and the recruiter - who can see
+ * the flag alongside the score - is better placed to judge than a timeout is.
  */
 export function lateness(servedAt, allowanceSeconds, now = Date.now()) {
   if (!servedAt || !allowanceSeconds) return null;

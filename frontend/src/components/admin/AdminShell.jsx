@@ -14,7 +14,7 @@ import { useSeo } from '../../lib/seo.js';
  *
  * The rail is white, matching the recruiter shell. It used to be near-black on
  * the theory that an operator with both apps open should be able to tell them
- * apart at a glance — which is true, but a dark rail was not the way to say it:
+ * apart at a glance - which is true, but a dark rail was not the way to say it:
  * it made the panel look like a different product built by someone else. The
  * "ADMIN" badge beside the mark does that job, and now the two shells read as
  * one system.
@@ -71,7 +71,7 @@ export default function AdminShell({ title, description, actions, children }) {
 
   // Declared before the early return below, because hooks cannot be
   // conditional. The panel reads every customer record, so nothing in it is
-  // ever indexable — set once here rather than remembered on each new screen.
+  // ever indexable - set once here rather than remembered on each new screen.
   useSeo({
     title: title ? `${title} · Admin` : 'Admin',
     description: `${brand.name} operator panel`,
@@ -217,7 +217,7 @@ export default function AdminShell({ title, description, actions, children }) {
             </div>
 
             {/* Wraps to its own line on a narrow screen rather than squeezing
-                the title — some of these actions are filters and search boxes. */}
+                the title - some of these actions are filters and search boxes. */}
             {actions && (
               <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
                 {actions}

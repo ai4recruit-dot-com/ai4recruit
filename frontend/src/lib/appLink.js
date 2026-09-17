@@ -15,13 +15,13 @@ import { appLinkAPI } from '../api.js';
  *       ▼                 ▼
  *  📱 Flutter app     🌐 Website
  *
- * The identifiers — package name, bundle id, scheme, store URLs — are fetched
+ * The identifiers - package name, bundle id, scheme, store URLs - are fetched
  * from the API, never hard-coded here. That is the whole point of the design:
  * the backend .env is the single place the app is named, so renaming or
  * re-publishing the app does not need a frontend rebuild.
  *
  * The fork itself has to happen on the device. A browser cannot ask "is this
- * app installed?" — there is no such API, deliberately, because it would be a
+ * app installed?" - there is no such API, deliberately, because it would be a
  * fingerprinting surface. What it can do is try to hand the URL to the app and
  * watch whether the page loses focus: if it does, the app took it; if it does
  * not, nothing was there to take it. That is what tryOpenApp() below implements,
@@ -66,7 +66,7 @@ export async function loadAppLinkConfig() {
   try {
     cached = await appLinkAPI.config();
   } catch {
-    // A failed lookup must never strand someone on an interstitial — it just
+    // A failed lookup must never strand someone on an interstitial - it just
     // means the website is the only option, which is the safe one.
     cached = { enabled: false, defaultChoice: 'web' };
   }
@@ -87,7 +87,7 @@ export async function resolveTarget(to) {
 /**
  * The `to` parameter arrives from a URL, so it is attacker-controlled and is
  * treated that way: only a same-site path is ever navigated to. Without this
- * the /open route would be a textbook open redirect — "click this link from
+ * the /open route would be a textbook open redirect - "click this link from
  * ai4recruit, land on somewhere else entirely".
  */
 export function safeTarget(raw) {
@@ -95,7 +95,7 @@ export function safeTarget(raw) {
   if (!value) return '/';
   // Absolute URLs are refused outright rather than repaired.
   if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return '/';
-  // So are protocol-relative ones — in every spelling. Several browsers
+  // So are protocol-relative ones - in every spelling. Several browsers
   // normalise a backslash to a slash before parsing, so "/\evil.com" and
   // "\/evil.com" both become "//evil.com" and leave the site. Two leading
   // slashes or backslashes in any combination is the test.
@@ -119,7 +119,7 @@ export function describeTarget(path) {
  * On Android the intent: URL is preferred, because it carries its own fallback:
  * if no app claims the intent, Chrome follows the browser_fallback_url instead
  * of showing an error page. Elsewhere the custom scheme is assigned to
- * location.href inside a timer, and the page watches for a visibility change —
+ * location.href inside a timer, and the page watches for a visibility change -
  * if the app opens, this tab is backgrounded before the timer fires.
  *
  * Resolves true if the app appears to have taken it, false otherwise.
@@ -189,5 +189,5 @@ export function saveOpenPreference(value) {
   try {
     if (value === 'app' || value === 'web') localStorage.setItem(PREFERENCE_KEY, value);
     else localStorage.removeItem(PREFERENCE_KEY);
-  } catch { /* private mode — the chooser just asks again next time */ }
+  } catch { /* private mode - the chooser just asks again next time */ }
 }

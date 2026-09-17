@@ -9,7 +9,7 @@ const REQUIRED = ['JWT_SECRET', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TO
  *
  * Hosting dashboards ask for the key and the value separately, but the thing
  * being copied is usually a whole .env line. The result parses as a string
- * either way, so nothing fails — the setting just silently does nothing.
+ * either way, so nothing fails - the setting just silently does nothing.
  */
 const pastedKeys = [];
 
@@ -78,7 +78,7 @@ export const env = {
   stripePriceGrowth: process.env.STRIPE_PRICE_GROWTH || '',
   stripePriceScale: process.env.STRIPE_PRICE_SCALE || '',
 
-  // Razorpay — the active payment provider. The key id is safe to expose to
+  // Razorpay - the active payment provider. The key id is safe to expose to
   // the browser (Checkout needs it); the secret signs and verifies orders and
   // must never leave the server.
   razorpayKeyId: process.env.RAZORPAY_API_KEY || process.env.RAZORPAY_KEY_ID || '',
@@ -91,7 +91,7 @@ export const env = {
   // Authorization header, so possession of the server's environment is the
   // prerequisite for minting one. It is never accepted for anything else.
   adminRegistrationToken: process.env.ADMIN_TOKEN || '',
-  // Admin sessions are shorter than recruiter ones — the blast radius of a
+  // Admin sessions are shorter than recruiter ones - the blast radius of a
   // stolen admin token is every customer record.
   adminSessionTtl: process.env.ADMIN_SESSION_TTL || '8h',
 
@@ -100,7 +100,7 @@ export const env = {
   publicApiUrl: process.env.PUBLIC_API_URL || '',
 
   // WebRTC. Google's public STUN is enough for same-network calls, but a
-  // symmetric NAT on either side needs a TURN relay — without one the
+  // symmetric NAT on either side needs a TURN relay - without one the
   // interview room connects the socket and then shows two black tiles.
   turnUrls: (process.env.TURN_URLS || '').split(',').map(s => s.trim()).filter(Boolean),
   turnUsername: process.env.TURN_USERNAME || '',
@@ -124,7 +124,7 @@ export const env = {
   // ── What a deactivated account can still do ────────────────────────────
   // Suspension used to mean 'locked out entirely': the login was refused and
   // every authenticated route 403'd. That also blocked the one action that
-  // ends the suspension — paying — and hid work the customer had already
+  // ends the suspension - paying - and hid work the customer had already
   // done. So a deactivated account now stays readable and keeps its payment
   // routes; what stops is creating anything (see middleware/accountStatus.js).
   //
@@ -176,7 +176,7 @@ export const env = {
   //
   // Narrow on purpose. The fixed code applies ONLY to addresses named in
   // TEST_EMAILS, and only while TEST_MODE_ENABLED is exactly 'true'. Every
-  // other account keeps the crypto.randomInt code it always had — this cannot
+  // other account keeps the crypto.randomInt code it always had - this cannot
   // weaken a real candidate's verification even if it is left switched on.
   testModeEnabled: process.env.TEST_MODE_ENABLED === 'true',
   testOtp: /^\d{4,8}$/.test(process.env.TEST_OTP || '') ? process.env.TEST_OTP : '123456',
@@ -230,19 +230,19 @@ export const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:300
 
 export const primaryFrontendUrl = allowedOrigins[0] || 'http://localhost:3000';
 
-/** Where an operator opens the admin panel — used in notification emails. */
+/** Where an operator opens the admin panel - used in notification emails. */
 export const adminPanelUrl =
   (env.adminPanelUrl || `${primaryFrontendUrl.replace(/\/$/, '')}/admin`).replace(/\/$/, '');
 
 /**
- * Absolute URL of the one logo used across the product — the web app, the
+ * Absolute URL of the one logo used across the product - the web app, the
  * favicon and every email. An email client cannot resolve a relative path, so
  * this has to be absolute and it has to be reachable.
  *
  * Order matters, and the old order was the bug. It went straight to the
  * front-end origin, which is a single-page app that may be served from a
  * sub-path, behind a rewrite, or from a host that does not serve the file at
- * its root at all — so the mail client requested an image that 404'd, and
+ * its root at all - so the mail client requested an image that 404'd, and
  * every email arrived with a broken logo.
  *
  * THIS server definitely serves backend/public at its own root (see app.js),
@@ -283,53 +283,53 @@ export function envWarnings() {
 
   const hasAzure = env.azureKey && env.azureEndpoint;
   if (hasAzure && !env.azureModel) {
-    warn.push('AZURE_OPENAI_MODEL is not set — it must be your deployment name, not the base model name.');
+    warn.push('AZURE_OPENAI_MODEL is not set - it must be your deployment name, not the base model name.');
   }
   if (!hasAzure && !env.groqApiKey) {
-    warn.push('No AI provider configured (set AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, or GROQ_API_KEY) — question generation and code review are disabled.');
+    warn.push('No AI provider configured (set AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, or GROQ_API_KEY) - question generation and code review are disabled.');
   }
   if (env.azureKey && !env.azureEndpoint) {
-    warn.push('AZURE_OPENAI_API_KEY is set but AZURE_OPENAI_ENDPOINT is missing — Azure will not be used.');
+    warn.push('AZURE_OPENAI_API_KEY is set but AZURE_OPENAI_ENDPOINT is missing - Azure will not be used.');
   }
-  if (!env.judge0Key) warn.push('JUDGE0_API_KEY is not set — code challenges cannot be executed.');
-  if (!env.resendApiKey) warn.push('RESEND_API_KEY is not set — no email will be delivered (candidate verification codes, invites, offers).');
+  if (!env.judge0Key) warn.push('JUDGE0_API_KEY is not set - code challenges cannot be executed.');
+  if (!env.resendApiKey) warn.push('RESEND_API_KEY is not set - no email will be delivered (candidate verification codes, invites, offers).');
   if (!env.razorpayKeyId || !env.razorpayKeySecret) {
-    warn.push('RAZORPAY_API_KEY / RAZORPAY_API_SECRET are not set — plan upgrades are disabled.');
+    warn.push('RAZORPAY_API_KEY / RAZORPAY_API_SECRET are not set - plan upgrades are disabled.');
   } else if (!env.razorpayWebhookSecret) {
-    warn.push('RAZORPAY_WEBHOOK_SECRET is not set — webhook events will be rejected; upgrades still work via client-side verification.');
+    warn.push('RAZORPAY_WEBHOOK_SECRET is not set - webhook events will be rejected; upgrades still work via client-side verification.');
   }
   if (!env.adminRegistrationToken) {
-    warn.push('ADMIN_TOKEN is not set — no new admin can be registered. Set it to a 32+ char secret to enable POST /api/admin/register.');
+    warn.push('ADMIN_TOKEN is not set - no new admin can be registered. Set it to a 32+ char secret to enable POST /api/admin/register.');
   } else if (env.adminRegistrationToken.length < 32) {
-    warn.push('ADMIN_TOKEN is shorter than 32 characters — it is the only thing standing between the internet and an admin account.');
+    warn.push('ADMIN_TOKEN is shorter than 32 characters - it is the only thing standing between the internet and an admin account.');
   }
   if (env.testModeEnabled) {
     if (!env.testEmails.length) {
-      warn.push('TEST_MODE_ENABLED is true but TEST_EMAILS is empty — no address gets the fixed code, so nothing is affected.');
+      warn.push('TEST_MODE_ENABLED is true but TEST_EMAILS is empty - no address gets the fixed code, so nothing is affected.');
     } else {
       // Deliberately loud, and deliberately lists them: a fixed OTP left on
       // after a store review is a real weakness, and the only defence against
       // forgetting is saying so on every boot.
       warn.push(
-        `TEST_MODE_ENABLED is ON — these addresses accept the fixed OTP ${env.testOtp}: `
+        `TEST_MODE_ENABLED is ON - these addresses accept the fixed OTP ${env.testOtp}: `
         + `${env.testEmails.join(', ')}. Switch it off once the store review has passed.`
       );
     }
   }
   if (!env.invoiceSellerGstin) {
-    warn.push('INVOICE_SELLER_GSTIN is not set — invoices will be issued without our GST number on them.');
+    warn.push('INVOICE_SELLER_GSTIN is not set - invoices will be issued without our GST number on them.');
   }
   if (!env.emailLogoUrl && !env.publicApiUrl) {
-    warn.push('Neither EMAIL_LOGO_URL nor PUBLIC_API_URL is set — the logo in emails falls back to the web app origin, which may not serve it.');
+    warn.push('Neither EMAIL_LOGO_URL nor PUBLIC_API_URL is set - the logo in emails falls back to the web app origin, which may not serve it.');
   }
   if (env.paymentNotifyAdmin && !env.adminNotifyEmail) {
-    warn.push('ADMIN_NOTIFY_EMAIL (or SUPPORT_INBOX_EMAIL) is not set — no one is told when a customer pays.');
+    warn.push('ADMIN_NOTIFY_EMAIL (or SUPPORT_INBOX_EMAIL) is not set - no one is told when a customer pays.');
   }
   if (!env.turnUrls.length) {
-    warn.push('TURN_URLS is not set — interview video falls back to STUN only and will fail behind strict NATs.');
+    warn.push('TURN_URLS is not set - interview video falls back to STUN only and will fail behind strict NATs.');
   }
   if (env.planGraceDays < 0 || !Number.isFinite(env.planGraceDays)) {
-    warn.push('PLAN_GRACE_DAYS is not a valid number of days — expired accounts will not be suspended predictably.');
+    warn.push('PLAN_GRACE_DAYS is not a valid number of days - expired accounts will not be suspended predictably.');
   }
   if (pastedEnvKeys().length) {
     warn.push(
@@ -341,21 +341,21 @@ export function envWarnings() {
   if (env.androidFingerprintsRejected.length) {
     warn.push(
       `ANDROID_SHA256_FINGERPRINTS has ${env.androidFingerprintsRejected.length} unusable `
-      + `entr${env.androidFingerprintsRejected.length === 1 ? 'y' : 'ies'} — a fingerprint must be `
+      + `entr${env.androidFingerprintsRejected.length === 1 ? 'y' : 'ies'} - a fingerprint must be `
       + `32 colon-separated hex pairs. Got: "${env.androidFingerprintsRejected[0].slice(0, 60)}". `
       + `Android App Links cannot verify until this is right.`
     );
   }
   if (env.appLinksEnabled && !env.appScheme && !env.appLinkHost) {
-    warn.push('APP_LINKS_ENABLED is true but neither APP_SCHEME nor APP_LINK_HOST is set — emailed links will always open the website.');
+    warn.push('APP_LINKS_ENABLED is true but neither APP_SCHEME nor APP_LINK_HOST is set - emailed links will always open the website.');
   }
   if (env.appLinksEnabled && !env.androidPackageName && !env.iosBundleId) {
-    warn.push('APP_LINKS_ENABLED is true but ANDROID_PACKAGE_NAME / IOS_BUNDLE_ID are unset — the store fallback cannot be offered.');
+    warn.push('APP_LINKS_ENABLED is true but ANDROID_PACKAGE_NAME / IOS_BUNDLE_ID are unset - the store fallback cannot be offered.');
   }
   if (env.supportBotEnabled && !env.azureKey && !env.groqApiKey) {
-    warn.push('The support assistant is enabled but no AI provider is configured — it will fall back to its scripted answers only.');
+    warn.push('The support assistant is enabled but no AI provider is configured - it will fall back to its scripted answers only.');
   }
 
-  if (!env.stripeSecretKey) warn.push('STRIPE_SECRET_KEY is not set — the legacy Stripe checkout is disabled.');
+  if (!env.stripeSecretKey) warn.push('STRIPE_SECRET_KEY is not set - the legacy Stripe checkout is disabled.');
   return warn;
 }

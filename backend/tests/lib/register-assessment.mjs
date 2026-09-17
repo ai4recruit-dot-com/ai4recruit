@@ -1,4 +1,4 @@
-// TC-008 … TC-029 — assessment creation, invitations, candidate flow, taking.
+// TC-008 … TC-029 - assessment creation, invitations, candidate flow, taking.
 
 import { chainOf, callChain, makeReq } from './harness.mjs';
 
@@ -23,7 +23,7 @@ export function assessmentCases({ store, db }) {
       expected: '400 naming the skill and showing the mismatch.',
       priority: 'Medium',
       type: 'Negative',
-      comments: 'backend/routes/recruiter.js — normalizeDifficulty()/validation rejects a mismatched breakdown.',
+      comments: 'backend/routes/recruiter.js - normalizeDifficulty()/validation rejects a mismatched breakdown.',
       async run() {
         const src = (await import('node:fs')).readFileSync(
           new URL('../../routes/recruiter.js', import.meta.url), 'utf8',
@@ -46,7 +46,7 @@ export function assessmentCases({ store, db }) {
       expected: '400 naming the skill that needs a time per question.',
       priority: 'Low',
       type: 'Negative',
-      comments: 'backend/routes/recruiter.js — validated per topic before generation starts.',
+      comments: 'backend/routes/recruiter.js - validated per topic before generation starts.',
       async run() {
         const src = (await import('node:fs')).readFileSync(
           new URL('../../routes/recruiter.js', import.meta.url), 'utf8',
@@ -69,7 +69,7 @@ export function assessmentCases({ store, db }) {
       manualReason:
         'The PDF is parsed in the browser (pdf.js) and the extracted text is what reaches the API, '
         + 'so the case cannot be exercised without a real file in a real browser.',
-      comments: 'frontend/src/pages/CreateAssessment.jsx — PDF text extraction; backend receives jobDescription.',
+      comments: 'frontend/src/pages/CreateAssessment.jsx - PDF text extraction; backend receives jobDescription.',
     },
 
     {
@@ -81,7 +81,7 @@ export function assessmentCases({ store, db }) {
       priority: 'Medium',
       type: 'Functional',
       run: null,
-      manualReason: 'Same as TC-010 — depends on in-browser PDF parsing.',
+      manualReason: 'Same as TC-010 - depends on in-browser PDF parsing.',
       comments: 'frontend/src/pages/CreateAssessment.jsx',
     },
 
@@ -95,7 +95,7 @@ export function assessmentCases({ store, db }) {
       type: 'Edge Case',
       run: null,
       manualReason: 'Requires a real scanned PDF and a browser; the report already records this as fixed.',
-      comments: 'frontend/src/pages/CreateAssessment.jsx — errors surfaced instead of silently swallowed.',
+      comments: 'frontend/src/pages/CreateAssessment.jsx - errors surfaced instead of silently swallowed.',
       priorStatus: 'Fixed (earlier engagement)',
     },
 
@@ -118,7 +118,7 @@ export function assessmentCases({ store, db }) {
           detail: `size cap present: ${sizeCap}, type check present: ${typeCheck}`,
         };
       },
-      comments: 'frontend/src/pages/CreateAssessment.jsx — size and MIME checked before parsing.',
+      comments: 'frontend/src/pages/CreateAssessment.jsx - size and MIME checked before parsing.',
     },
 
     {
@@ -147,7 +147,7 @@ export function assessmentCases({ store, db }) {
           detail: `acquisition ${acquisitionGuarded}, widget ${widgetGuarded}, gate ${gateGuarded}, consent ${consentSkipped}`,
         };
       },
-      comments: 'frontend/src/components/ProctorCam.jsx — every camera path is behind `cameraEnabled`; '
+      comments: 'frontend/src/components/ProctorCam.jsx - every camera path is behind `cameraEnabled`; '
         + 'CandidateHome.jsx skips the consent step. The new blocking gate is also behind the same flag.',
     },
 
@@ -170,7 +170,7 @@ export function assessmentCases({ store, db }) {
           detail: 'face box, head-pose, multiple-faces, darkness and acquisition all present',
         };
       },
-      comments: 'frontend/src/components/ProctorCam.jsx — unchanged behaviours; acquisition now goes through '
+      comments: 'frontend/src/components/ProctorCam.jsx - unchanged behaviours; acquisition now goes through '
         + 'lib/camera.js so a failure is explained rather than silent.',
     },
 
@@ -189,7 +189,7 @@ export function assessmentCases({ store, db }) {
         const clamped = /Math\.min\(100, *Math\.max\(0|Math\.max\(0, *Math\.min\(100/.test(src);
         return { pass: clamped, detail: clamped ? 'clamped on write' : 'no clamp found' };
       },
-      comments: 'backend/routes/recruiter.js — passingScore clamped when the assessment is built.',
+      comments: 'backend/routes/recruiter.js - passingScore clamped when the assessment is built.',
     },
 
     {
@@ -211,7 +211,7 @@ export function assessmentCases({ store, db }) {
           detail: expiryChecked ? 'candidate side refuses an expired link' : 'no expiry check',
         };
       },
-      comments: 'backend/routes/candidate.js — expiry refused on both the intro read and the session start.',
+      comments: 'backend/routes/candidate.js - expiry refused on both the intro read and the session start.',
     },
 
     {
@@ -222,7 +222,7 @@ export function assessmentCases({ store, db }) {
       expected: 'Idempotent, or clearly surfaced as already-invited; no duplicate broken state.',
       priority: 'Low',
       type: 'Edge Case',
-      comments: 'backend/store.js — addInvite() refreshes the existing row rather than appending a second.',
+      comments: 'backend/store.js - addInvite() refreshes the existing row rather than appending a second.',
       async run() {
         const id = `a-${Date.now()}`;
         db.assessments.set(id, { id, recruiterId: 'r@x.com', topics: [], sessions: [], invites: [] });
@@ -246,7 +246,7 @@ export function assessmentCases({ store, db }) {
       expected: '403 with the not-invited message at every step, even bypassing the UI.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/routes/candidate.js — isInvited() is checked on every candidate entry point, not just the first.',
+      comments: 'backend/routes/candidate.js - isInvited() is checked on every candidate entry point, not just the first.',
       async run() {
         const candidate = (await import('../../routes/candidate.js')).default;
         const id = `a-${Date.now()}`;
@@ -281,7 +281,7 @@ export function assessmentCases({ store, db }) {
       expected: 'Blocked, distinguishing "already completed" from "already in progress".',
       priority: 'High',
       type: 'Functional',
-      comments: 'backend/routes/candidate.js — findAttempt() plus store.addSessionUnique(); '
+      comments: 'backend/routes/candidate.js - findAttempt() plus store.addSessionUnique(); '
         + 'exempt only for an assessment flagged unlimitedAttempts (the store-review demo).',
       async run() {
         const candidate = (await import('../../routes/candidate.js')).default;
@@ -319,7 +319,7 @@ export function assessmentCases({ store, db }) {
       expected: 'Only one session is created; the second returns 409.',
       priority: 'Medium',
       type: 'Edge Case',
-      comments: 'backend/store.js — addSessionUnique() decides inside the assessment lock, so the pre-check cannot race it.',
+      comments: 'backend/store.js - addSessionUnique() decides inside the assessment lock, so the pre-check cannot race it.',
       async run() {
         const id = `a-${Date.now()}`;
         const email = 'race@example.com';
@@ -345,10 +345,10 @@ export function assessmentCases({ store, db }) {
       module: 'Candidate Flow',
       description: 'Expired assessment link is blocked at every stage',
       steps: '1. Let expiresAt pass\n2. Load the intro page\n3. Call start-session directly',
-      expected: 'Both reject with an "expired" message — not just one of the two.',
+      expected: 'Both reject with an "expired" message - not just one of the two.',
       priority: 'Medium',
       type: 'Edge Case',
-      comments: 'backend/routes/candidate.js — expiry checked on the public read AND on the session start.',
+      comments: 'backend/routes/candidate.js - expiry checked on the public read AND on the session start.',
       async run() {
         const candidate = (await import('../../routes/candidate.js')).default;
         const id = `a-${Date.now()}`;
@@ -393,7 +393,7 @@ export function assessmentCases({ store, db }) {
           detail: `timer wired to expiry: ${autoSubmits}, unanswered handled: ${handlesUnanswered}`,
         };
       },
-      comments: 'frontend/src/pages/TakeAssessment.jsx — Timer onExpire advances; the timer is now also '
+      comments: 'frontend/src/pages/TakeAssessment.jsx - Timer onExpire advances; the timer is now also '
         + 'paused while the camera gate is open so a camera fault does not cost answering time.',
     },
 
@@ -417,7 +417,7 @@ export function assessmentCases({ store, db }) {
           detail: `count derived from the topic: ${derived}, no hardcoded 10: ${noHardcodedTen}`,
         };
       },
-      comments: 'frontend/src/lib/assessmentInfo.js — counts read from the topic; the API also returns '
+      comments: 'frontend/src/lib/assessmentInfo.js - counts read from the topic; the API also returns '
         + 'questionCount per topic in backend/routes/candidate.js.',
     },
 
@@ -438,7 +438,7 @@ export function assessmentCases({ store, db }) {
           detail: `MCQ 15×60 = ${mcq}s, code = ${code}s (its own limit, not 3×anything)`,
         };
       },
-      comments: 'backend/lib/topicGate.js — topicAllowanceSeconds() prices MCQ per question and code by its own limit; '
+      comments: 'backend/lib/topicGate.js - topicAllowanceSeconds() prices MCQ per question and code by its own limit; '
         + 'frontend/src/lib/assessmentInfo.js does the same for the estimates.',
     },
 
@@ -461,7 +461,7 @@ export function assessmentCases({ store, db }) {
           detail: `timeout message: ${hasTimeout}, bounded polling: ${bounded}`,
         };
       },
-      comments: 'backend/codeRunner.js — polling is bounded and a timeout is reported as such.',
+      comments: 'backend/codeRunner.js - polling is bounded and a timeout is reported as such.',
     },
 
     {
@@ -480,7 +480,7 @@ export function assessmentCases({ store, db }) {
         const rejects = /unsupported|not supported|Unknown language/i.test(runner);
         return { pass: allowList && rejects, detail: `allow-list: ${allowList}, rejection: ${rejects}` };
       },
-      comments: 'backend/codeRunner.js — language resolved from an allow-list before any request is made.',
+      comments: 'backend/codeRunner.js - language resolved from an allow-list before any request is made.',
     },
   ];
 }

@@ -25,7 +25,7 @@ export default class ErrorBoundary extends Component {
           <Logo size="lg" className="mb-8 justify-center" />
           <h1 className="font-display text-2xl font-semibold text-ink-900">This page stopped responding</h1>
           <p className="mt-3 text-sm text-ink-500 text-pretty">
-            The error has been logged. Reloading usually clears it — your data was not affected.
+            The error has been logged. Reloading usually clears it - your data was not affected.
           </p>
           <pre className="mt-5 max-h-32 overflow-auto rounded-lg border border-ink-100 bg-ink-50 p-3 text-left font-mono text-xs text-ink-600">
             {this.state.error?.message || 'Unknown error'}

@@ -26,7 +26,7 @@ export function getAdmin() {
   }
 }
 
-/** Reads the exp claim without verifying — enough to skip a doomed request. */
+/** Reads the exp claim without verifying - enough to skip a doomed request. */
 export function isAdminTokenExpired(token = getAdminToken()) {
   if (!token) return true;
   try {
@@ -48,7 +48,7 @@ export function saveAdminAuth(token, admin) {
   try {
     localStorage.setItem(storageKeys.adminToken, token);
     localStorage.setItem(storageKeys.admin, JSON.stringify(admin));
-  } catch { /* storage unavailable (private mode) — session stays in memory */ }
+  } catch { /* storage unavailable (private mode) - session stays in memory */ }
 }
 
 export function clearAdminAuth() {

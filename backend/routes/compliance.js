@@ -8,7 +8,7 @@ import { scoringModelLabel } from '../codeScorer.js';
 
 const router = Router();
 
-// GET /api/recruiter/assessments/:id/fairness  — bias audit JSON
+// GET /api/recruiter/assessments/:id/fairness  - bias audit JSON
 router.get('/:id/fairness', requireAuth, async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -23,7 +23,7 @@ router.get('/:id/fairness', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/recruiter/assessments/:id/disclosure.pdf — EU AI Act disclosure document
+// GET /api/recruiter/assessments/:id/disclosure.pdf - EU AI Act disclosure document
 router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -87,7 +87,7 @@ router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
       'Data is stored in Upstash Redis (region configurable). Code submissions are sent to the ' +
       'configured AI provider for scoring and to Judge0 for execution; no candidate name or ' +
       'email accompanies them. ' +
-      'Question generation uses only topic and position inputs — no candidate personal data is ' +
+      'Question generation uses only topic and position inputs - no candidate personal data is ' +
       'transmitted to the AI system.',
       { lineGap: 3 }
     );
@@ -97,7 +97,7 @@ router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
     field('Threshold', '15% score deviation between demographic groups');
     field('Method', audit.methodology?.genderInference || 'name-suffix heuristic');
     field('Overall Mean Score', audit.overallMean != null ? `${(audit.overallMean * 100).toFixed(1)}%` : 'N/A');
-    field('Status', audit.status === 'clean' ? 'No significant disparities detected' : audit.status === 'flags_found' ? 'Score disparities detected — manual review recommended' : 'Insufficient data');
+    field('Status', audit.status === 'clean' ? 'No significant disparities detected' : audit.status === 'flags_found' ? 'Score disparities detected - manual review recommended' : 'Insufficient data');
     doc.moveDown(0.3);
     doc.fontSize(10).font('Helvetica').fillColor('#555555').text(
       'Disclaimer: ' + (audit.methodology?.disclaimer || ''),

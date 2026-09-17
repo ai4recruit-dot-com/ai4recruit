@@ -5,6 +5,7 @@ import { useAccountStatus } from '../lib/accountStatus.js';
 import { usePlanFeatures } from '../lib/planFeatures.js';
 import { ReadOnlyNotice } from '../components/AccountStatusBanner.jsx';
 import AppShell, { PageBack } from '../components/AppShell.jsx';
+import CandidateSheetPicker from '../components/CandidateSheetPicker.jsx';
 
 // Inside AppShell like every other recruiter screen. The form, its validation
 // and the job-description flow are untouched; only the header and the page
@@ -69,7 +70,7 @@ function yearLabel(y) {
 }
 
 // One skill = one topic sent to the backend. For MCQ skills the recruiter sets a
-// question count, then how many of those are easy / medium / hard — the three
+// question count, then how many of those are easy / medium / hard - the three
 // must add up to the count (validated live below). Code skills draw from the
 // curated challenge bank instead.
 function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
@@ -208,7 +209,7 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
                 type="text"
                 value={skill.focusArea || ''}
                 onChange={e => setField('focusArea', e.target.value)}
-                placeholder="e.g., async/await & decorators — or describe what to emphasise"
+                placeholder="e.g., async/await & decorators - or describe what to emphasise"
                 className="input"
               />
               <p className="text-xs text-ink-500 mt-1">Steers the AI toward specific topics within this skill.</p>
@@ -239,8 +240,8 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
                 {matches
                   ? `✓ ${sum} of ${count} question${count !== 1 ? 's' : ''} assigned`
                   : remaining > 0
-                    ? `${sum} of ${count} assigned — ${remaining} left to distribute`
-                    : `${sum} assigned — ${-remaining} over the ${count} you set`}
+                    ? `${sum} of ${count} assigned - ${remaining} left to distribute`
+                    : `${sum} assigned - ${-remaining} over the ${count} you set`}
               </p>
             </div>
           </>
@@ -274,7 +275,7 @@ export default function CreateAssessment() {
   const [windowClosesAt, setWindowClosesAt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  // A plan limit is not the same kind of failure as a validation slip — it has
+  // A plan limit is not the same kind of failure as a validation slip - it has
   // a fix the recruiter can act on, so the message carries a link to it.
   const [upgradeUrl, setUpgradeUrl] = useState(null);
 
@@ -302,6 +303,14 @@ export default function CreateAssessment() {
   const [jdBlock, setJdBlock] = useState({ count: 10, timePerQuestion: 60, difficulty: { easy: 3, medium: 4, hard: 3 } });
   const [jdPasteMode, setJdPasteMode] = useState(false);
   const [jdPasteText, setJdPasteText] = useState('');
+  // The draft the JD was read into: what was filled in, what had to be guessed,
+  // and whether reading it worked at all. Shown so the recruiter can see which
+  // values came from the description and which the model inferred.
+  const [draft, setDraft] = useState(null);
+  // Rows parsed from a spreadsheet, invited the moment the assessment exists.
+  const [candidateRows, setCandidateRows] = useState([]);
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState('');
   // Creating an assessment is the one thing this whole screen does, so a
   // deactivated account gets told that up front rather than after filling the
   // form in. The API refuses the POST either way.
@@ -327,7 +336,7 @@ export default function CreateAssessment() {
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
       return setJdError('Please upload a PDF file.');
     }
-    if (file.size > 10 * 1024 * 1024) return setJdError('That PDF is over 10 MB — please upload a smaller one.');
+    if (file.size > 10 * 1024 * 1024) return setJdError('That PDF is over 10 MB - please upload a smaller one.');
     setJdError('');
     setJdParsing(true);
     try {
@@ -336,14 +345,16 @@ export default function CreateAssessment() {
       if (clean.length < 30) {
         setJdError('Could not read text from this PDF. If it is a scan or image, please upload a text-based PDF.');
       } else {
-        setJobDescription(clean.slice(0, JD_MAX_CHARS));
+        const jd = clean.slice(0, JD_MAX_CHARS);
+        setJobDescription(jd);
         setJdFileName(file.name);
-        // A JD is a valid source on its own — drop any untouched blank skill row
+        // A JD is a valid source on its own - drop any untouched blank skill row
         // so the recruiter isn't forced to name a skill they don't need.
         setSkills(prev => prev.filter(k => k.name.trim()));
+        autofillFrom(jd);
       }
     } catch (err) {
-      // Surfaced only in the console — the recruiter sees the message below —
+      // Surfaced only in the console - the recruiter sees the message below -
       // but without this, a real failure (worker load, corrupt file) was
       // indistinguishable from "this PDF has no text layer".
       console.error('[JD PDF] extraction failed:', err);
@@ -354,17 +365,19 @@ export default function CreateAssessment() {
   }
 
   // Fallback for PDFs with no extractable text layer (scans, or text converted
-  // to outlines by some design tools) — lets the recruiter paste the JD
+  // to outlines by some design tools) - lets the recruiter paste the JD
   // instead of being blocked entirely.
   function usePastedJd() {
     const clean = jdPasteText.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
     if (clean.length < 30) return;
-    setJobDescription(clean.slice(0, JD_MAX_CHARS));
+    const jd = clean.slice(0, JD_MAX_CHARS);
+    setJobDescription(jd);
     setJdFileName('Pasted text');
     setJdPasteMode(false);
     setJdPasteText('');
     setJdError('');
     setSkills(prev => prev.filter(k => k.name.trim()));
+    autofillFrom(jd);
   }
 
   function clearJd() {
@@ -373,8 +386,69 @@ export default function CreateAssessment() {
     setJdError('');
     setJdPasteMode(false);
     setJdPasteText('');
-    // Without a JD you need at least one skill — put a blank row back if empty.
+    setDraft(null);
+    setDraftError('');
+    // Without a JD you need at least one skill - put a blank row back if empty.
     setSkills(prev => (prev.length === 0 ? [newMcqSkill()] : prev));
+  }
+
+  /**
+   * Reads the description into the rest of the form.
+   *
+   * A draft, not a decision: every field it writes stays editable, and the
+   * panel above says which values the model inferred rather than read. It runs
+   * on upload because that is the moment the recruiter has given us everything
+   * needed to fill the form - asking them to press a second button to get what
+   * they clearly want is a step for its own sake.
+   *
+   * Only ever adds. A recruiter who typed a job title before uploading keeps
+   * theirs, and skills they had already entered are kept alongside the ones the
+   * description suggests. Overwriting someone's typing is the one thing an
+   * autofill must not do.
+   */
+  async function autofillFrom(text) {
+    setDrafting(true);
+    setDraftError('');
+    setDraft(null);
+    try {
+      const { draft: proposal } = await recruiterAPI.draftFromJd(text, position.trim());
+
+      if (!position.trim() && proposal.position) setPosition(proposal.position);
+      if (Number.isFinite(proposal.yearsOfExperience)) setYearsOfExperience(proposal.yearsOfExperience);
+
+      if (proposal.skills?.length) {
+        const suggested = proposal.skills.map(s => ({
+          type: 'mcq',
+          name: s.name,
+          focusArea: s.focusArea || '',
+          timePerQuestion: s.timePerQuestion,
+          count: s.questionCount,
+          difficulty: s.difficulty,
+        }));
+        // Anything the recruiter had already named wins; a suggestion for the
+        // same skill is dropped rather than duplicated.
+        setSkills((prev) => {
+          const kept = prev.filter(k => k.name.trim());
+          const taken = new Set(kept.map(k => k.name.trim().toLowerCase()));
+          return [...kept, ...suggested.filter(s => !taken.has(s.name.toLowerCase()))];
+        });
+      }
+
+      setDraft(proposal);
+    } catch (err) {
+      const data = err.response?.data;
+      // Never fatal. The description is still sent with the form and still
+      // steers question generation, so a failed read costs the autofill and
+      // nothing else - and saying so stops it looking like the upload failed.
+      setDraftError(
+        data?.error
+        || 'That job description could not be read automatically. Fill the form in below - '
+          + 'the description is still used when the questions are generated.'
+      );
+      if (data?.draft) setDraft(data.draft);
+    } finally {
+      setDrafting(false);
+    }
   }
   function setJdCount(v) {
     const count = Math.max(0, Number(v) || 0);
@@ -399,7 +473,7 @@ export default function CreateAssessment() {
     if (!position.trim()) return setError('Please enter a position title');
     if (windowProblem) return setError(windowProblem);
 
-    // Blank skill rows are "not added" — a JD on its own is a valid source.
+    // Blank skill rows are "not added" - a JD on its own is a valid source.
     const filledSkills = skills.filter(k => k.name.trim());
 
     if (!hasJd && filledSkills.length === 0) {
@@ -434,7 +508,7 @@ export default function CreateAssessment() {
       const topics = [];
       if (hasJd) {
         topics.push({
-          // Shown to the recruiter in results — use the job title, not a generic label.
+          // Shown to the recruiter in results - use the job title, not a generic label.
           name: position.trim(),
           type: 'mcq',
           fromJobDescription: true,
@@ -466,7 +540,7 @@ export default function CreateAssessment() {
         expiresAt: expiresAt || null,
         varyQuestions,
         // datetime-local gives a local wall-clock string with no zone. Sending
-        // it as-is would have the server read 15:00 as 15:00 UTC — the drive
+        // it as-is would have the server read 15:00 as 15:00 UTC - the drive
         // would open at the wrong hour for everyone. Converting here turns it
         // into the instant the recruiter actually picked.
         window: windowOpensAt && windowClosesAt
@@ -476,7 +550,33 @@ export default function CreateAssessment() {
             }
           : null,
       });
-      navigate(`/recruiter/assessments/${data.id}?created=1`);
+      // Invitations go out only now, because until this line there was nothing
+      // to invite anyone to. A failure here is reported on the assessment page
+      // rather than thrown: the assessment exists and is not lost, and the
+      // recruiter can retry the upload there against a saved list.
+      let invited = 0;
+      let inviteFailed = null;
+
+      if (candidateRows.length) {
+        try {
+          // Just the two fields the API wants. The rows also carry the
+          // spreadsheet line number, which exists so the preview can point at
+          // a row and means nothing to the server.
+          const result = await recruiterAPI.inviteBulk(
+            data.id,
+            candidateRows.map(r => ({ name: r.name, email: r.email })),
+          );
+          invited = result.sent || 0;
+        } catch (err) {
+          inviteFailed = err.response?.data?.error
+            || 'The assessment was created, but the invitations could not be sent.';
+        }
+      }
+
+      const params = new URLSearchParams({ created: '1' });
+      if (invited) params.set('invited', String(invited));
+      if (inviteFailed) params.set('inviteError', inviteFailed);
+      navigate(`/recruiter/assessments/${data.id}?${params}`);
     } catch (err) {
       const data = err.response?.data;
       setError(data?.error || 'Failed to create assessment. Check your API key.');
@@ -505,47 +605,22 @@ export default function CreateAssessment() {
         <ReadOnlyNotice action="Creating an assessment" className="mb-6" />
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Position */}
-          <div className="card">
-            <h2 className="font-semibold text-ink-900 mb-4">Position Details</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="label">Job Title / Position *</label>
-                <input
-                  type="text"
-                  value={position}
-                  onChange={e => setPosition(e.target.value)}
-                  placeholder="e.g., Frontend Developer, Data Analyst, DevOps Engineer"
-                  className="input"
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="label">Years of Experience</label>
-                  <select
-                    value={yearsOfExperience}
-                    onChange={e => setYearsOfExperience(Number(e.target.value))}
-                    className="input"
-                  >
-                    {Array.from({ length: MAX_YEARS + 1 }, (_, y) => (
-                      <option key={y} value={y}>{yearLabel(y)}</option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-ink-500 mt-1">Calibrates how hard the AI makes questions.</p>
-                </div>
-              </div>
+          {/* Job description - first, because it fills in everything below it. */}
+          <div className="card border-cobalt-200 ring-1 ring-cobalt-100">
+            <div className="mb-1 flex items-center gap-2">
+              <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-cobalt-600 text-xs font-bold text-white">
+                1
+              </span>
+              <h2 className="font-semibold text-ink-900">
+                Start with the job description{' '}
+                <span className="text-sm font-normal text-ink-400">(optional)</span>
+              </h2>
             </div>
-          </div>
-
-          {/* Job description */}
-          <div className="card">
-            <h2 className="font-semibold text-ink-900 mb-1">
-              Job Description <span className="text-ink-400 font-normal text-sm">(optional)</span>
-            </h2>
-            <p className="text-xs text-ink-500 mb-3">
-              Upload the role's JD (PDF). The AI reads it, generates a set of role-based questions, and tailors your
-              skill questions to the role. You can use a JD on its own, skills on their own, or both together.
+            <p className="mb-3 text-xs text-ink-500">
+              Upload the role's JD and the rest of this form fills itself in - the title, the seniority and the
+              skills worth testing, each one still yours to change. The description is also used when the
+              questions are generated, so it shapes the paper as well as the form. You can skip it entirely and
+              fill everything in by hand.
             </p>
 
             {!hasJd ? (
@@ -588,10 +663,71 @@ export default function CreateAssessment() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between p-3 bg-ink-50 rounded-lg border border-ink-200 text-sm">
                   <span className="text-ink-700 truncate">
-                    📄 {jdFileName} <span className="text-ink-400">· {jobDescription.length.toLocaleString()} chars read</span>
+                    📄 {jdFileName} <span className="text-ink-400">· PDF Analyse</span>
                   </span>
                   <button type="button" onClick={clearJd} className="flex-shrink-0 text-ink-400 hover:text-fail-500 transition-colors text-lg" title="Remove PDF">×</button>
                 </div>
+
+                {/* What the description was read into.
+                    Shown rather than applied silently: a recruiter signing off
+                    on an assessment should be able to see which values came
+                    from the document and which the model guessed. */}
+                {drafting && (
+                  <div className="flex items-center gap-2.5 rounded-lg border border-cobalt-100 bg-cobalt-50 px-3 py-2.5 text-sm text-cobalt-800">
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-cobalt-500 border-t-transparent" />
+                    Reading the description and filling in the form…
+                  </div>
+                )}
+
+                {!drafting && draftError && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+                    <p className="font-medium">Filled in by hand from here</p>
+                    <p className="mt-0.5">{draftError}</p>
+                  </div>
+                )}
+
+                {!drafting && draft && (
+                  <div className="rounded-lg border border-pass-200 bg-pass-50 px-3 py-3 text-sm">
+                    <p className="font-medium text-pass-800">
+                      Form filled in from the description
+                      {draft.skills?.length
+                        ? ` - ${draft.skills.length} skill${draft.skills.length === 1 ? '' : 's'} suggested`
+                        : ''}
+                    </p>
+                    {draft.summary && <p className="mt-1 text-ink-600">{draft.summary}</p>}
+
+                    {draft.skills?.length > 0 && (
+                      <ul className="mt-2 space-y-0.5">
+                        {draft.skills.map(s => (
+                          <li key={s.name} className="text-xs text-ink-600">
+                            <span className="font-medium text-ink-800">{s.name}</span>
+                            {' - '}{s.questionCount} questions
+                            {s.reason ? ` · ${s.reason}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {draft.inferred?.length > 0 && (
+                      <p className="mt-2 text-xs text-amber-800">
+                        Guessed rather than stated in the description:{' '}
+                        <strong>{draft.inferred.join(', ')}</strong>. Worth a look before you generate.
+                      </p>
+                    )}
+
+                    <p className="mt-2 text-xs text-ink-500">
+                      Everything below is a starting point - change anything that does not match the role.
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={() => autofillFrom(jobDescription)}
+                      className="mt-2 text-xs font-medium text-cobalt-600 hover:underline"
+                    >
+                      Read it again
+                    </button>
+                  </div>
+                )}
 
                 <div className="p-4 bg-ink-50 rounded-lg border border-ink-200 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -631,8 +767,8 @@ export default function CreateAssessment() {
                       {jdMatches
                         ? `✓ ${jdSum} of ${jdCount} question${jdCount !== 1 ? 's' : ''} assigned`
                         : jdCount - jdSum > 0
-                          ? `${jdSum} of ${jdCount} assigned — ${jdCount - jdSum} left to distribute`
-                          : `${jdSum} assigned — ${jdSum - jdCount} over the ${jdCount} you set`}
+                          ? `${jdSum} of ${jdCount} assigned - ${jdCount - jdSum} left to distribute`
+                          : `${jdSum} assigned - ${jdSum - jdCount} over the ${jdCount} you set`}
                     </p>
                   </div>
                 </div>
@@ -641,12 +777,51 @@ export default function CreateAssessment() {
             {jdError && <p className="text-sm text-fail-600 mt-2">{jdError}</p>}
           </div>
 
+          {/* Position - filled in from the description above when there is one. */}
+          <div className="card">
+            <div className="mb-4 flex items-center gap-2">
+              <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-ink-200 text-xs font-bold text-ink-700">
+                2
+              </span>
+              <h2 className="font-semibold text-ink-900">Position Details</h2>
+              {draft && <span className="badge-blue">filled from the JD</span>}
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="label">Job Title / Position *</label>
+                <input
+                  type="text"
+                  value={position}
+                  onChange={e => setPosition(e.target.value)}
+                  placeholder="e.g., Frontend Developer, Data Analyst, DevOps Engineer"
+                  className="input"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Years of Experience</label>
+                  <select
+                    value={yearsOfExperience}
+                    onChange={e => setYearsOfExperience(Number(e.target.value))}
+                    className="input"
+                  >
+                    {Array.from({ length: MAX_YEARS + 1 }, (_, y) => (
+                      <option key={y} value={y}>{yearLabel(y)}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-ink-500 mt-1">Calibrates how hard the AI makes questions.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Skills */}
           <div className="card">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="font-semibold text-ink-900">Skills to Assess</h2>
-                {hasJd && <p className="text-xs text-ink-500 mt-0.5">Optional — you already have a job description.</p>}
+                {hasJd && <p className="text-xs text-ink-500 mt-0.5">Optional - you already have a job description.</p>}
               </div>
               <span className="text-sm text-ink-500">{summary}</span>
             </div>
@@ -763,7 +938,7 @@ export default function CreateAssessment() {
                 />
                 <p className="hint">
                   Shown to the candidate as "A note from the recruiter" on the start page. The rules
-                  about timing, attempts and proctoring are described automatically — you don't need
+                  about timing, attempts and proctoring are described automatically - you don't need
                   to repeat them here.
                 </p>
               </div>
@@ -793,7 +968,7 @@ export default function CreateAssessment() {
               Scheduled Window <span className="text-ink-400 font-normal text-sm">(optional)</span>
             </h2>
             <p className="text-xs text-ink-500 mb-3">
-              Run everybody at the same time — say 3pm to 4pm. The link will not open before the start,
+              Run everybody at the same time - say 3pm to 4pm. The link will not open before the start,
               and at the end any attempt still running is submitted with whatever has been answered.
               Leave both blank and candidates take it whenever they like, as they do now.
             </p>
@@ -861,7 +1036,27 @@ export default function CreateAssessment() {
             </div>
           )}
 
-          {/* Sticky action bar — the primary action stays reachable on this long form. */}
+          {/* Candidates.
+              Last, because it is the only part that acts on the outside world:
+              everything above describes the assessment, this decides who is
+              emailed the moment it exists. */}
+          <div className="card">
+            <h2 className="font-semibold text-ink-900 mb-1">
+              Invite Candidates <span className="text-ink-400 font-normal text-sm">(optional)</span>
+            </h2>
+            <p className="text-xs text-ink-500 mb-3">
+              Upload a spreadsheet and everyone on it is emailed a link as soon as the assessment is created.
+              Skip this and you can invite people later - one at a time or from a file - on the assessment page.
+            </p>
+
+            <CandidateSheetPicker
+              value={candidateRows}
+              onChange={setCandidateRows}
+              disabled={readOnly || loading}
+            />
+          </div>
+
+          {/* Sticky action bar - the primary action stays reachable on this long form. */}
           <div className="sticky bottom-0 -mx-4 border-t border-ink-100 bg-paper/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
             {error && (
               <p className="mb-2 text-sm font-medium text-fail-600">

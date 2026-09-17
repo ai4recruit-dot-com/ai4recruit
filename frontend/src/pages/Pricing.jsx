@@ -73,8 +73,8 @@ const TIER_COPY = {
     order: 2,
     sub: '/ month',
     tagline: 'For high-volume hiring',
-    // Enterprise carries every Growth feature. It used to say so in one line —
-    // "Everything in Growth" — which asks the reader to hold the middle column
+    // Enterprise carries every Growth feature. It used to say so in one line -
+    // "Everything in Growth" - which asks the reader to hold the middle column
     // in their head while they read the right one. The inherited list is drawn
     // out in full below, and these are the additions on top of it.
     inheritsFrom: 'growth',
@@ -95,7 +95,7 @@ const TIER_COPY = {
 /**
  * What a tier inherits from the one below it, ready to render.
  *
- * The parent's own "Everything in X" line is dropped — repeating it inside an
+ * The parent's own "Everything in X" line is dropped - repeating it inside an
  * expanded list is the summary the expansion exists to replace.
  */
 function inheritedFeatures(copy) {
@@ -112,7 +112,7 @@ const PLAN_LABELS = { free: 'Starter', growth: 'Growth', scale: 'Enterprise' };
 
 /* The comparison table, row by row.
  *
- * Assessment and candidate counts are deliberately absent here — they come
+ * Assessment and candidate counts are deliberately absent here - they come
  * from the API further down, so the table cannot claim a limit the server does
  * not actually enforce. */
 const COMPARE_ROWS = [
@@ -138,14 +138,14 @@ const COMPARE_ROWS = [
  * Four answers are the design's own wording. Two are not, because the design's
  * wording describes a product that does not exist:
  *
- *   · "You can control retake settings — allow, restrict or limit the number
+ *   · "You can control retake settings - allow, restrict or limit the number
  *     of attempts." There is no such setting. One attempt per invited email,
  *     enforced in the API (routes/candidate.js), so publishing that answer
  *     would sell a control nobody can find.
  *
  *   · "Only completed assessments count toward your monthly candidate limit.
  *     Invited candidates do not count." It is the other way round: the quota is
- *     spent when the invitation is sent — enforceCandidateQuota sits on
+ *     spent when the invitation is sent - enforceCandidateQuota sits on
  *     POST /:id/invite. A customer who believed the design would expect 50
  *     completions and be refused at the 50th invite.
  *
@@ -321,11 +321,11 @@ export default function Pricing() {
               setAccount(prev => ({ ...(prev || {}), ...result }));
               await refreshAccount();
               if (result.alreadyApplied) {
-                toast.success('This payment was already applied — nothing was charged twice.');
+                toast.success('This payment was already applied - nothing was charged twice.');
               } else if (order.renewal) {
                 toast.success(
                   result.subscription?.accountActive === false
-                    ? `Payment received — your ${order.planName} plan is renewed. An administrator will reactivate the account shortly; the invoice is in Billing.`
+                    ? `Payment received - your ${order.planName} plan is renewed. An administrator will reactivate the account shortly; the invoice is in Billing.`
                     : `Payment confirmed. Your ${order.planName} plan is renewed${
                         result.subscription?.renewsAt
                           ? ` until ${new Date(result.subscription.renewsAt).toLocaleDateString()}`
@@ -365,7 +365,7 @@ export default function Pricing() {
 
   // ── Downgrade ──────────────────────────────────────────────────────────
   // Allowed at any time, and applied at the end of the period already paid
-  // for — "changes will be reflected in your next billing cycle". It used to
+  // for - "changes will be reflected in your next billing cycle". It used to
   // be refused once the three free assessments were spent; that guard existed
   // only because the downgrade took effect immediately and would have dropped
   // someone onto a plan they could not use. Nothing is taken away early now.
@@ -379,7 +379,7 @@ export default function Pricing() {
    *
    * Not a purchase: no money moves today. Both paid plans carry a monthly
    * candidate allowance, and there is no honest way to split one mid-cycle, so
-   * the switch is recorded and lands when the period rolls over — at which
+   * the switch is recorded and lands when the period rolls over - at which
    * point the renewal is billed for the new plan.
    */
   async function handleScheduleSwitch(planId) {
@@ -427,11 +427,11 @@ export default function Pricing() {
 
   // A downgrade the customer has asked for that has not landed yet. It lands
   // at the end of the period they have already paid for, so until then the
-  // plan on the account is still the old one — which is exactly why this has
+  // plan on the account is still the old one - which is exactly why this has
   // to be shown separately rather than folded into the plan name.
   // The three rules the buttons obey, mirrored from lib/plans.js so the page
   // and the API cannot disagree about what will happen when a button is
-  // pressed. The API is still the authority — this only decides what to offer.
+  // pressed. The API is still the authority - this only decides what to offer.
   const onPaidPlan = currentPlan && currentPlan !== 'free';
   const periodLive = onPaidPlan && subscription && !subscription.expired;
 
@@ -495,9 +495,9 @@ export default function Pricing() {
                 {renewalDate && !Number.isNaN(renewalDate.getTime()) && (
                   <p className={`mt-1 text-xs font-medium ${subscriptionLapsed ? 'text-red-600' : 'text-ink-500'}`}>
                     {subscription.accountActive === false
-                      ? `Expired ${renewalDate.toLocaleDateString()} — account deactivated`
+                      ? `Expired ${renewalDate.toLocaleDateString()} - account deactivated`
                       : subscription.expired
-                        ? `Expired ${renewalDate.toLocaleDateString()} — renew to stay active`
+                        ? `Expired ${renewalDate.toLocaleDateString()} - renew to stay active`
                         : pendingPlan
                           // A plan that is about to change must not be shown as
                           // one that renews. "Renews 4 Oct" on an account that
@@ -548,7 +548,7 @@ export default function Pricing() {
                       ? 'The account is read-only until payment is settled and an administrator reactivates it. You can pay from here.'
                       : `Renew now to keep everything running${
                           subscription.graceEndsAt
-                            ? ` — after ${new Date(subscription.graceEndsAt).toLocaleDateString()} the account becomes read-only`
+                            ? ` - after ${new Date(subscription.graceEndsAt).toLocaleDateString()} the account becomes read-only`
                             : ''
                         }.`}
                   </p>
@@ -593,7 +593,7 @@ export default function Pricing() {
             // A paid tier the account is on but has not renewed: still "their"
             // plan, but it needs buying again, so it gets the pay button rather
             // than the flat "you are on this plan" panel. The free tier is
-            // never a renewal — it has no cycle to expire.
+            // never a renewal - it has no cycle to expire.
             const needsRenewal = currentPlan === tier.id && !isFree && subscriptionLapsed;
             const isCurrent = currentPlan === tier.id && !needsRenewal;
             const change = account?.allowedChanges?.[tier.id];
@@ -692,7 +692,7 @@ export default function Pricing() {
                         : 'Takes effect straight away'}
                       className="btn-secondary w-full py-3 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {/* Moving to free happens immediately — its three
+                      {/* Moving to free happens immediately - its three
                           assessments are a lifetime allowance, so there is no
                           half-spent month to reconcile. It is refused only
                           when none of the three are left, because then there
@@ -732,7 +732,7 @@ export default function Pricing() {
                 {needsRenewal && subscription?.accountActive === false && (
                   <p className="mt-3 text-xs text-ink-500">
                     Payment clears the invoice. Reactivation is done by our team once it is
-                    through — reach us from the Help button.
+                    through - reach us from the Help button.
                   </p>
                 )}
               </div>
@@ -825,13 +825,13 @@ export default function Pricing() {
         </div>
 
         {/* No width of its own, so it lines up with the plan cards, the
-            comparison table and the banner above it — all of which simply
+            comparison table and the banner above it - all of which simply
             fill <main>. It used to be max-w-2xl, which left it narrower than
             everything else on the page and too tight for two columns. */}
         <div className="mt-20">
           <h2 className="mb-8 text-center text-2xl font-bold text-ink-900">Frequently asked questions</h2>
           {/* Two columns on a wide screen, one on a phone, and each answer
-              collapsed until asked for — as in the approved design.
+              collapsed until asked for - as in the approved design.
 
               Built on <details>/<summary> rather than useState: it opens and
               closes with no JavaScript, is keyboard-operable and screen-reader
@@ -839,7 +839,7 @@ export default function Pricing() {
               in-page search even while collapsed. A hand-rolled accordion
               gives up all four of those.
 
-              items-start matters — without it the grid stretches both cards in
+              items-start matters - without it the grid stretches both cards in
               a row to the height of the taller one, so opening the left answer
               would silently inflate the right card too. */}
           <div className="grid items-start gap-4 md:grid-cols-2">
@@ -887,7 +887,7 @@ export default function Pricing() {
           onConfirm={confirmDowngrade}
         >
           <p className="text-sm text-ink-600 text-pretty">
-            The paid features stop immediately — unlimited assessments, the higher monthly candidate
+            The paid features stop immediately - unlimited assessments, the higher monthly candidate
             allowance and everything else included with {account?.planName || 'your current plan'}.
             {account?.allowedChanges?.free?.remaining
               ? ` You will have ${account.allowedChanges.free.remaining} free assessment${

@@ -11,7 +11,7 @@
 //
 //  2. Signaling was broadcast to the room and fired blind. The interviewer sent
 //     its offer the moment it got a camera, whether or not anyone was there to
-//     answer, and a late-joining candidate never triggered a new one — so the
+//     answer, and a late-joining candidate never triggered a new one - so the
 //     offer went into an empty room and the call never formed. Offers are now
 //     addressed to a specific socket and driven by a readiness handshake.
 
@@ -39,7 +39,7 @@ function getOrCreateRoom(roomId) {
   return room;
 }
 
-/** What the client is told about each participant — never the token. */
+/** What the client is told about each participant - never the token. */
 function publicParticipant(socketId, p) {
   return { socketId, role: p.role, name: p.name, mediaReady: !!p.mediaReady };
 }
@@ -123,7 +123,7 @@ export function registerInterviewSockets(io) {
       participants: roster(room),
     });
 
-    console.log(`[interview] ${name} (${role}) joined room ${roomId} — ${room.participants.size} present`);
+    console.log(`[interview] ${name} (${role}) joined room ${roomId} - ${room.participants.size} present`);
 
     // ── Media readiness ──────────────────────────────────────────────────
     // The trigger for negotiation. Each side announces when it has a local
@@ -228,7 +228,7 @@ export function registerInterviewSockets(io) {
       socket.to(roomId).emit('participant:left', {
         socketId: socket.id, role, name, participants: roster(current),
       });
-      console.log(`[interview] ${name} (${role}) left room ${roomId} — ${reason}`);
+      console.log(`[interview] ${name} (${role}) left room ${roomId} - ${reason}`);
 
       if (current.participants.size === 0) {
         // The code in the room is the artefact of the interview, so an empty

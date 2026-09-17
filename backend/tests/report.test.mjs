@@ -4,7 +4,7 @@
  *
  *   npm run test:report
  *
- * The PDF is generated FROM the run, not written by hand — so a case marked
+ * The PDF is generated FROM the run, not written by hand - so a case marked
  * executed really was, and one that cannot be automated says so and says why.
  * Nothing here is allowed to claim a pass it did not earn.
  */

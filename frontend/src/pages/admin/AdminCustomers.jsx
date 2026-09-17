@@ -7,7 +7,7 @@ import { adminAPI, billingAPI, errorMessage } from '../../api.js';
 /*
  * Customer list.
  *
- * The URL is the source of truth for page, search, sort and filters — so a
+ * The URL is the source of truth for page, search, sort and filters - so a
  * filtered view can be linked, bookmarked and reloaded, and the browser's back
  * button steps through what the operator actually did. Holding that state only
  * in React would make every one of those silently reset the table.
@@ -371,7 +371,7 @@ export default function AdminCustomers() {
                 </td>
 
                 <td className="px-4 py-3 text-ink-500 whitespace-nowrap" title={fullDate(row.createdAt)}>
-                  {relativeDate(row.createdAt) || '—'}
+                  {relativeDate(row.createdAt) || '-'}
                 </td>
               </tr>
             ))}

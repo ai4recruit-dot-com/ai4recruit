@@ -2,7 +2,7 @@
 //
 // One source of truth for what each tier allows, shared by the quota
 // middleware, the billing routes and the usage endpoint. The numbers here must
-// match what /pricing advertises — they were previously only marketing copy,
+// match what /pricing advertises - they were previously only marketing copy,
 // so nothing actually stopped a free account creating unlimited assessments.
 
 export const PLAN_RANK = { free: 0, growth: 1, scale: 2 };
@@ -66,7 +66,7 @@ export function hasFeature(user, feature) {
 }
 
 /**
- * The plans that do include `feature`, cheapest first — used to tell someone
+ * The plans that do include `feature`, cheapest first - used to tell someone
  * what to upgrade to instead of only what they cannot do.
  */
 export function plansWithFeature(feature) {
@@ -86,7 +86,7 @@ export function planOf(user) {
   return isPlanId(id) ? PLANS[id] : PLANS.free;
 }
 
-/** "2026-08" — the bucket candidate-invite usage is counted against. */
+/** "2026-08" - the bucket candidate-invite usage is counted against. */
 export function currentPeriod(now = new Date()) {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
 }
@@ -101,7 +101,7 @@ export function readUsage(user, now = new Date()) {
   return {
     // Assessments created while on the free plan, for this account's lifetime.
     freeAssessmentsUsed: Number(raw.freeAssessmentsUsed) || 0,
-    // Assessments created on any plan — reporting only, never gates anything.
+    // Assessments created on any plan - reporting only, never gates anything.
     assessmentsCreated: Number(raw.assessmentsCreated) || 0,
     candidatePeriod: period,
     // A counter from a previous month is stale and reads as zero.
@@ -178,7 +178,7 @@ export function candidateAllowance(user, now = new Date()) {
  *   paid → free        immediately, provided the free plan still has
  *                      assessments left. Free's three are a LIFETIME
  *                      allowance, not monthly, so there is no mid-cycle
- *                      arithmetic to get wrong — but there is also nothing to
+ *                      arithmetic to get wrong - but there is also nothing to
  *                      return to once all three are spent.
  *
  * `timing` is 'immediate' or 'next-cycle'; the caller decides what to do with

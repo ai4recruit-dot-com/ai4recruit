@@ -10,10 +10,11 @@ import { useRef, useState } from 'react';
 import { recruiterAPI, errorMessage } from '../api.js';
 import { useToast } from '../lib/toast.jsx';
 import { usePlanFeatures } from '../lib/planFeatures.js';
+import CandidateList from './CandidateList.jsx';
 import {
   parseCandidateFile, reviewRows, downloadTemplate, ACCEPTED_TYPES, MAX_ROWS,
 } from '../lib/candidateSheet.js';
-import { Alert, Badge, Button, UsersIcon, FileTextIcon, AlertIcon } from './ui.jsx';
+import { Alert, Badge, Button, UsersIcon, FileTextIcon } from './ui.jsx';
 
 function UpgradeNotice({ planName }) {
   return (
@@ -24,25 +25,6 @@ function UpgradeNotice({ planName }) {
       </p>
       <a href="/pricing" className="btn-secondary btn-sm mt-3 inline-flex">See plans</a>
     </Alert>
-  );
-}
-
-/** One row of the preview, tinted by whether it will be sent. */
-function RowLine({ row, problem = false }) {
-  return (
-    <div
-      className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-1.5 text-sm ${
-        problem ? 'border-red-100 bg-red-50/60' : 'border-ink-100 bg-ink-50'
-      }`}
-    >
-      <div className="min-w-0">
-        <span className="font-medium text-ink-800">{row.name || <em className="text-ink-400">no name</em>}</span>
-        <span className="text-ink-400"> · {row.email || <em>no email</em>}</span>
-      </div>
-      <span className={`shrink-0 text-xs ${problem ? 'text-red-700' : 'text-ink-400'}`}>
-        {problem ? row.reason : `row ${row.row}`}
-      </span>
-    </div>
   );
 }
 
@@ -82,8 +64,8 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
         setParseError(`That file has ${rows.length} rows. Upload at most ${MAX_ROWS} at a time.`);
         return;
       }
-      const { ready, problems } = reviewRows(rows, alreadyInvited);
-      setPreview({ ready, problems, nameColumn, emailColumn, sheetName, total: rows.length });
+      const { ready, problems, duplicates } = reviewRows(rows, alreadyInvited);
+      setPreview({ ready, problems, duplicates, nameColumn, emailColumn, sheetName, total: rows.length });
     } catch (err) {
       setPreview(null);
       setParseError(err.message || 'That file could not be read.');
@@ -109,12 +91,13 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
       if (fileRef.current) fileRef.current.value = '';
     } catch (err) {
       const data = err.response?.data;
-      // The server reports rejected rows too — surface them rather than only
+      // The server reports rejected rows too - surface them rather than only
       // the headline, or the recruiter cannot tell which rows to fix.
       if (data?.rejected?.length || data?.duplicates?.length) {
         setPreview(p => p && {
           ...p,
-          problems: [...(data.rejected || []), ...(data.duplicates || [])],
+          problems: data.rejected || [],
+          duplicates: data.duplicates || [],
           ready: [],
         });
       }
@@ -177,29 +160,24 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
         <div className="space-y-3 rounded-xl border border-ink-100 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="green">{preview.ready.length} will be invited</Badge>
-            {preview.problems.length > 0 && <Badge tone="red">{preview.problems.length} will not</Badge>}
+            {preview.problems.length > 0 && (
+              <Badge tone="red">{preview.problems.length} cannot be invited</Badge>
+            )}
+            {preview.duplicates.length > 0 && (
+              <Badge tone="yellow">{preview.duplicates.length} already invited</Badge>
+            )}
             <span className="text-xs text-ink-400">
               Reading “{preview.nameColumn}” and “{preview.emailColumn}” from {preview.sheetName}
             </span>
           </div>
 
-          {preview.ready.length > 0 && (
-            <div className="max-h-56 space-y-1 overflow-y-auto">
-              {preview.ready.map(r => <RowLine key={`${r.row}-${r.email}`} row={r} />)}
-            </div>
-          )}
-
-          {preview.problems.length > 0 && (
-            <details className="rounded-lg border border-red-100 bg-red-50/40 p-3">
-              <summary className="cursor-pointer text-sm font-medium text-red-800">
-                <AlertIcon className="mr-1.5 inline" />
-                {preview.problems.length} row{preview.problems.length === 1 ? '' : 's'} will be skipped
-              </summary>
-              <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-                {preview.problems.map(r => <RowLine key={`${r.row}-${r.email}-p`} row={r} problem />)}
-              </div>
-            </details>
-          )}
+          <CandidateList
+            rows={preview.ready}
+            onChange={(rows) => setPreview(p => p && { ...p, ready: rows })}
+            problems={preview.problems}
+            duplicates={preview.duplicates}
+            disabled={sending || disabled}
+          />
 
           <div className="flex items-center gap-2 pt-1">
             <Button
@@ -223,7 +201,7 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
             <div className="mt-2 space-y-1">
               {result.invited.filter(r => r.status !== 'invited').map(r => (
                 <p key={r.email} className="text-sm">
-                  {r.email} — {r.reason || 'not sent'}
+                  {r.email} - {r.reason || 'not sent'}
                 </p>
               ))}
             </div>

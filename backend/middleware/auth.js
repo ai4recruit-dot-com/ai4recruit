@@ -99,7 +99,7 @@ export function signAdminToken(admin) {
  * There is no self-serve admin signup and no first-run bootstrap that silently
  * creates one: registering an admin requires a token that only someone with
  * access to the server's environment can hold. Compared in constant time, and
- * refused outright when unset — an empty ADMIN_TOKEN must never be satisfiable
+ * refused outright when unset - an empty ADMIN_TOKEN must never be satisfiable
  * by an empty header.
  */
 export function requireAdminRegistrationToken(req, res, next) {
@@ -158,7 +158,7 @@ export function requireAdmin(req, res, next) {
  * participant role, so it grants exactly the access it was minted for.
  *
  * Before this existed, /interview/:roomId?role=interviewer took the role from a
- * query string — anyone holding (or guessing) a room id could walk in as the
+ * query string - anyone holding (or guessing) a room id could walk in as the
  * interviewer.
  */
 export function signInterviewToken({ roomId, interviewId, participantRole, name, email, expiresIn = '30d' }) {

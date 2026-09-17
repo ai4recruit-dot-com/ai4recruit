@@ -3,7 +3,7 @@
 // It exists mainly for one situation: a recruiter whose account has been
 // deactivated for non-payment cannot sign in, so there is no screen left to
 // explain what happened. The widget lives on the public site, before any login,
-// and answers exactly that question — plus the ordinary "how do I…" ones.
+// and answers exactly that question - plus the ordinary "how do I…" ones.
 //
 // Two layers, on purpose:
 //
@@ -111,7 +111,7 @@ const SCRIPTED = [
     pattern: /(why.*(deactivat|suspend|inactive|disabled))|(grace period)|(payment.*(overdue|missed|failed|not done))/i,
     reply:
       `Paid plans run for ${env.planCycleDays} days from the payment date. If the renewal is not paid, `
-      + `the plan expires and a ${env.planGraceDays}-day grace period starts — during it the account still works normally `
+      + `the plan expires and a ${env.planGraceDays}-day grace period starts - during it the account still works normally `
       + 'and reminder emails go out.\n\n'
       + 'When the grace period ends without payment, the account is deactivated: sign-in is refused and any '
       + 'session already open stops working. Free accounts are never deactivated for non-payment.',
@@ -131,7 +131,7 @@ const SCRIPTED = [
     id: 'paid-not-applied',
     pattern: /(paid|payment).*(not|didn.?t|hasn.?t|no).*(upgrade|apply|reflect|work|change)|money (deducted|debited)/i,
     reply:
-      'If money left your account but the plan did not change, the payment almost certainly reached us — '
+      'If money left your account but the plan did not change, the payment almost certainly reached us - '
       + 'the confirmation step just did not finish, usually because the tab was closed too early.\n\n'
       + 'The gateway webhook normally settles this within a few minutes on its own. If it has been longer than '
       + 'that, leave a query here with the Razorpay payment id (it starts with pay_) and the account email, and '
@@ -153,7 +153,7 @@ const SCRIPTED = [
     reply:
       'Use "Forgot password?" on the sign-in page. The reset link is valid for 10 minutes and can be used once; '
       + 'signing in happens automatically once the new password is set.\n\n'
-      + 'If the reset email never arrives, the address may not have an account on it — for security the site gives '
+      + 'If the reset email never arrives, the address may not have an account on it - for security the site gives '
       + 'the same response either way.',
     suggestions: ['My account says it is deactivated', 'Leave a query for support'],
   },
@@ -163,7 +163,7 @@ const SCRIPTED = [
     reply:
       'Candidates open the link from their invitation email, verify their address with a one-time code, and start. '
       + 'An assessment can be attempted once per email address.\n\n'
-      + 'On a phone the link offers to open the mobile app if it is installed, and otherwise continues in the browser — '
+      + 'On a phone the link offers to open the mobile app if it is installed, and otherwise continues in the browser - '
       + 'either route reaches the same assessment.',
     suggestions: ['How does proctoring work?', 'Leave a query for support'],
   },
@@ -173,7 +173,7 @@ const SCRIPTED = [
     reply:
       'Proctoring runs entirely in the browser: email verification before the attempt, periodic webcam snapshots '
       + 'during it, and a count of tab switches and copy/paste events.\n\n'
-      + 'Nothing is installed and no verdict is produced — the report shows the counts and the snapshots, and a human '
+      + 'Nothing is installed and no verdict is produced - the report shows the counts and the snapshots, and a human '
       + 'decides what they mean.',
     suggestions: ['What plans are available?', 'Leave a query for support'],
   },
@@ -202,7 +202,7 @@ const SYSTEM_PROMPT = (accountLine) => `
 You are the support assistant for ${env.brandName}, a technical hiring assessment product.
 
 Answer only from the KNOWLEDGE BASE below. If the answer is not in it, say plainly that you
-do not know and offer to pass the question to a human — do not guess, and never invent a
+do not know and offer to pass the question to a human - do not guess, and never invent a
 policy, price, refund, timeline or feature.
 
 Rules you must not break:
@@ -226,7 +226,7 @@ ${knowledgeBase()}
  * Answers a question with the configured model.
  *
  * `account` is only ever populated for a request that arrived with a valid
- * recruiter token — the public widget never gets to ask about someone else's
+ * recruiter token - the public widget never gets to ask about someone else's
  * account, which would make this endpoint an account-status oracle.
  */
 export async function modelAnswer(messages, { account = null } = {}) {
@@ -260,7 +260,7 @@ export function fallbackAnswer() {
   return {
     reply:
       'I do not have an answer for that one. Leave your question here with an email address and an '
-      + `operator will reply — or write to ${env.supportEmail} directly.`,
+      + `operator will reply - or write to ${env.supportEmail} directly.`,
     suggestions: ['Leave a query for support'],
     source: 'fallback',
     escalate: true,
