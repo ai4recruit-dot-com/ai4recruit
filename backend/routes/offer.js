@@ -1,19 +1,19 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import PDFDocument from 'pdfkit';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
-import { isOwningRecruiter } from '../lib/viewerRole.js';
-import { pdfSafe } from '../lib/invoice.js';
-import { sendEmail, emailShell, button } from '../mailer.js';
-import { escapeHtml } from '../lib/validate.js';
+import { isOwningRecruiter } from '../domain/identity/viewerRole.js';
+import { pdfSafe } from '../domain/billing/invoice.js';
+import { sendEmail, emailShell, button } from '../services/mailer.js';
+import { escapeHtml } from '../shared/validate.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import {
   offerScope, hashOtp, generateOtp, hashesMatch, deliverableAddress, isOfferVerified,
   OTP_TTL_SECONDS, VERIFIED_TTL_SECONDS, MAX_OTP_ATTEMPTS,
-} from '../lib/offerIdentity.js';
-import { primaryFrontendUrl } from '../lib/env.js';
-import { smartLink } from '../lib/appLinks.js';
+} from '../domain/identity/offerIdentity.js';
+import { primaryFrontendUrl } from '../config/env.js';
+import { smartLink } from '../config/appLinks.js';
 
 const router = Router();
 const FRONTEND_URL = primaryFrontendUrl;

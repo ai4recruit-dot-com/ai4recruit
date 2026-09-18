@@ -1,37 +1,11 @@
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import {
-  PLAN_RANK, planOf, readUsage, allowancePeriod,
+  planOf, readUsage, allowancePeriod,
   assessmentAllowance, candidateAllowance,
-  FEATURE_LABELS, plansWithFeature,
-} from '../lib/plans.js';
-import { notifyQuotaExhausted } from '../lib/quotaNotice.js';
-import { trialExpiredError, trialSnapshot } from '../lib/trial.js';
-
-/**
- * requirePlan('growth') - 403 if the account's plan ranks below `minPlan`.
- * Attaches the loaded user to req.account so a later middleware in the same
- * chain does not have to read it again.
- */
-export function requirePlan(minPlan) {
-  return async (req, res, next) => {
-    try {
-      const user = await store.getUser(req.user.email);
-      req.account = user;
-      const userRank = PLAN_RANK[user?.plan || 'free'] ?? 0;
-      const requiredRank = PLAN_RANK[minPlan] ?? 1;
-      if (userRank >= requiredRank) return next();
-      res.status(403).json({
-        error: `This feature requires the ${minPlan} plan or higher.`,
-        code: 'PLAN_REQUIRED',
-        currentPlan: user?.plan || 'free',
-        requiredPlan: minPlan,
-        upgradeUrl: '/pricing',
-      });
-    } catch {
-      res.status(500).json({ error: 'Failed to verify plan' });
-    }
-  };
-}
+  hasFeature, featureUpgradeError,
+} from '../domain/billing/plans.js';
+import { notifyQuotaExhausted } from '../email/quotaNotice.js';
+import { trialExpiredError, trialSnapshot } from '../domain/billing/trial.js';
 
 /**
  * requireFeature('bulk-invite') - 403 unless the account's plan includes it.
@@ -48,25 +22,8 @@ export function requireFeature(feature) {
     (async () => {
       const user = req.account || await store.getUser(req.user.email);
       req.account = user;
-      const plan = planOf(user);
-      if (plan.features.includes(feature)) return next();
-
-      const upgrades = plansWithFeature(feature);
-      const names = upgrades.map(p => p.name);
-      const label = FEATURE_LABELS[feature] || 'This feature';
-
-      res.status(403).json({
-        error: names.length
-          ? `${label} is not included in the ${plan.name} plan. `
-            + `It is available on ${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]}.`
-          : `${label} is not included in the ${plan.name} plan.`,
-        code: 'FEATURE_NOT_IN_PLAN',
-        feature,
-        currentPlan: plan.id,
-        requiredPlan: upgrades[0]?.id || null,
-        availableOn: upgrades.map(p => p.id),
-        upgradeUrl: '/pricing',
-      });
+      if (hasFeature(user, feature)) return next();
+      res.status(403).json(featureUpgradeError(user, feature));
     })().catch(next);
   };
 }
@@ -89,17 +46,12 @@ export function requireTopicFeatures(req, res, next) {
 
     const user = req.account || await store.getUser(req.user.email);
     req.account = user;
-    const plan = planOf(user);
-    if (plan.features.includes('code-challenge')) return next();
+    if (hasFeature(user, 'code-challenge')) return next();
 
-    res.status(403).json({
-      error: `Code challenge assessments are not included in the ${plan.name} plan. Upgrade to Scale to use them.`,
-      code: 'FEATURE_NOT_IN_PLAN',
-      feature: 'code-challenge',
-      currentPlan: plan.id,
-      requiredPlan: 'scale',
-      upgradeUrl: '/pricing',
-    });
+    // The refusal used to name Scale in its own words. If code-challenge were
+    // ever added to Growth, Growth accounts would have been able to use it
+    // while Starter accounts were still told to buy Scale.
+    res.status(403).json(featureUpgradeError(user, 'code-challenge'));
   })().catch(next);
 }
 

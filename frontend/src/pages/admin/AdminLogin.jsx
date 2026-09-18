@@ -4,7 +4,7 @@ import { adminAPI, errorMessage } from '../../api.js';
 import { saveAdminAuth } from '../../lib/adminAuth.js';
 import { brand } from '../../config/brand.js';
 import { useSeo } from '../../lib/seo.js';
-import { LogoMark } from '../../components/ui.jsx';
+import { LogoMark } from '../../components/ui/index.jsx';
 
 /**
  * Admin sign-in.

@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import PDFDocument from 'pdfkit';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
-import { pdfSafe } from '../lib/invoice.js';
+import { pdfSafe } from '../domain/billing/invoice.js';
 
 const router = Router();
 router.use(requireAuth);

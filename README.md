@@ -205,7 +205,7 @@ has the same problem in a worse form - a match that falls on another page simply
 | Growth (`growth`) | ₹4,999 / mo | unlimited | 50 | no |
 | Enterprise (`scale`) | ₹14,999 / mo | unlimited | 500 | yes |
 
-Prices and quotas live in `backend/lib/plans.js` and are the only copy. `/pricing`, the admin
+Prices and quotas live in `backend/domain/billing/plans.js` and are the only copy. `/pricing`, the admin
 panel and `GET /api/billing/plan` all read from there, so changing a price or renaming a tier takes
 effect everywhere at once - the marketing copy cannot drift from what is charged or enforced.
 
@@ -222,7 +222,7 @@ Deleting an assessment does not return the slot - otherwise delete-and-recreate 
 free usage. The counter is incremented inside the same lock that checks it, so two simultaneous
 creates cannot both pass a "1 remaining" test.
 
-Limits live in `backend/lib/plans.js`, and both the pricing page and `GET /api/billing/plan` read
+Limits live in `backend/domain/billing/plans.js`, and both the pricing page and `GET /api/billing/plan` read
 them from there, so the marketing copy and the enforced limit cannot drift apart.
 
 ### Payment integrity
@@ -248,7 +248,7 @@ net + tax breakdown - switching it on changes how a charge is described, never w
 
 ### Subscription expiry and account deactivation
 
-Plans are sold monthly, and now actually expire. `backend/lib/billingCycle.js` is the single set of
+Plans are sold monthly, and now actually expire. `backend/domain/billing/billingCycle.js` is the single set of
 rules; `backend/jobs/dunning.js` runs them on a timer and sends the mail.
 
 ```
@@ -281,7 +281,7 @@ past the sign-in screen: a deactivated account has no dashboard left to explain 
 reactivation is an operator action, so the only useful thing the product can do is say so clearly
 and take their message.
 
-Two layers, in `backend/lib/support.js`:
+Two layers, in `backend/domain/support/knowledgeBase.js`:
 
 1. **Scripted answers**, matched first and always available. Everything about activation, billing
    and suspension is written out rather than generated, because those answers must be identical

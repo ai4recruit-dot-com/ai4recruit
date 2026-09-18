@@ -5,7 +5,7 @@ import { adminAPI } from '../../api.js';
 import {
   LoadingScreen, LogoMark, ListIcon, UsersIcon, CardIcon, MailIcon,
   LogOutIcon, MenuIcon, XIcon,
-} from '../ui.jsx';
+} from '../ui/index.jsx';
 import { brand } from '../../config/brand.js';
 import { useSeo } from '../../lib/seo.js';
 

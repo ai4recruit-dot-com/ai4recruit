@@ -10,17 +10,17 @@
 // send guarded by a flag on the record so a sweep running hourly cannot email
 // the same customer twenty-four times about the same milestone.
 
-import { store } from '../store.js';
-import { env, primaryFrontendUrl } from '../lib/env.js';
-import { sendEmail, emailShell, button } from '../mailer.js';
-import { escapeHtml } from '../lib/validate.js';
-import { PLANS } from '../lib/plans.js';
-import { dueTrialReminder } from '../lib/trial.js';
-import { trialEmail } from '../lib/trialEmail.js';
+import { store } from '../data/store.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
+import { sendEmail, emailShell, button } from '../services/mailer.js';
+import { escapeHtml } from '../shared/validate.js';
+import { PLANS } from '../domain/billing/plans.js';
+import { dueTrialReminder } from '../domain/billing/trial.js';
+import { trialEmail } from '../email/trialEmail.js';
 import {
   subscriptionState, accountState, dueReminder,
   ACCOUNT_INACTIVE, DEACTIVATION_REASONS,
-} from '../lib/billingCycle.js';
+} from '../domain/billing/billingCycle.js';
 
 const BILLING_URL = `${primaryFrontendUrl.replace(/\/$/, '')}/recruiter/billing`;
 const PRICING_URL = `${primaryFrontendUrl.replace(/\/$/, '')}/pricing`;

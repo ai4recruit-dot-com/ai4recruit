@@ -1,13 +1,13 @@
 import 'dotenv/config';
 import { createServer } from 'http';
 import { Server as SocketIO } from 'socket.io';
-import { env, allowedOrigins, assertEnv, envWarnings, isProd } from './lib/env.js';
+import { env, allowedOrigins, assertEnv, envWarnings, isProd } from './config/env.js';
 import app from './app.js';
 import { registerInterviewSockets } from './sockets/interview.js';
-import { activeProvider } from './lib/llm.js';
+import { activeProvider } from './services/llm.js';
 import { startDunningScheduler, stopDunningScheduler } from './jobs/dunning.js';
-import { reportOnBoot } from './lib/configDoctor.js';
-import { verifyBrandLogo } from './lib/brandAsset.js';
+import { reportOnBoot } from './config/configDoctor.js';
+import { verifyBrandLogo } from './config/brandAsset.js';
 
 try {
   assertEnv();

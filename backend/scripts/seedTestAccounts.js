@@ -20,10 +20,10 @@ import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
-import { store } from '../store.js';
-import { env, primaryFrontendUrl } from '../lib/env.js';
-import { smartLink } from '../lib/appLinks.js';
-import { cycleEndFrom } from '../lib/billingCycle.js';
+import { store } from '../data/store.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
+import { smartLink } from '../config/appLinks.js';
+import { cycleEndFrom } from '../domain/billing/billingCycle.js';
 
 /* ── Who the reviewer is ─────────────────────────────────────────────────
    Both addresses are on our own domain, so nothing is ever sent to a real

@@ -1,0 +1,1018 @@
+import { Redis } from '@upstash/redis';
+import { env } from '../config/env.js';
+
+export const redis = new Redis({
+  url: env.redisUrl,
+  token: env.redisToken,
+  // Two quick retries rather than the default five with long backoff, so a
+  // Redis outage surfaces as a fast error instead of a hanging request.
+  retry: { retries: 2, backoff: (attempt) => attempt * 150 },
+});
+
+/** Rejects if a Redis call outlives `ms`, so no request can hang on the store. */
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)),
+  ]);
+}
+
+const INDEX_KEY = 'assessments_index';
+const USERS_INDEX = 'users_index';
+const ADMINS_INDEX = 'admins_index';
+// Every invoice on the platform, so the admin payment ledger is one index read
+// rather than a scan of every customer document.
+const INVOICES_INDEX = 'invoices_index';
+// Queries left with the support widget, including from people who cannot sign in.
+const SUPPORT_INDEX = 'support_index';
+
+const norm = (email) => String(email || '').trim().toLowerCase();
+
+/**
+ * Reads many keys in bounded batches. `Promise.all` over an unbounded key list
+ * opens one HTTP request per key simultaneously, which starts failing on a
+ * customer base of any size; 25 at a time keeps the tail latency flat.
+ */
+async function readMany(keys, batchSize = 25) {
+  const out = [];
+  for (let i = 0; i < keys.length; i += batchSize) {
+    const batch = keys.slice(i, i + batchSize);
+    out.push(...await Promise.all(batch.map(k => redis.get(k))));
+  }
+  return out;
+}
+
+// ── Locking ───────────────────────────────────────────────────────────────
+// Upstash's REST API has no WATCH/MULTI, so read-modify-write on a document
+// (adding a session, pushing a topic result) needs an explicit lock. Without
+// this, two candidates submitting at the same moment overwrite each other.
+
+async function acquireLock(key, ttlMs = 5000, waitMs = 4000) {
+  const lockKey = `lock:${key}`;
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const deadline = Date.now() + waitMs;
+
+  while (Date.now() < deadline) {
+    const ok = await redis.set(lockKey, token, { nx: true, px: ttlMs });
+    if (ok) return token;
+    await new Promise(r => setTimeout(r, 40 + Math.random() * 60));
+  }
+  return null;
+}
+
+async function releaseLock(key, token) {
+  const lockKey = `lock:${key}`;
+  const current = await redis.get(lockKey);
+  if (current === token) await redis.del(lockKey);
+}
+
+/**
+ * Run `fn` while holding the lock for `key`. Falls through and runs anyway if
+ * the lock can't be acquired in time - a delayed write is better than a lost
+ * submission, and the window is small.
+ */
+async function withLock(key, fn) {
+  const token = await acquireLock(key);
+  try {
+    return await fn();
+  } finally {
+    if (token) await releaseLock(key, token);
+  }
+}
+
+export const store = {
+  // ── Assessments ────────────────────────────────────────────────────────
+  async getAssessment(id) {
+    if (!id) return null;
+    return redis.get(`assessment:${id}`);
+  },
+
+  async saveAssessment(assessment) {
+    await redis.set(`assessment:${assessment.id}`, assessment);
+    await redis.sadd(INDEX_KEY, assessment.id);
+    if (assessment.recruiterId) {
+      await redis.sadd(`assessments:${norm(assessment.recruiterId)}`, assessment.id);
+    }
+    return assessment;
+  },
+
+  /**
+   * Only this recruiter's assessments. The old implementation loaded every
+   * assessment in the database and filtered in memory, which grows linearly
+   * with total platform usage rather than with the recruiter's own data.
+   */
+  async getAssessmentsByRecruiter(recruiterId) {
+    const owner = norm(recruiterId);
+
+    const ids = await redis.smembers(`assessments:${owner}`);
+
+    // No assessments for this recruiter.
+    if (!ids.length) {
+      return [];
+    }
+
+    const docs = (await readMany(
+      ids.map(id => `assessment:${id}`)
+    )).filter(Boolean);
+
+    return docs.sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
+  },
+
+  async deleteAssessment(id) {
+    const assessment = await this.getAssessment(id);
+    await redis.del(`assessment:${id}`);
+    await redis.srem(INDEX_KEY, id);
+    if (assessment?.recruiterId) {
+      await redis.srem(`assessments:${norm(assessment.recruiterId)}`, id);
+    }
+  },
+
+  /** Mutate an assessment under lock. `updater` receives the live document. */
+  async updateAssessment(id, updater) {
+    return withLock(`assessment:${id}`, async () => {
+      const assessment = await redis.get(`assessment:${id}`);
+      if (!assessment) return null;
+      const result = await updater(assessment);
+      await redis.set(`assessment:${id}`, assessment);
+      return result === undefined ? assessment : result;
+    });
+  },
+
+  // ── Sessions (stored inside their assessment document) ──────────────────
+  async addSession(assessmentId, session) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      assessment.sessions = [...(assessment.sessions || []), session];
+      return session;
+    });
+  },
+
+  /**
+   * Adds a session only if no session for this email exists yet, atomically
+   * under the assessment lock. Enforces the one-attempt-per-email rule even if
+   * two starts arrive at the same instant (the pre-check in the route can race;
+   * this cannot). Returns { session } on success, or { conflict } describing the
+   * existing attempt when the email has already started.
+   */
+  async addSessionUnique(assessmentId, session) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      const target = String(session.candidateEmail || '').trim().toLowerCase();
+      const existing = (assessment.sessions || []).find(
+        s => String(s.candidateEmail || '').trim().toLowerCase() === target
+      );
+      if (existing) {
+        return { conflict: { completed: existing.status === 'completed' } };
+      }
+      assessment.sessions = [...(assessment.sessions || []), session];
+      return { session };
+    });
+  },
+
+  async updateSession(assessmentId, sessionId, updater) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      const session = (assessment.sessions || []).find(s => s.id === sessionId);
+      if (!session) return null;
+      updater(session);
+      return session;
+    });
+  },
+
+  async getSession(assessmentId, sessionId) {
+    const assessment = await this.getAssessment(assessmentId);
+    if (!assessment) return null;
+    return (assessment.sessions || []).find(s => s.id === sessionId) || null;
+  },
+
+  // ── Users ──────────────────────────────────────────────────────────────
+  async getUser(email) {
+    if (!email) return null;
+    return redis.get(`user:${norm(email)}`);
+  },
+
+  async saveUser(user) {
+    // The email is normalized on write as well as read. Previously this wrote
+    // `user:${user.email}` verbatim while getUser() lowercased the key, so any
+    // mixed-case email produced a record that could never be read back.
+    const email = norm(user.email);
+    const record = { ...user, email };
+    await redis.set(`user:${email}`, record);
+    await redis.sadd(USERS_INDEX, email);
+    return record;
+  },
+
+  async updateUser(email, updater) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const user = await redis.get(`user:${norm(email)}`);
+      if (!user) return null;
+      updater(user);
+      await redis.set(`user:${norm(email)}`, user);
+      return user;
+    });
+  },
+
+  async userExists(email) {
+    return redis.sismember(USERS_INDEX, norm(email));
+  },
+
+  /**
+   * Spends one unit of a plan quota, under the user lock, and returns the
+   * updated user. Counting has to happen in the same critical section as the
+   * check, or two simultaneous creates both pass a "2 remaining" test and land
+   * a fourth assessment on a three-assessment plan.
+   *
+   * `kind` is 'assessment' or 'candidate'. Free-plan assessment creations spend
+   * the lifetime allowance; paid ones only bump the reporting total.
+   */
+  /**
+   * A named lock the caller holds and releases itself.
+   *
+   * withLock() above wraps one function call, which is right for a read-modify-
+   * write against Redis. It is wrong for guarding a whole HTTP request that
+   * spends thirty seconds calling an AI provider: the lock has to outlive a
+   * single function and be released when the response finishes.
+   *
+   * `ttlSeconds` is the safety net. A process that dies mid-request must not
+   * leave a recruiter permanently unable to create anything, so the lock
+   * expires on its own even if release() is never reached.
+   *
+   * Returns a token on success and null when someone else already holds it -
+   * so the caller can tell "I have it" from "wait your turn".
+   */
+  async acquireNamedLock(name, ttlSeconds = 120) {
+    const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const ok = await redis.set(`flight:${name}`, token, { nx: true, ex: ttlSeconds });
+    return ok ? token : null;
+  },
+
+  /**
+   * Releases it, but only if the caller still owns it.
+   *
+   * The token check matters: without it a request that overran its TTL would
+   * delete the lock a *different* request had since taken, and two creations
+   * would run at once anyway - the exact thing the lock exists to prevent.
+   */
+  async releaseNamedLock(name, token) {
+    if (!token) return false;
+    const key = `flight:${name}`;
+    const current = await redis.get(key);
+    if (current !== token) return false;
+    await redis.del(key);
+    return true;
+  },
+
+  /**
+   * Checks the allowance and spends it in ONE atomic step.
+   *
+   * The middleware used to do this in two:
+   *
+   *     const allowance = assessmentAllowance(user);   // read
+   *     if (!allowance.allowed) return 403;
+   *     await store.spendQuota(email, 'assessment');   // write
+   *
+   * spendQuota is individually atomic, but the gap between the read and the
+   * write is not. Two requests arriving together on a free account with 2 of 3
+   * used both read "2", both conclude one is left, and both spend - so three
+   * becomes four. Fire ten at once and you get ten. That is a paid limit
+   * defeated by holding down a button, and no amount of rate limiting closes
+   * it, because the requests are individually legitimate.
+   *
+   * Deciding inside the lock removes the gap entirely: the second request
+   * reads the value the first one already wrote.
+   *
+   * `limitFor` is passed in rather than imported so this file keeps knowing
+   * nothing about plans - the caller owns the rule, the store owns the atomicity.
+   *
+   * `count` reserves several units in one decision, for a spreadsheet upload
+   * that invites thirty people at once. All or nothing: reserving whatever
+   * happens to be left would send some of the rows and silently drop the rest,
+   * and the recruiter has no way to tell which from a success response. Better
+   * to refuse with the exact number available and let them decide.
+   *
+   * Returns { ok, used, limit, remaining }. ok:false means nothing was spent.
+   */
+  async reserveQuota(email, kind, limitFor, period, count = 1) {
+    const units = Math.max(1, Math.floor(Number(count) || 1));
+
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return { ok: false, missing: true };
+
+      const usage = user.usage && typeof user.usage === 'object' ? { ...user.usage } : {};
+      const limit = limitFor(user);
+
+      // Unlimited plans have nothing to reserve, but still count for reporting.
+      const unlimited = limit === null || limit === undefined || limit === Infinity;
+
+      let used;
+      if (kind === 'assessment') {
+        used = Number(usage.freeAssessmentsUsed) || 0;
+      } else {
+        const current = period || null;
+        used = usage.candidatePeriod === current ? (Number(usage.candidatesInPeriod) || 0) : 0;
+      }
+
+      if (!unlimited && used + units > limit) {
+        return { ok: false, used, limit, remaining: Math.max(0, limit - used), requested: units };
+      }
+
+      if (kind === 'assessment') {
+        usage.assessmentsCreated = (Number(usage.assessmentsCreated) || 0) + units;
+        if ((user.plan || 'free') === 'free') {
+          usage.freeAssessmentsUsed = used + units;
+        }
+      } else {
+        usage.candidatePeriod = period || null;
+        usage.candidatesInPeriod = used + units;
+      }
+
+      user.usage = usage;
+      await redis.set(key, user);
+
+      return {
+        ok: true,
+        user,
+        used: used + units,
+        reserved: units,
+        limit: unlimited ? null : limit,
+        remaining: unlimited ? null : Math.max(0, limit - used - units),
+      };
+    });
+  },
+
+  async spendQuota(email, kind, period) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const usage = user.usage && typeof user.usage === 'object' ? { ...user.usage } : {};
+
+      if (kind === 'assessment') {
+        usage.assessmentsCreated = (Number(usage.assessmentsCreated) || 0) + 1;
+        if ((user.plan || 'free') === 'free') {
+          usage.freeAssessmentsUsed = (Number(usage.freeAssessmentsUsed) || 0) + 1;
+        }
+      } else if (kind === 'candidate') {
+        // A counter from an earlier month is reset rather than carried forward.
+        if (usage.candidatePeriod !== period) {
+          usage.candidatePeriod = period;
+          usage.candidatesInPeriod = 0;
+        }
+        usage.candidatesInPeriod = (Number(usage.candidatesInPeriod) || 0) + 1;
+      }
+
+      user.usage = usage;
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /**
+   * Claims a free trial against every signal a signup carries.
+   *
+   * A trial is granted only if none of the signals has already had one - the
+   * same inbox, the same device, the same network. Each signal keeps a counter
+   * rather than a flag, because a network is shared by real people and a block
+   * that has seen two signups is not the same as one that has seen twenty.
+   *
+   * Written under a lock per signal, and the counters are incremented before
+   * the decision is returned, so two signups arriving together cannot both
+   * read "nobody has claimed this" and both be granted. That is the same race
+   * the assessment quota had, and it would be worth more here: the prize is an
+   * unlimited supply of trials rather than one extra assessment.
+   *
+   * The records expire after a year. A signal held forever would eventually
+   * refuse a genuinely new customer who happens to have been handed an address
+   * somebody else used in 2026.
+   *
+   * Returns { granted, refusedOn, counts }.
+   */
+  async claimTrial(keys, { allowance = {}, ttlSeconds = 365 * 24 * 60 * 60 } = {}) {
+    const counts = {};
+    let refusedOn = null;
+
+    // Checked in the order given - email first, then device, then network -
+    // so the reason reported back is the most specific one that applies.
+    for (const { kind, value } of keys) {
+      const redisKey = `trial:${kind}:${value}`;
+      // eslint-disable-next-line no-await-in-loop
+      const seen = await withLock(redisKey, async () => {
+        const current = Number(await redis.get(redisKey)) || 0;
+        await redis.set(redisKey, current + 1, { ex: ttlSeconds });
+        return current;
+      });
+
+      counts[kind] = seen + 1;
+
+      // How many prior claims this kind tolerates before it refuses. An inbox
+      // or a device is one person, so one is the limit; a network is not.
+      const permitted = allowance[kind] ?? 1;
+      if (!refusedOn && seen >= permitted) refusedOn = kind;
+    }
+
+    return { granted: !refusedOn, refusedOn, counts };
+  },
+
+  /**
+   * Hands a trial claim back, for a signup that then failed.
+   *
+   * Without this, a signup that errors after the claim burns the customer's
+   * only trial on an account that was never created.
+   */
+  async releaseTrialClaim(keys) {
+    for (const { kind, value } of keys) {
+      const redisKey = `trial:${kind}:${value}`;
+      // eslint-disable-next-line no-await-in-loop
+      await withLock(redisKey, async () => {
+        const current = Number(await redis.get(redisKey)) || 0;
+        if (current <= 1) await redis.del(redisKey);
+        else await redis.set(redisKey, current - 1, { keepTtl: true });
+      });
+    }
+  },
+
+  /** Releases a quota unit when the work it was reserved for then failed. */
+  async refundQuota(email, kind, period, count = 1) {
+    const units = Math.max(1, Math.floor(Number(count) || 1));
+
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user?.usage) return null;
+
+      const usage = { ...user.usage };
+      if (kind === 'assessment') {
+        usage.assessmentsCreated = Math.max(0, (Number(usage.assessmentsCreated) || 0) - units);
+        if ((user.plan || 'free') === 'free') {
+          usage.freeAssessmentsUsed = Math.max(0, (Number(usage.freeAssessmentsUsed) || 0) - units);
+        }
+      } else if (kind === 'candidate' && usage.candidatePeriod === period) {
+        usage.candidatesInPeriod = Math.max(0, (Number(usage.candidatesInPeriod) || 0) - units);
+      }
+
+      user.usage = usage;
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /** Records a plan change plus its payment reference, for the billing audit trail. */
+  async applyPlanChange(email, { plan, provider, reference, amount, currency }) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const previous = user.plan || 'free';
+      user.plan = plan;
+      user.planActivatedAt = new Date().toISOString();
+      user.planProvider = provider || user.planProvider || null;
+
+      const entry = {
+        at: new Date().toISOString(),
+        from: previous,
+        to: plan,
+        provider: provider || null,
+        reference: reference || null,
+        amount: amount ?? null,
+        currency: currency || null,
+      };
+      // Keep the last 50 changes; the history is for support, not analytics.
+      user.planHistory = [...(user.planHistory || []), entry].slice(-50);
+
+      // A scheduled downgrade is answered by any plan change that actually
+      // happens, whichever way it went:
+      //
+      //   · the sweep applying it - it has landed, so it is no longer pending
+      //   · a payment moving them back up - they changed their mind, and a
+      //     downgrade firing weeks later on an account that has since renewed
+      //     would silently undo something they paid for
+      //
+      // Clearing it here rather than at each call site means neither path can
+      // forget.
+      user.pendingPlanChange = null;
+
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /**
+   * Marks a Razorpay payment id as consumed. Returns false if it was already
+   * claimed, so a replayed verify call - or a webhook arriving after the
+   * client-side verify already ran - cannot upgrade an account twice.
+   */
+  async claimPaymentOnce(paymentId, ttlSeconds = 60 * 60 * 24 * 30) {
+    const ok = await redis.set(`payment:${paymentId}`, Date.now(), { nx: true, ex: ttlSeconds });
+    return !!ok;
+  },
+
+  /**
+   * Stores a pending Razorpay order so verification can check the plan and
+   * amount against what was actually ordered, rather than trusting the client
+   * to say which plan it paid for.
+   */
+  async saveOrder(order, ttlSeconds = 60 * 60 * 24) {
+    await redis.set(`order:${order.id}`, order, { ex: ttlSeconds });
+    return order;
+  },
+
+  async getOrder(orderId) {
+    if (!orderId) return null;
+    return redis.get(`order:${orderId}`);
+  },
+
+  // ── Admins (operators, not customers) ──────────────────────────────────
+  // Kept under a separate key prefix and index from `user:` so an admin can
+  // never be resolved by the recruiter lookups, and a recruiter can never be
+  // resolved by the admin ones, even if the same address is used for both.
+
+  async getAdmin(email) {
+    if (!email) return null;
+    return redis.get(`admin:${norm(email)}`);
+  },
+
+  async saveAdmin(admin) {
+    const email = norm(admin.email);
+    const record = { ...admin, email };
+    await redis.set(`admin:${email}`, record);
+    await redis.sadd(ADMINS_INDEX, email);
+    return record;
+  },
+
+  async adminExists(email) {
+    return redis.sismember(ADMINS_INDEX, norm(email));
+  },
+
+  async updateAdmin(email, updater) {
+    return withLock(`admin:${norm(email)}`, async () => {
+      const key = `admin:${norm(email)}`;
+      const admin = await redis.get(key);
+      if (!admin) return null;
+      updater(admin);
+      await redis.set(key, admin);
+      return admin;
+    });
+  },
+
+  async listAdmins() {
+    const emails = await redis.smembers(ADMINS_INDEX);
+    if (!emails.length) return [];
+    const docs = await readMany(emails.map(e => `admin:${e}`));
+    return docs.filter(Boolean).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  async countAdmins() {
+    return redis.scard(ADMINS_INDEX);
+  },
+
+  // ── Customers (every recruiter account) ────────────────────────────────
+
+  /**
+   * Every customer document.
+   *
+   * Upstash speaks REST, so there is no server-side sort or filter to push
+   * this down to: searching and ordering by anything other than the key means
+   * reading the records. Reads are chunked rather than fired as one
+   * Promise.all over the whole index, so a large customer base does not open
+   * thousands of sockets at once.
+   */
+  async getAllUsers() {
+    const emails = await redis.smembers(USERS_INDEX);
+    if (!emails.length) return [];
+    const docs = await readMany(emails.map(e => `user:${e}`));
+    return docs.filter(Boolean);
+  },
+
+  async countUsers() {
+    return redis.scard(USERS_INDEX);
+  },
+
+  async getUserByStripeId(stripeCustomerId) {
+    if (!stripeCustomerId) return null;
+    const emails = await redis.smembers(USERS_INDEX);
+    if (!emails.length) return null;
+    const users = await Promise.all(emails.map(e => redis.get(`user:${e}`)));
+    return users.filter(Boolean).find(u => u.stripeCustomerId === stripeCustomerId) || null;
+  },
+
+  /** Resolves a Razorpay subscription/customer id back to its account. */
+  async getUserByRazorpayId(razorpayId) {
+    if (!razorpayId) return null;
+    const emails = await redis.smembers(USERS_INDEX);
+    if (!emails.length) return null;
+    const users = await Promise.all(emails.map(e => redis.get(`user:${e}`)));
+    return users.filter(Boolean).find(
+      u => u.razorpayCustomerId === razorpayId || u.razorpaySubscriptionId === razorpayId
+    ) || null;
+  },
+
+  // ── Interviews ─────────────────────────────────────────────────────────
+  async saveInterview(interview) {
+    await redis.set(`interview:${interview.id}`, interview);
+    await redis.sadd(`interviews:${norm(interview.recruiterId)}`, interview.id);
+    if (interview.roomId) {
+      // Lets the socket layer resolve a room back to its interview record.
+      await redis.set(`room:${interview.roomId}`, interview.id);
+    }
+    return interview;
+  },
+
+  async getInterview(id) {
+    if (!id) return null;
+    return redis.get(`interview:${id}`);
+  },
+
+  async getInterviewByRoom(roomId) {
+    if (!roomId) return null;
+    const id = await redis.get(`room:${roomId}`);
+    return id ? this.getInterview(id) : null;
+  },
+
+  async getInterviews(recruiterId) {
+    const ids = await redis.smembers(`interviews:${norm(recruiterId)}`);
+    if (!ids.length) return [];
+    const docs = (await Promise.all(ids.map(id => redis.get(`interview:${id}`)))).filter(Boolean);
+    return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // ── Invited candidates (pre-session) ───────────────────────────────────
+  async addInvite(assessmentId, invite) {
+    return this.updateAssessment(assessmentId, (assessment) => {
+      const invites = assessment.invites || [];
+      const existing = invites.findIndex(i => norm(i.candidateEmail) === norm(invite.candidateEmail));
+      if (existing !== -1) {
+        // Re-inviting refreshes the timestamp rather than duplicating the row.
+        invites[existing] = { ...invites[existing], ...invite };
+      } else {
+        invites.push(invite);
+      }
+      assessment.invites = invites;
+      return invite;
+    });
+  },
+
+  // ── One-time codes for candidate email verification ────────────────────
+  async saveOtp(email, assessmentId, codeHash, ttlSeconds = 600) {
+    const key = `otp:${assessmentId}:${norm(email)}`;
+    await redis.set(key, { codeHash, attempts: 0, createdAt: Date.now() }, { ex: ttlSeconds });
+  },
+
+  async getOtp(email, assessmentId) {
+    return redis.get(`otp:${assessmentId}:${norm(email)}`);
+  },
+
+  /** Records a failed attempt so codes can be locked after N tries. */
+  async bumpOtpAttempts(email, assessmentId) {
+    const key = `otp:${assessmentId}:${norm(email)}`;
+    const record = await redis.get(key);
+    if (!record) return null;
+    record.attempts = (record.attempts || 0) + 1;
+    const ttl = await redis.ttl(key);
+    await redis.set(key, record, { ex: ttl > 0 ? ttl : 600 });
+    return record;
+  },
+
+  async clearOtp(email, assessmentId) {
+    await redis.del(`otp:${assessmentId}:${norm(email)}`);
+  },
+
+  /** Marks an email as verified for this assessment so a session can start. */
+  async markVerified(email, assessmentId, ttlSeconds = 3600) {
+    await redis.set(`verified:${assessmentId}:${norm(email)}`, Date.now(), { ex: ttlSeconds });
+  },
+
+  async isVerified(email, assessmentId) {
+    const v = await redis.get(`verified:${assessmentId}:${norm(email)}`);
+    return !!v;
+  },
+
+  // ── Password reset tokens ──────────────────────────────────────────────
+  // Stored as a hash keyed by the token, with a short TTL, so a database read
+  // never exposes a usable reset link and stale tokens clean themselves up.
+  /**
+   * Issues a reset token, and retires whatever the account had before.
+   *
+   * Tokens used to be stored by hash alone, with nothing tying one to its
+   * account. So every request minted another independently valid token and
+   * left the previous ones alive for their full ten minutes. Ask for three
+   * links and all three work.
+   *
+   * That is backwards from what a person asking for a second link means. They
+   * ask because the first did not arrive, went to the wrong place, or they
+   * think someone else has seen it - and in every one of those cases the old
+   * link is the one that should stop working. Leaving it live keeps an
+   * attacker's copy valid precisely when the user is trying to shut them out.
+   *
+   * So: a pointer per account holds the current hash, the previous one is
+   * deleted on issue, and the whole thing happens under the account's lock so
+   * two simultaneous requests cannot each think they are the current one.
+   */
+  async savePasswordReset(tokenHash, email, ttlSeconds = 600) {
+    const owner = norm(email);
+
+    return withLock(`pwreset:${owner}`, async () => {
+      const pointerKey = `pwreset:current:${owner}`;
+
+      // Retire the outstanding token, if there is one.
+      const previous = await redis.get(pointerKey);
+      if (previous && previous !== tokenHash) {
+        await redis.del(`pwreset:${previous}`);
+      }
+
+      await redis.set(`pwreset:${tokenHash}`, { email: owner, createdAt: Date.now() }, { ex: ttlSeconds });
+      // The pointer expires with the token it points at, so a stale pointer
+      // cannot outlive the thing it names.
+      await redis.set(pointerKey, tokenHash, { ex: ttlSeconds });
+
+      return { superseded: !!previous && previous !== tokenHash };
+    });
+  },
+
+  async getPasswordReset(tokenHash) {
+    return redis.get(`pwreset:${tokenHash}`);
+  },
+
+  /**
+   * Consumes a token.
+   *
+   * The pointer goes too, so a used token leaves nothing behind that a later
+   * request could mistake for an outstanding one.
+   */
+  async clearPasswordReset(tokenHash) {
+    const record = await redis.get(`pwreset:${tokenHash}`);
+    await redis.del(`pwreset:${tokenHash}`);
+    if (record?.email) {
+      const pointerKey = `pwreset:current:${record.email}`;
+      const current = await redis.get(pointerKey);
+      // Only if it still points at this token: a newer request may already
+      // have replaced it, and that one must survive.
+      if (current === tokenHash) await redis.del(pointerKey);
+    }
+  },
+
+  // ── Offers ─────────────────────────────────────────────────────────────
+  async saveOffer(offer) {
+    await redis.set(`offer:${offer.id}`, offer);
+    await redis.sadd(`offers:${norm(offer.recruiterId)}`, offer.id);
+    return offer;
+  },
+
+  async getOffer(id) {
+    if (!id) return null;
+    return redis.get(`offer:${id}`);
+  },
+
+  async updateOffer(id, updater) {
+    return withLock(`offer:${id}`, async () => {
+      const offer = await redis.get(`offer:${id}`);
+      if (!offer) return null;
+      updater(offer);
+      await redis.set(`offer:${id}`, offer);
+      return offer;
+    });
+  },
+
+  async getOffers(recruiterId) {
+    const ids = await redis.smembers(`offers:${norm(recruiterId)}`);
+    if (!ids.length) return [];
+    const docs = (await Promise.all(ids.map(id => redis.get(`offer:${id}`)))).filter(Boolean);
+    return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // ── Invoices and the payment ledger ────────────────────────────────────
+  //
+  // An invoice is written in two places on purpose: onto the user document, so
+  // the account's own billing page is a single read, and under `invoice:<id>`
+  // with an id in a global index, so the admin panel can list every payment on
+  // the platform without loading every customer record first.
+
+  async saveInvoice(email, invoice) {
+    const owner = norm(email);
+    const record = { ...invoice, recruiterEmail: owner };
+
+    await redis.set(`invoice:${invoice.id}`, record);
+    await redis.sadd(INVOICES_INDEX, invoice.id);
+    await redis.sadd(`invoices:${owner}`, invoice.id);
+
+    // The last 100 invoices also ride along on the user document. Older ones
+    // stay readable through the index; the copy is a convenience, not the
+    // system of record.
+    await withLock(`user:${owner}`, async () => {
+      const key = `user:${owner}`;
+      const user = await redis.get(key);
+      if (!user) return;
+      user.invoices = [...(user.invoices || []), {
+        id: invoice.id,
+        issuedAt: invoice.issuedAt,
+        plan: invoice.line?.plan || null,
+        amount: invoice.amount,
+        currency: invoice.currency,
+        status: invoice.status,
+        paymentId: invoice.payment?.paymentId || null,
+      }].slice(-100);
+      user.lastInvoiceId = invoice.id;
+      await redis.set(key, user);
+    });
+
+    return record;
+  },
+
+  async getInvoice(id) {
+    if (!id) return null;
+    return redis.get(`invoice:${id}`);
+  },
+
+  /**
+   * Applies `updater` to a stored invoice and writes it back.
+   *
+   * Used to stamp the outcome of the invoice email onto the record, so a
+   * rejected send is visible to an operator instead of living only in a log
+   * line. Returns null when the invoice does not exist or does not belong to
+   * `email` - an id alone must not be enough to write to someone else's row.
+   */
+  async updateInvoice(email, id, updater) {
+    if (!id) return null;
+    const owner = norm(email);
+
+    return withLock(`invoice:${id}`, async () => {
+      const key = `invoice:${id}`;
+      const invoice = await redis.get(key);
+      if (!invoice) return null;
+      if (invoice.recruiterEmail && norm(invoice.recruiterEmail) !== owner) return null;
+
+      updater(invoice);
+      await redis.set(key, invoice);
+
+      // Keep the convenience copy on the user document in step, for the
+      // fields it actually holds.
+      await withLock(`user:${owner}`, async () => {
+        const userKey = `user:${owner}`;
+        const user = await redis.get(userKey);
+        if (!user?.invoices?.length) return;
+        const row = user.invoices.find(i => i.id === id);
+        if (!row) return;
+        row.status = invoice.status;
+        await redis.set(userKey, user);
+      });
+
+      return invoice;
+    });
+  },
+
+  async getInvoicesFor(email) {
+    const ids = await redis.smembers(`invoices:${norm(email)}`);
+    if (!ids.length) return [];
+    const docs = await readMany(ids.map(id => `invoice:${id}`));
+    return docs.filter(Boolean).sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
+  },
+
+  /** Every invoice on the platform, newest first. Read by the admin panel. */
+  async getAllInvoices() {
+    const ids = await redis.smembers(INVOICES_INDEX);
+    if (!ids.length) return [];
+    const docs = await readMany(ids.map(id => `invoice:${id}`));
+    return docs.filter(Boolean).sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
+  },
+
+  async countInvoices() {
+    return redis.scard(INVOICES_INDEX);
+  },
+
+  // ── Billing cycle ──────────────────────────────────────────────────────
+
+  /**
+   * Records that a paid period has been bought and when it runs out.
+   *
+   * Separate from applyPlanChange rather than folded into it: that function is
+   * also used for downgrades, cancellations and webhook-driven moves to free,
+   * none of which should set a renewal date. Keeping the two apart means the
+   * expiry clock is only ever started by an actual payment.
+   */
+  async startBillingPeriod(email, { plan, expiresAt, invoiceId, paymentId, amount, currency, provider }) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const now = new Date().toISOString();
+      user.planStartedAt = now;
+      user.planExpiresAt = expiresAt;
+      user.lastPaymentAt = now;
+      user.lastPaymentId = paymentId || null;
+      user.lastPaymentAmount = amount ?? null;
+      user.lastPaymentCurrency = currency || null;
+      user.lastPaymentProvider = provider || null;
+      if (invoiceId) user.lastInvoiceId = invoiceId;
+      if (plan) user.planPaidFor = plan;
+
+      // A new period clears the reminder bookkeeping, so next cycle's warnings
+      // are sent again rather than being suppressed by last cycle's flags.
+      user.dunning = null;
+
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  /** Remembers which renewal reminders have gone out this cycle. */
+  async markDunningSent(email, kind) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+      const dunning = user.dunning && typeof user.dunning === 'object' ? { ...user.dunning } : {};
+      dunning[kind] = new Date().toISOString();
+      user.dunning = dunning;
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  // ── Account activation ─────────────────────────────────────────────────
+
+  /**
+   * Switches an account on or off, keeping an audit trail of who did it.
+   *
+   * Deactivation is the only thing standing between an unpaid account and the
+   * product, and reactivation is an operator-only action, so both need to be
+   * answerable later: the history records the actor, the reason and the note
+   * every time.
+   */
+  async setAccountStatus(email, { status, reason = null, by = 'admin', note = null }) {
+    return withLock(`user:${norm(email)}`, async () => {
+      const key = `user:${norm(email)}`;
+      const user = await redis.get(key);
+      if (!user) return null;
+
+      const previous = user.accountStatus === 'inactive' ? 'inactive' : 'active';
+      const at = new Date().toISOString();
+
+      user.accountStatus = status;
+      user.statusReason = status === 'inactive' ? reason : null;
+      user.statusChangedAt = at;
+      user.statusChangedBy = by;
+      user.statusNote = status === 'inactive' ? note : null;
+      if (status === 'active') user.reactivatedAt = at;
+
+      user.statusHistory = [...(user.statusHistory || []), {
+        at, from: previous, to: status, reason, by, note,
+      }].slice(-50);
+
+      await redis.set(key, user);
+      return user;
+    });
+  },
+
+  // ── Support queries (the help widget) ──────────────────────────────────
+  //
+  // Anyone can leave one - the whole point is to help someone who cannot sign
+  // in - so these are keyed by their own id rather than by an account.
+
+  async saveSupportQuery(query, ttlSeconds) {
+    await redis.set(`support:${query.id}`, query, ttlSeconds ? { ex: ttlSeconds } : undefined);
+    await redis.sadd(SUPPORT_INDEX, query.id);
+    return query;
+  },
+
+  async getSupportQuery(id) {
+    if (!id) return null;
+    return redis.get(`support:${id}`);
+  },
+
+  async listSupportQueries() {
+    const ids = await redis.smembers(SUPPORT_INDEX);
+    if (!ids.length) return [];
+    const docs = await readMany(ids.map(id => `support:${id}`));
+    // Expired documents leave their id behind in the index; drop those rather
+    // than returning holes the panel has to filter again.
+    const live = docs.filter(Boolean);
+    return live.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  async updateSupportQuery(id, updater) {
+    return withLock(`support:${id}`, async () => {
+      const key = `support:${id}`;
+      const query = await redis.get(key);
+      if (!query) return null;
+      updater(query);
+      const ttl = await redis.ttl(key);
+      await redis.set(key, query, ttl > 0 ? { ex: ttl } : undefined);
+      return query;
+    });
+  },
+
+  // ── Health ─────────────────────────────────────────────────────────────
+  async ping() {
+    try {
+      await withTimeout(redis.set('healthcheck', Date.now(), { ex: 60 }), 2500, 'Redis ping');
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+export { withLock, norm };

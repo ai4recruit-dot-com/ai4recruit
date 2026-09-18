@@ -21,7 +21,7 @@ import PDFDocument from 'pdfkit';
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pdfSafe } from '../lib/invoice.js';
+import { pdfSafe } from '../domain/billing/invoice.js';
 
 const JDS = [
   {

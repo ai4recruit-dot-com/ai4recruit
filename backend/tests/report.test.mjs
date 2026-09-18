@@ -14,12 +14,12 @@ import 'dotenv/config';
 // email, and it must never post a real message.
 delete process.env.RESEND_API_KEY;
 
-import { memoryStore, RUN } from './lib/harness.mjs';
-import { authCases } from './lib/register-auth.mjs';
-import { assessmentCases } from './lib/register-assessment.mjs';
-import { restCases } from './lib/register-rest.mjs';
+import { memoryStore, RUN } from './helpers/harness.mjs';
+import { authCases } from './register/auth.mjs';
+import { assessmentCases } from './register/assessment.mjs';
+import { restCases } from './register/rest.mjs';
 
-const { store, redis } = await import('../store.js');
+const { store, redis } = await import('../data/store.js');
 const { db, restore } = memoryStore(store);
 const cleanup = [];
 
@@ -73,7 +73,7 @@ lines.push(
 console.log(lines.join('\n'));
 
 /* ── PDF ─────────────────────────────────────────────────────────────── */
-const { renderTestReport } = await import('./lib/reportPdf.mjs');
+const { renderTestReport } = await import('./helpers/reportPdf.mjs');
 const target = new URL('./AI4RECRUIT_Test_Execution_Report.pdf', import.meta.url);
 await renderTestReport(executed, counts, target);
 console.log(`\nPDF written to backend/tests/${target.pathname.split('/').pop()}`);

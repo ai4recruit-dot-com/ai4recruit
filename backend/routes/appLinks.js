@@ -8,12 +8,12 @@
 // app without rebuilding or redeploying the frontend.
 
 import { Router } from 'express';
-import { env } from '../lib/env.js';
+import { env } from '../config/env.js';
 import {
   appLinkConfig, assetLinks, appleAppSiteAssociation,
   normaliseTarget, appSchemeUrl, androidIntentUrl,
-} from '../lib/appLinks.js';
-import { primaryFrontendUrl } from '../lib/env.js';
+} from '../config/appLinks.js';
+import { primaryFrontendUrl } from '../config/env.js';
 
 const router = Router();
 

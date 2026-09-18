@@ -14,9 +14,9 @@
 // route added later is covered by default.
 
 import jwt from 'jsonwebtoken';
-import { env } from '../lib/env.js';
-import { store } from '../store.js';
-import { accountState, ACCOUNT_INACTIVE } from '../lib/billingCycle.js';
+import { env } from '../config/env.js';
+import { store } from '../data/store.js';
+import { accountState, ACCOUNT_INACTIVE } from '../domain/billing/billingCycle.js';
 
 function readToken(req) {
   const header = req.headers.authorization;

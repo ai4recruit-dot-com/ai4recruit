@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import { env } from '../lib/env.js';
+import { env } from '../config/env.js';
 
 /** Signs a recruiter session token. */
 export function signRecruiterToken(user) {

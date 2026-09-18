@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
-import { CheckIcon, AlertIcon, XIcon } from '../components/ui.jsx';
+import { CheckIcon, AlertIcon, XIcon } from '../components/ui/index.jsx';
 
 // Replaces window.alert(), which blocked the page and could not be styled.
 // Toasts name what happened in the same words as the action that caused it.

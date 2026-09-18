@@ -10,7 +10,7 @@ const check = (label, pass, detail = '') =>
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 /* ── The component ───────────────────────────────────────────────────── */
-const ui = read('../src/components/ui.jsx');
+const ui = read('../src/components/ui/index.jsx');
 check('PasswordInput exists', ui.includes('export const PasswordInput'));
 check('it toggles the input type', ui.includes("type={visible ? 'text' : 'password'}"));
 check('the eye icons exist', ui.includes('export const EyeIcon') && ui.includes('export const EyeOffIcon'));
@@ -21,10 +21,10 @@ check('the field reserves room for the button', ui.includes('input pr-11'));
 
 /* ── Every password field uses it ────────────────────────────────────── */
 const PAGES = {
-  'Login': '../src/pages/Login.jsx',
-  'Signup': '../src/pages/Signup.jsx',
-  'ResetPassword': '../src/pages/ResetPassword.jsx',
-  'Settings': '../src/pages/Settings.jsx',
+  'Login': '../src/pages/auth/Login.jsx',
+  'Signup': '../src/pages/auth/Signup.jsx',
+  'ResetPassword': '../src/pages/auth/ResetPassword.jsx',
+  'Settings': '../src/pages/recruiter/Settings.jsx',
 };
 
 for (const [name, path] of Object.entries(PAGES)) {
@@ -37,7 +37,7 @@ for (const [name, path] of Object.entries(PAGES)) {
 }
 
 /* ── Toasts on failure ──────────────────────────────────────────────── */
-const signup = read('../src/pages/Signup.jsx');
+const signup = read('../src/pages/auth/Signup.jsx');
 check('Signup toasts a server rejection (email already in use)',
   /catch \(err\)[\s\S]{0,400}toast\.error\(message\)/.test(signup));
 check('Signup toasts a validation failure (passwords not matching)',
@@ -48,18 +48,21 @@ check('Signup focuses the first invalid field',
   signup.includes(".querySelector('.input-error')") && signup.includes('scrollIntoView'));
 check('Signup hangs the ref on the form', /<form ref=\{formRef\}/.test(signup));
 
-const login = read('../src/pages/Login.jsx');
+const login = read('../src/pages/auth/Login.jsx');
 check('Login toasts a failure', /toast\.error\(message\)/.test(login));
 check('Login keeps the deactivated panel rather than toasting it',
   login.includes('setDeactivated(body)'));
 
-const reset = read('../src/pages/ResetPassword.jsx');
+const reset = read('../src/pages/auth/ResetPassword.jsx');
 check('ResetPassword toasts a mismatch', /toast\.error\(Object\.values\(errors\)\[0\]\)/.test(reset));
 check('ResetPassword toasts success too', /toast\.success\(/.test(reset));
 
 for (const [name, path] of Object.entries(PAGES)) {
   if (name === 'Settings') continue;
-  check(`${name}: useToast is imported`, read(path).includes("from '../lib/toast.jsx'"));
+  // Matched on the module rather than on a literal '../lib/toast.jsx'. The
+  // hard-coded depth broke the moment these pages moved into pages/auth/,
+  // which told us nothing except how deep the file sits.
+  check(`${name}: useToast is imported`, read(path).includes("lib/toast.jsx'"));
 }
 
 const pass = out.filter(l => l.startsWith('PASS')).length;

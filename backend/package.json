@@ -11,7 +11,6 @@
     "test": "node tests/security.test.mjs && node tests/integrity.test.mjs && node tests/features.test.mjs",
     "test:features": "node tests/features.test.mjs",
     "test:report": "node tests/report.test.mjs",
-    "docs": "node docs/build.mjs",
     "jd:samples": "node scripts/sampleJds.mjs"
   },
   "dependencies": {

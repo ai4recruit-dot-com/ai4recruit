@@ -18,7 +18,7 @@
     "test": "cd backend && npm test && cd ../frontend && npm run test:ui",
     "test:features": "cd backend && npm run test:features",
     "test:report": "cd backend && npm run test:report",
-    "docs": "cd backend && node docs/build.mjs",
+    "docs": "cd backend && node scripts/buildDocs.mjs",
     "jd:samples": "cd backend && npm run jd:samples"
   }
 }

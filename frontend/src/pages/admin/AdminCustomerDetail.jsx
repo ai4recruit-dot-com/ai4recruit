@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
 import { adminAPI, errorMessage } from '../../api.js';
-import { Modal, Button, Field, Input, Textarea } from '../../components/ui.jsx';
+import { Modal, Button, Field, Input, Textarea } from '../../components/ui/index.jsx';
 
 /*
  * One customer in full.

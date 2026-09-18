@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import PDFDocument from 'pdfkit';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
-import { runBiasAudit } from '../biasAudit.js';
-import { questionModelLabel } from '../questionGenerator.js';
-import { scoringModelLabel } from '../codeScorer.js';
+import { runBiasAudit } from '../domain/assessment/biasAudit.js';
+import { questionModelLabel } from '../services/questionGenerator.js';
+import { scoringModelLabel } from '../services/codeScorer.js';
 
 const router = Router();
 

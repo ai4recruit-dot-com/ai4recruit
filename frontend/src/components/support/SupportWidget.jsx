@@ -6,7 +6,7 @@ import { getUser } from '../../lib/auth.js';
 import {
   Button, Spinner, Field, Input, Textarea, Select, Badge,
   XIcon, ArrowRightIcon, CheckIcon, MailIcon, SparkIcon, AlertIcon,
-} from '../ui.jsx';
+} from '../ui/index.jsx';
 
 /**
  * The help widget.

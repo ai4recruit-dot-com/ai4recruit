@@ -1,21 +1,21 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
-import { store } from '../store.js';
-import { fixedOtpFor, isTestAccount } from '../lib/testMode.js';
+import { store } from '../data/store.js';
+import { fixedOtpFor, isTestAccount } from '../domain/identity/testMode.js';
 import {
   topicAccessError, topicAllowanceSeconds, lateness, nextTopicDue,
-} from '../lib/topicGate.js';
+} from '../domain/assessment/topicGate.js';
 import {
   windowState, windowAccessError, isWindowClosed, closeOutSession,
-} from '../lib/assessmentWindow.js';
-import { runCode } from '../codeRunner.js';
-import { scoreCode } from '../codeScorer.js';
-import { sendEmail, emailShell, mailerConfigured } from '../mailer.js';
+} from '../domain/assessment/assessmentWindow.js';
+import { runCode } from '../services/codeRunner.js';
+import { scoreCode } from '../services/codeScorer.js';
+import { sendEmail, emailShell, mailerConfigured } from '../services/mailer.js';
 import { signCandidateToken, requireCandidate } from '../middleware/auth.js';
 import { otpRequestLimiter, otpVerifyLimiter, runCodeLimiter } from '../middleware/rateLimit.js';
-import { env, isProd } from '../lib/env.js';
-import { escapeHtml } from '../lib/validate.js';
+import { env, isProd } from '../config/env.js';
+import { escapeHtml } from '../shared/validate.js';
 
 const router = Router();
 

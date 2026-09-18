@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import {
   requireAuth, signInterviewToken, requireInterviewToken, requireInterviewAccess,
 } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { sendEmail, emailShell, button } from '../mailer.js';
-import { asyncRoute, requireEmail, requireString, optionalString, optionalDate, escapeHtml } from '../lib/validate.js';
-import { env, primaryFrontendUrl } from '../lib/env.js';
-import { smartLink } from '../lib/appLinks.js';
+import { sendEmail, emailShell, button } from '../services/mailer.js';
+import { asyncRoute, requireEmail, requireString, optionalString, optionalDate, escapeHtml } from '../shared/validate.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
+import { smartLink } from '../config/appLinks.js';
 
 const router = Router();
 

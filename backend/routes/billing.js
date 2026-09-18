@@ -2,18 +2,21 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import Stripe from 'stripe';
 import Razorpay from 'razorpay';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { usageSnapshot } from '../middleware/plan.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { asyncRoute, badRequest, requireOneOf, HttpError } from '../lib/validate.js';
-import { PLANS, PAID_PLANS, PLAN_RANK, planOf, planChangeCheck, isPlanId } from '../lib/plans.js';
-import { env, primaryFrontendUrl } from '../lib/env.js';
-import { sendEmail, emailShell } from '../mailer.js';
-import { buildInvoice, invoiceEmailHtml } from '../lib/invoice.js';
-import { renderInvoicePdfBuffer, streamInvoicePdf } from '../lib/invoicePdf.js';
-import { notifyAdminOfPayment } from '../lib/adminNotify.js';
-import { cycleEndFrom, subscriptionSnapshot, subscriptionState } from '../lib/billingCycle.js';
+import { asyncRoute, badRequest, requireOneOf, HttpError } from '../shared/validate.js';
+import {
+  PLANS, PAID_PLANS, planOf, planChangeCheck, isPlanId,
+  FEATURE_CATALOGUE, allFeatures,
+} from '../domain/billing/plans.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
+import { sendEmail, emailShell } from '../services/mailer.js';
+import { buildInvoice, invoiceEmailHtml } from '../domain/billing/invoice.js';
+import { renderInvoicePdfBuffer, streamInvoicePdf } from '../pdf/invoicePdf.js';
+import { notifyAdminOfPayment } from '../email/adminNotify.js';
+import { cycleEndFrom, subscriptionSnapshot, subscriptionState } from '../domain/billing/billingCycle.js';
 
 const router = Router();
 
@@ -226,6 +229,15 @@ router.get('/plans', (req, res) => {
       candidatesPerDay: p.candidatesPerDay ?? null,
       features: p.features,
     })),
+    // What each feature is called. Sent alongside the plans so the pricing
+    // page and every upgrade prompt can be built from this response rather
+    // than from a second copy of the same facts written in JSX - which is how
+    // a feature ends up switched on in the API and still absent from the
+    // pricing table.
+    featureLabels: Object.fromEntries(
+      allFeatures().map(id => [id, FEATURE_CATALOGUE[id].label]),
+    ),
+    featureOrder: allFeatures(),
   });
 });
 

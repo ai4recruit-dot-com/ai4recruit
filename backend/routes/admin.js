@@ -14,25 +14,25 @@
 //   POST /login     - ordinary credentials, checked against the admin record.
 
 import bcrypt from 'bcryptjs';
-import { compareDummyPassword } from '../lib/password.js';
+import { compareDummyPassword } from '../domain/identity/password.js';
 import { Router } from 'express';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import {
   signAdminToken, requireAdmin, requireAdminRegistrationToken,
 } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { asyncRoute, requireEmail, requireString, requireInt, optionalString, badRequest, escapeHtml } from '../lib/validate.js';
-import { PLANS, planOf, assessmentAllowance, candidateAllowance } from '../lib/plans.js';
+import { asyncRoute, requireEmail, requireString, requireInt, optionalString, badRequest, escapeHtml } from '../shared/validate.js';
+import { PLANS, planOf, assessmentAllowance, candidateAllowance } from '../domain/billing/plans.js';
 import {
   companyProfileOf, billingProfileOf, companyLabel, corporateDomain, profileCompleteness,
-} from '../lib/customer.js';
+} from '../domain/billing/customer.js';
 import {
   accountState, subscriptionSnapshot, ACCOUNT_ACTIVE, ACCOUNT_INACTIVE, DEACTIVATION_REASONS,
-} from '../lib/billingCycle.js';
-import { streamInvoicePdf } from '../lib/invoicePdf.js';
-import { summarise as diagnoseConfig } from '../lib/configDoctor.js';
-import { sendEmail, emailShell, button } from '../mailer.js';
-import { env, primaryFrontendUrl } from '../lib/env.js';
+} from '../domain/billing/billingCycle.js';
+import { streamInvoicePdf } from '../pdf/invoicePdf.js';
+import { summarise as diagnoseConfig } from '../config/configDoctor.js';
+import { sendEmail, emailShell, button } from '../services/mailer.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
 
 const router = Router();
 

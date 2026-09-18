@@ -13,16 +13,16 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { rateLimit, clientIp } from '../middleware/rateLimit.js';
-import { asyncRoute, requireString, requireEmail, optionalString, badRequest, escapeHtml } from '../lib/validate.js';
-import { sendEmail, emailShell } from '../mailer.js';
-import { env, primaryFrontendUrl } from '../lib/env.js';
-import { subscriptionSnapshot } from '../lib/billingCycle.js';
+import { asyncRoute, requireString, requireEmail, optionalString, badRequest, escapeHtml } from '../shared/validate.js';
+import { sendEmail, emailShell } from '../services/mailer.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
+import { subscriptionSnapshot } from '../domain/billing/billingCycle.js';
 import {
   scriptedAnswer, modelAnswer, fallbackAnswer, QUICK_TOPICS,
-} from '../lib/support.js';
+} from '../domain/support/knowledgeBase.js';
 
 const router = Router();
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
-import Pagination from '../../components/Pagination.jsx';
+import Pagination from '../../components/common/Pagination.jsx';
 import { adminAPI, billingAPI, errorMessage } from '../../api.js';
 
 /*

@@ -1,22 +1,22 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import { compareDummyPassword } from '../lib/password.js';
+import { compareDummyPassword } from '../domain/identity/password.js';
 import crypto from 'crypto';
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 import { signRecruiterToken, requireAuth } from '../middleware/auth.js';
 import { authLimiter, signupLimiter, rateLimit, compose } from '../middleware/rateLimit.js';
-import { asyncRoute, requireEmail, requireString, badRequest, escapeHtml } from '../lib/validate.js';
-import { sendEmail, emailShell, button, mailerConfigured } from '../mailer.js';
-import { env, primaryFrontendUrl, isProd } from '../lib/env.js';
+import { asyncRoute, requireEmail, requireString, badRequest, escapeHtml } from '../shared/validate.js';
+import { sendEmail, emailShell, button, mailerConfigured } from '../services/mailer.js';
+import { env, primaryFrontendUrl, isProd } from '../config/env.js';
 import {
   readCompanyProfile, companyProfileOf, billingProfileOf, taxProfileOf,
   companyLabel, INDUSTRIES, COMPANY_SIZES,
-} from '../lib/customer.js';
-import { accountState, subscriptionSnapshot, ACCOUNT_INACTIVE } from '../lib/billingCycle.js';
+} from '../domain/billing/customer.js';
+import { accountState, subscriptionSnapshot, ACCOUNT_INACTIVE } from '../domain/billing/billingCycle.js';
 import {
   signupSignals, claimKeys, isDisposableEmail, NETWORK_TRIAL_ALLOWANCE, REFUSAL_MESSAGE,
-} from '../lib/signupIdentity.js';
-import { trialSnapshot } from '../lib/trial.js';
+} from '../domain/identity/signupIdentity.js';
+import { trialSnapshot } from '../domain/billing/trial.js';
 
 const router = Router();
 

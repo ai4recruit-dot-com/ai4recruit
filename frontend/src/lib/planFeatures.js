@@ -89,3 +89,74 @@ export function useTrial() {
   const { trial } = usePlanFeatures();
   return trial;
 }
+
+/* ── The catalogue, for saying what a feature is and who has it ───────── */
+
+let catalogue = null;
+let catalogueInflight = null;
+const catalogueListeners = new Set();
+
+function loadCatalogue() {
+  if (catalogue) return Promise.resolve(catalogue);
+  if (!catalogueInflight) {
+    catalogueInflight = billingAPI.getPlans()
+      .then((data) => {
+        catalogue = {
+          plans: Array.isArray(data?.plans) ? data.plans : [],
+          labels: data?.featureLabels || {},
+        };
+        catalogueListeners.forEach(fn => fn(catalogue));
+        return catalogue;
+      })
+      .catch(() => {
+        catalogue = { plans: [], labels: {} };
+        catalogueListeners.forEach(fn => fn(catalogue));
+        return catalogue;
+      })
+      .finally(() => { catalogueInflight = null; });
+  }
+  return catalogueInflight;
+}
+
+/**
+ * Which plans include a feature, and what it is called — read from the API
+ * rather than written out here.
+ *
+ * Every upgrade prompt in the app used to name its plans in its own words:
+ * "Spreadsheet invitations are on Growth and Enterprise". Move that feature to
+ * a different plan and the gate follows the catalogue while the prompt keeps
+ * telling people to buy the wrong thing — the failure is silent, and it is the
+ * customer who finds it.
+ *
+ * Returns `{ label, planNames, sentence }`. `sentence` is the whole "X is on Y
+ * and Z" line, so a component renders it rather than assembling one.
+ */
+export function useFeatureAvailability(feature) {
+  const [state, setState] = useState(catalogue);
+
+  useEffect(() => {
+    let alive = true;
+    const onChange = (next) => { if (alive) setState(next); };
+    catalogueListeners.add(onChange);
+    loadCatalogue().then(onChange);
+    return () => { alive = false; catalogueListeners.delete(onChange); };
+  }, []);
+
+  const label = state?.labels?.[feature] || 'This feature';
+  const planNames = (state?.plans || [])
+    .filter(p => Array.isArray(p.features) && p.features.includes(feature))
+    .map(p => p.name);
+
+  const joined = planNames.length <= 1
+    ? planNames[0] || ''
+    : `${planNames.slice(0, -1).join(', ')} and ${planNames.at(-1)}`;
+
+  return {
+    label,
+    planNames,
+    // Empty while the catalogue is still loading, so a prompt can hold off
+    // rather than flashing a wrong plan name on the way in.
+    sentence: joined ? `${label} is available on ${joined}.` : '',
+    loading: state === null,
+  };
+}

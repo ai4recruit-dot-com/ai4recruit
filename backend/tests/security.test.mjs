@@ -39,7 +39,7 @@ async function expectStatus(label, run, expected) {
 }
 
 /* ── In-memory store ─────────────────────────────────────────────────── */
-const { store } = await import('../store.js');
+const { store } = await import('../data/store.js');
 
 const users = new Map();
 const offers = new Map();
@@ -75,7 +75,7 @@ store.isVerified = async (email, scope) => verified.has(`${scope}:${String(email
 // Faking either would test the fake. So those two groups run against the real
 // store, using throwaway keys that are deleted afterwards, and everything else
 // uses the in-memory maps above.
-const { redis } = await import('../store.js');
+const { redis } = await import('../data/store.js');
 
 // A name no real customer could have, and a unique suffix so two runs of this
 // suite cannot collide with each other.
@@ -184,7 +184,7 @@ check('the offer is untouched after both attempts',
 // Checked at the store rather than the mailer: a code that was never minted
 // cannot have been delivered, and the store is observable while an ES module's
 // exports are read-only.
-const { hashOtp, offerScope } = await import('../lib/offerIdentity.js');
+const { hashOtp, offerScope } = await import('../domain/identity/offerIdentity.js');
 
 const attackerAsk = await callChain(otpReqChain, makeReq({
   params: { id: OFFER_ID },
@@ -277,7 +277,7 @@ for (const block of emailBlocks) {
 check('no candidate-supplied value is interpolated raw into an email',
   unescaped.length === 0, unescaped.join(', ') || 'all escaped');
 
-const { escapeHtml } = await import('../lib/validate.js');
+const { escapeHtml } = await import('../shared/validate.js');
 check('escapeHtml neutralises a script tag',
   !escapeHtml('<script>alert(1)</script>').includes('<script'),
   escapeHtml('<script>alert(1)</script>'));
@@ -289,7 +289,7 @@ check('escapeHtml survives an ampersand in a company name',
    ══════════════════════════════════════════════════════════════════════ */
 group('Quota race condition');
 
-const { candidateAllowance, assessmentAllowance, currentPeriod } = await import('../lib/plans.js');
+const { candidateAllowance, assessmentAllowance, currentPeriod } = await import('../domain/billing/plans.js');
 
 // getUser is restored to the real one for this group, because the lock and the
 // read have to see the same store or the race is not being tested at all.

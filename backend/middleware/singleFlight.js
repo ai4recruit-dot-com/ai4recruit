@@ -24,7 +24,7 @@
 // Deliberately per-account rather than global - two different customers
 // creating assessments at the same time is normal traffic, not contention.
 
-import { store } from '../store.js';
+import { store } from '../data/store.js';
 
 /**
  * @param scope  a short name for what is being guarded, so two different

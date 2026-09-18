@@ -1,5 +1,5 @@
-import { redis } from '../store.js';
-import { isTestAccount } from '../lib/testMode.js';
+import { redis } from '../data/store.js';
+import { isTestAccount } from '../domain/identity/testMode.js';
 
 /**
  * Fixed-window rate limiter backed by Redis so limits hold across restarts and

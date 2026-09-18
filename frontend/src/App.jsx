@@ -1,45 +1,45 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import ErrorBoundary from './components/ErrorBoundary.jsx';
-import PrivateRoute from './components/PrivateRoute.jsx';
+import ErrorBoundary from './components/common/ErrorBoundary.jsx';
+import PrivateRoute from './components/common/PrivateRoute.jsx';
 import { ToastProvider } from './lib/toast.jsx';
-import { LoadingScreen } from './components/ui.jsx';
+import { LoadingScreen } from './components/ui/index.jsx';
 // Keeps the host page's address bar in step when this app is embedded at
 // ai4sees.com/ai4recruit. A no-op outside an iframe.
 import EmbedRouteSync from './lib/embed.js';
 
 // Eager: the public entry points, so first paint is not gated on a chunk.
-import Landing from './pages/Landing.jsx';
-import Login from './pages/Login.jsx';
-import Signup from './pages/Signup.jsx';
-import NotFound from './pages/NotFound.jsx';
-import ForgotPassword from './pages/ForgotPassword.jsx';
-import ResetPassword from './pages/ResetPassword.jsx';
+import Landing from './pages/public/Landing.jsx';
+import Login from './pages/auth/Login.jsx';
+import Signup from './pages/auth/Signup.jsx';
+import NotFound from './pages/public/NotFound.jsx';
+import ForgotPassword from './pages/auth/ForgotPassword.jsx';
+import ResetPassword from './pages/auth/ResetPassword.jsx';
 // Public and indexable: a compliance reviewer, a candidate or an app store
 // looks for this without an account, so it stays out of the lazy boundary
 // that the product screens sit behind.
-import Privacy from './pages/Privacy.jsx';
+import Privacy from './pages/public/Privacy.jsx';
 
 // Lazy: everything behind a click. Monaco alone is a large dependency and was
 // previously pulled into the initial bundle for every visitor.
-const RecruiterDashboard = lazy(() => import('./pages/RecruiterDashboard.jsx'));
-const CreateAssessment = lazy(() => import('./pages/CreateAssessment.jsx'));
-const AssessmentDetails = lazy(() => import('./pages/AssessmentDetails.jsx'));
-const Pipeline = lazy(() => import('./pages/Pipeline.jsx'));
-const Interviews = lazy(() => import('./pages/Interviews.jsx'));
-const InterviewRoom = lazy(() => import('./pages/InterviewRoom.jsx'));
-const Offers = lazy(() => import('./pages/Offers.jsx'));
-const Settings = lazy(() => import('./pages/Settings.jsx'));
-const Billing = lazy(() => import('./pages/Billing.jsx'));
-const Pricing = lazy(() => import('./pages/Pricing.jsx'));
+const RecruiterDashboard = lazy(() => import('./pages/recruiter/RecruiterDashboard.jsx'));
+const CreateAssessment = lazy(() => import('./pages/recruiter/CreateAssessment.jsx'));
+const AssessmentDetails = lazy(() => import('./pages/recruiter/AssessmentDetails.jsx'));
+const Pipeline = lazy(() => import('./pages/recruiter/Pipeline.jsx'));
+const Interviews = lazy(() => import('./pages/recruiter/Interviews.jsx'));
+const InterviewRoom = lazy(() => import('./pages/shared/InterviewRoom.jsx'));
+const Offers = lazy(() => import('./pages/recruiter/Offers.jsx'));
+const Settings = lazy(() => import('./pages/recruiter/Settings.jsx'));
+const Billing = lazy(() => import('./pages/recruiter/Billing.jsx'));
+const Pricing = lazy(() => import('./pages/public/Pricing.jsx'));
 // The fork an emailed link lands on: the mobile app when it is installed, the
 // website when it is not. Eager would be wrong - most visitors never see it -
 // but it is small, so the chunk lands fast.
-const OpenInApp = lazy(() => import('./pages/OpenInApp.jsx'));
-const CandidateHome = lazy(() => import('./pages/CandidateHome.jsx'));
-const TakeAssessment = lazy(() => import('./pages/TakeAssessment.jsx'));
-const TakeCodeChallenge = lazy(() => import('./pages/TakeCodeChallenge.jsx'));
-const CandidateOffer = lazy(() => import('./pages/CandidateOffer.jsx'));
+const OpenInApp = lazy(() => import('./pages/public/OpenInApp.jsx'));
+const CandidateHome = lazy(() => import('./pages/candidate/CandidateHome.jsx'));
+const TakeAssessment = lazy(() => import('./pages/candidate/TakeAssessment.jsx'));
+const TakeCodeChallenge = lazy(() => import('./pages/candidate/TakeCodeChallenge.jsx'));
+const CandidateOffer = lazy(() => import('./pages/candidate/CandidateOffer.jsx'));
 
 // Admin panel. Its own auth, its own storage keys, its own shell - an operator
 // signing in here does not touch a recruiter session in the same browser.

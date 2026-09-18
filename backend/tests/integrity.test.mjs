@@ -29,7 +29,7 @@ group('Topic sequence (image: "Real gap")');
 
 const {
   nextTopicDue, topicAccessError, topicAllowanceSeconds, lateness, graceSeconds,
-} = await import('../lib/topicGate.js');
+} = await import('../domain/assessment/topicGate.js');
 
 const assessment = {
   topics: [
@@ -116,7 +116,7 @@ check('a clock that ran backwards is ignored rather than flagged',
    ══════════════════════════════════════════════════════════════════════ */
 group('Single-flight (user report: second tab)');
 
-const { store, redis } = await import('../store.js');
+const { store, redis } = await import('../data/store.js');
 const RUN = Date.now().toString(36);
 const NAME = `test-flight:${RUN}`;
 const cleanup = [`flight:${NAME}`];

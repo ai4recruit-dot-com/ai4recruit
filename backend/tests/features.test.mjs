@@ -27,7 +27,7 @@ import 'dotenv/config';
 // report sending, and must never post a real message.
 delete process.env.RESEND_API_KEY;
 
-import { memoryStore, chainOf, callChain, makeReq, RUN } from './lib/harness.mjs';
+import { memoryStore, chainOf, callChain, makeReq, RUN } from './helpers/harness.mjs';
 
 /* ── Tiny harness ────────────────────────────────────────────────────── */
 const results = [];
@@ -36,7 +36,7 @@ const group = (name) => { currentGroup = name; };
 const check = (label, pass, detail = '') =>
   results.push({ group: currentGroup, label, pass: !!pass, detail });
 
-const { store, redis } = await import('../store.js');
+const { store, redis } = await import('../data/store.js');
 
 // Captured before the in-memory store takes over. The bulk-quota group below
 // needs the real, Redis-backed refund - atomicity is the thing under test
@@ -48,9 +48,9 @@ const cleanup = [];
 
 const {
   normalizeWindow, windowState, windowAccessError, isWindowClosed, closeOutSession,
-} = await import('../lib/assessmentWindow.js');
-const { reviewCandidateRows } = await import('../lib/candidateRows.js');
-const { plansWithFeature, hasFeature, PLANS } = await import('../lib/plans.js');
+} = await import('../domain/assessment/assessmentWindow.js');
+const { reviewCandidateRows } = await import('../domain/assessment/candidateRows.js');
+const { plansWithFeature, hasFeature, PLANS } = await import('../domain/billing/plans.js');
 const { requireFeature } = await import('../middleware/plan.js');
 const { renderReportBuffer, reportFileName } = await import('../routes/report.js');
 
@@ -405,7 +405,7 @@ check('re-uploading the same file invites nobody and reports no problems',
 
 // The list is editable, so the panels must be reading the shared component.
 const listSrc = (await import('node:fs')).readFileSync(
-  new URL('../../frontend/src/components/CandidateList.jsx', import.meta.url), 'utf8',
+  new URL('../../frontend/src/components/recruiter/CandidateList.jsx', import.meta.url), 'utf8',
 );
 check('a row can be removed from the list', /onRemove\(row\.email\)/.test(listSrc));
 check('someone not in the file can be added', /Add someone not in the file/.test(listSrc));
@@ -416,7 +416,7 @@ check('the add form never submits the page around it',
 
 for (const panel of ['BulkInvite.jsx', 'CandidateSheetPicker.jsx']) {
   const src = (await import('node:fs')).readFileSync(
-    new URL(`../../frontend/src/components/${panel}`, import.meta.url), 'utf8',
+    new URL(`../../frontend/src/components/recruiter/${panel}`, import.meta.url), 'utf8',
   );
   check(`${panel} uses the shared editable list`, /<CandidateList/.test(src));
   check(`${panel} shows already-invited apart from errors`, /duplicates=\{/.test(src));
@@ -430,7 +430,7 @@ group('Bulk invite - the allowance is reserved as one');
 const quotaEmail = `__features_${RUN}__@ai4sees.invalid`;
 cleanup.push(`user:${quotaEmail}`);
 
-const { candidateAllowance, currentPeriod } = await import('../lib/plans.js');
+const { candidateAllowance, currentPeriod } = await import('../domain/billing/plans.js');
 const period = currentPeriod();
 
 // Growth allows 500 a month; this account has spent 495 of them.
@@ -523,9 +523,9 @@ check('a Growth account passes through', allowed.status === 200 && allowed.body 
 /* ══ Coding answers ══════════════════════════════════════════════════ */
 group('Answer key - coding challenges');
 
-const { solutionsFor, SOLUTION_LANGUAGES } = await import('../lib/challengeSolutions.js');
-const { CHALLENGE_BANK } = await import('../questionBank.js');
-const { renderAnswerKeyPdf, answerKeyFileName } = await import('../lib/answerKeyPdf.js');
+const { solutionsFor, SOLUTION_LANGUAGES } = await import('../domain/assessment/challengeSolutions.js');
+const { CHALLENGE_BANK } = await import('../domain/assessment/questionBank.js');
+const { renderAnswerKeyPdf, answerKeyFileName } = await import('../pdf/answerKeyPdf.js');
 
 const everyChallenge = Object.values(CHALLENGE_BANK).flat();
 
@@ -534,7 +534,7 @@ check('every challenge in the bank has a model answer',
   everyChallenge.filter(c => !solutionsFor(c.id)).map(c => c.id).join(', ') || 'all covered');
 
 check('no model answer is written for a challenge that does not exist',
-  (await import('../lib/challengeSolutions.js')).SOLVED_CHALLENGE_IDS
+  (await import('../domain/assessment/challengeSolutions.js')).SOLVED_CHALLENGE_IDS
     .every(id => everyChallenge.some(c => c.id === id)));
 
 // The languages the editor offers, read from the editor itself rather than
@@ -542,7 +542,7 @@ check('no model answer is written for a challenge that does not exist',
 // otherwise leave a gap nobody notices until a recruiter cannot mark a
 // submission.
 const editorSrc = (await import('node:fs')).readFileSync(
-  new URL('../../frontend/src/components/CodeEditor.jsx', import.meta.url), 'utf8',
+  new URL('../../frontend/src/components/candidate/CodeEditor.jsx', import.meta.url), 'utf8',
 ).replace(/\r\n/g, '\n');
 
 // Only the fixed list every challenge gets. The extras below it in that file
@@ -611,7 +611,7 @@ check('candidate routes never import the model answers',
   !/challengeSolutions/.test(candidateSrc));
 
 const bankSrc = (await import('node:fs')).readFileSync(
-  new URL('../questionBank.js', import.meta.url), 'utf8',
+  new URL('../domain/assessment/questionBank.js', import.meta.url), 'utf8',
 );
 check('the challenge bank the candidate is served holds no solutions',
   !/challengeSolutions/.test(bankSrc) && !/\bsolutions\s*:/.test(bankSrc));
@@ -701,7 +701,7 @@ check('the code fits on more than one page without losing any',
 // does not merely drop one - the encoder mis-maps the rest of the line. Go is
 // formatted with tabs, so every indented line of every Go answer came out as
 // mojibake while the unindented lines above it read fine.
-const { pdfSafe } = await import('../lib/invoice.js');
+const { pdfSafe } = await import('../domain/billing/invoice.js');
 const zlibModule = await import('node:zlib');
 check('pdfSafe turns tabs into spaces rather than passing them to PDFKit',
   !pdfSafe('\tindented').includes('\t') && pdfSafe('\tindented').startsWith('    '),
@@ -770,7 +770,7 @@ check('an assessment with no position still gets a filename',
 // from the source: the bug was that it skipped every non-MCQ topic, which is
 // what made a coding export one header row and nothing else.
 const answerKeySrc = (await import('node:fs')).readFileSync(
-  new URL('../../frontend/src/components/AnswerKey.jsx', import.meta.url), 'utf8',
+  new URL('../../frontend/src/components/recruiter/AnswerKey.jsx', import.meta.url), 'utf8',
 ).replace(/\r\n/g, '\n');
 
 check('the CSV no longer skips coding topics',
@@ -785,7 +785,7 @@ check('the panel offers both a CSV and a PDF download',
 /* ══ Reading a job description into the form ═════════════════════════ */
 group('JD autofill - the draft the form loads');
 
-const { normalizeDraft } = await import('../lib/jdAutofill.js');
+const { normalizeDraft } = await import('../domain/assessment/jdAutofill.js');
 
 // Whatever the model returns has to land on a form that will submit. A draft
 // whose difficulty split does not add up to its question count puts the
@@ -824,7 +824,7 @@ check('no bucket is trimmed below zero',
 // A select whose value is absent from its options renders blank, so a draft
 // that proposes 75 seconds would clear the field it was meant to fill.
 const createFormSrc = (await import('node:fs')).readFileSync(
-  new URL('../../frontend/src/pages/CreateAssessment.jsx', import.meta.url), 'utf8',
+  new URL('../../frontend/src/pages/recruiter/CreateAssessment.jsx', import.meta.url), 'utf8',
 ).replace(/\r\n/g, '\n');
 const timeBlockAt = createFormSrc.indexOf('const TIME_OPTIONS = [');
 const timeBlock = createFormSrc.slice(timeBlockAt, createFormSrc.indexOf('];', timeBlockAt));
@@ -869,7 +869,7 @@ group('Trial — five days');
 
 const {
   trialState, trialExpiredError, trialSnapshot, dueTrialReminder, TRIAL_DAYS,
-} = await import('../lib/trial.js');
+} = await import('../domain/billing/trial.js');
 
 const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
 
@@ -941,7 +941,7 @@ check('the snapshot carries what the banner needs',
 group('Plans - the catalogue');
 
 const { candidateAllowance: allowanceOf, allowancePeriod, PLANS: PLANS2 } =
-  await import('../lib/plans.js');
+  await import('../domain/billing/plans.js');
 
 check('Starter is a five-day trial', PLANS2.free.trialDays === 5);
 check('Starter has unlimited assessments - the limit on it is time, not volume',
@@ -989,10 +989,120 @@ const lastMonth = allowanceOf({
 check('a counter from another period does not count against this one',
   lastMonth.allowed && lastMonth.remaining === 10, `${lastMonth.remaining} left`);
 
+/* ══ The features list is the only authority ═════════════════════════ */
+group('Plans - features decide, nothing else');
+
+const {
+  FEATURE_CATALOGUE, allFeatures, hasFeature: planHasFeature,
+  featureUpgradeError, plansWithFeature: plansWith,
+} = await import('../domain/billing/plans.js');
+
+// Driven by the catalogue rather than by a list written here. Move a feature
+// between plans and these checks follow it on the next run; nobody has to
+// remember to come and update a test.
+const FEATURES = allFeatures();
+check('every feature in use has a label', FEATURES.every(f => FEATURE_CATALOGUE[f]?.label),
+  FEATURES.filter(f => !FEATURE_CATALOGUE[f]?.label).join(', ') || 'all labelled');
+check('no label describes a feature no plan offers',
+  Object.keys(FEATURE_CATALOGUE).every(f => FEATURES.includes(f)),
+  Object.keys(FEATURE_CATALOGUE).filter(f => !FEATURES.includes(f)).join(', ') || 'none spare');
+
+// The whole grid: every feature against every plan. This is the check that
+// makes the catalogue authoritative — if 'code-challenge' is added to Growth
+// tomorrow, the Growth row below starts asserting Growth can use it.
+let gridChecked = 0;
+let gridWrong = [];
+for (const feature of FEATURES) {
+  for (const id of Object.keys(PLANS2)) {
+    const listed = PLANS2[id].features.includes(feature);
+    const granted = planHasFeature({ plan: id }, feature);
+    gridChecked += 1;
+    if (listed !== granted) gridWrong.push(`${id}/${feature}`);
+  }
+}
+check('every plan gets exactly the features its list names',
+  gridWrong.length === 0,
+  gridWrong.length ? gridWrong.join(', ') : `${gridChecked} plan/feature pairs agree`);
+
+// A refusal has to name the plans that would actually help. The old gates
+// hardcoded their upgrade target, so a feature that moved kept pointing people
+// at the plan it used to be on.
+let refusalsWrong = [];
+for (const feature of FEATURES) {
+  const holders = plansWith(feature).map(p => p.id);
+  for (const id of Object.keys(PLANS2)) {
+    if (holders.includes(id)) continue;
+    const refusal = featureUpgradeError({ plan: id }, feature);
+
+    const namesRight = refusal.availableOn.join() === holders.join();
+    const targetRight = refusal.requiredPlan === (holders[0] || null);
+    // And the prose must name them too, not just the machine-readable fields.
+    const proseRight = holders.every(h => refusal.error.includes(PLANS2[h].name));
+
+    if (!namesRight || !targetRight || !proseRight) {
+      refusalsWrong.push(`${id}/${feature}`);
+    }
+  }
+}
+check('every refusal names the plans that do include the feature',
+  refusalsWrong.length === 0,
+  refusalsWrong.length ? refusalsWrong.join(', ') : 'all refusals derived from the catalogue');
+
+check('a refusal carries the code and the upgrade link',
+  ['code', 'upgradeUrl', 'currentPlan', 'feature']
+    .every(k => featureUpgradeError({ plan: 'free' }, 'bulk-invite')[k]));
+
+// A feature nothing offers must not invite an upgrade that would not help.
+const nowhere = featureUpgradeError({ plan: 'free' }, 'does-not-exist');
+check('a feature no plan has says so rather than pointing anywhere',
+  nowhere.availableOn.length === 0 && nowhere.requiredPlan === null
+  && !/available on/i.test(nowhere.error),
+  nowhere.error);
+
+// The gates themselves. Every one must read the list rather than a rank or a
+// hardcoded plan id.
+const planSrc = (await import('node:fs')).readFileSync(
+  new URL('../middleware/plan.js', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+
+check('the rank-based gate is gone - it answered a different question',
+  !/export function requirePlan/.test(planSrc) && !/PLAN_RANK/.test(planSrc));
+check('requireFeature refuses from the catalogue',
+  /featureUpgradeError\(user, feature\)/.test(planSrc));
+check('the code-challenge gate no longer hardcodes a plan',
+  !/requiredPlan: 'scale'/.test(planSrc) && /featureUpgradeError\(user, 'code-challenge'\)/.test(planSrc));
+
+const recruiterSrc = (await import('node:fs')).readFileSync(
+  new URL('../routes/recruiter.js', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+check('the scheduled-window gate no longer hardcodes a plan',
+  !/requiredPlan: 'growth'/.test(recruiterSrc)
+  && /featureUpgradeError\(req\.account, 'timed-window'\)/.test(recruiterSrc));
+
+// And the interface. Three panels used to name their plans in their own words.
+for (const rel of [
+  '../../frontend/src/components/recruiter/BulkInvite.jsx',
+  '../../frontend/src/components/recruiter/CandidateSheetPicker.jsx',
+  '../../frontend/src/pages/recruiter/CreateAssessment.jsx',
+]) {
+  const src = (await import('node:fs')).readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const name = rel.split('/').pop();
+  check(`${name} does not name plans in its own words`,
+    !/Growth and Enterprise|Growth or Enterprise/.test(src));
+  check(`${name} uses the shared upgrade notice`, /<UpgradeNotice/.test(src));
+}
+
+const pricingSrc = (await import('node:fs')).readFileSync(
+  new URL('../../frontend/src/pages/public/Pricing.jsx', import.meta.url), 'utf8',
+);
+check('the comparison table is derived, not hand-written per plan',
+  /compareRows\(tiers, featureLabels, featureOrder\)/.test(pricingSrc)
+  && !/const COMPARE_ROWS/.test(pricingSrc));
+
 /* ══ The trial is one-way ════════════════════════════════════════════ */
 group('Plans - leaving the trial');
 
-const { planChangeCheck } = await import('../lib/plans.js');
+const { planChangeCheck } = await import('../domain/billing/plans.js');
 
 const upgrade = planChangeCheck({ plan: 'free' }, 'growth');
 check('the trial can be left for a paid plan, immediately',
@@ -1020,7 +1130,7 @@ group('Trial — multiple accounts');
 
 const {
   emailRoot, isDisposableEmail, signupSignals, claimKeys, NETWORK_TRIAL_ALLOWANCE,
-} = await import('../lib/signupIdentity.js');
+} = await import('../domain/identity/signupIdentity.js');
 
 // The cheapest trick by a distance: the same Gmail inbox, dressed up.
 check('gmail dots are the same inbox',

@@ -2,9 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { env, allowedOrigins, isProd } from './lib/env.js';
-import { store } from './store.js';
-import { HttpError } from './lib/validate.js';
+import { env, allowedOrigins, isProd } from './config/env.js';
+import { store } from './data/store.js';
+import { HttpError } from './shared/validate.js';
 import { guardInactiveAccounts, guardInactiveWrites } from './middleware/accountStatus.js';
 
 import authRoutes from './routes/auth.js';

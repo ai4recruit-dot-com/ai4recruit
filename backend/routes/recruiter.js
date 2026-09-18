@@ -1,26 +1,28 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { store } from '../store.js';
-import { generateQuestions } from '../questionGenerator.js';
-import { selectChallenges, getChallengesForTopic } from '../questionBank.js';
+import { store } from '../data/store.js';
+import { generateQuestions } from '../services/questionGenerator.js';
+import { selectChallenges, getChallengesForTopic } from '../domain/assessment/questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures, requireFeature,
 } from '../middleware/plan.js';
 import { singleFlight } from '../middleware/singleFlight.js';
 import { jdDraftLimiter } from '../middleware/rateLimit.js';
-import { draftFromJobDescription } from '../lib/jdAutofill.js';
-import { LlmNotConfiguredError } from '../lib/llm.js';
-import { normalizeWindow, windowState } from '../lib/assessmentWindow.js';
-import { hasFeature, candidateAllowance, allowancePeriod } from '../lib/plans.js';
-import { reviewCandidateRows, summarise, MAX_ROWS } from '../lib/candidateRows.js';
-import { solutionsFor } from '../lib/challengeSolutions.js';
-import { renderAnswerKeyPdf, answerKeyFileName } from '../lib/answerKeyPdf.js';
+import { draftFromJobDescription } from '../domain/assessment/jdAutofill.js';
+import { LlmNotConfiguredError } from '../services/llm.js';
+import { normalizeWindow, windowState } from '../domain/assessment/assessmentWindow.js';
+import {
+  hasFeature, featureUpgradeError, candidateAllowance, allowancePeriod,
+} from '../domain/billing/plans.js';
+import { reviewCandidateRows, summarise, MAX_ROWS } from '../domain/assessment/candidateRows.js';
+import { solutionsFor } from '../domain/assessment/challengeSolutions.js';
+import { renderAnswerKeyPdf, answerKeyFileName } from '../pdf/answerKeyPdf.js';
 import { renderReportBuffer, reportFileName } from './report.js';
-import { sendEmail, emailShell, button } from '../mailer.js';
-import { primaryFrontendUrl } from '../lib/env.js';
-import { smartLink } from '../lib/appLinks.js';
+import { sendEmail, emailShell, button } from '../services/mailer.js';
+import { primaryFrontendUrl } from '../config/env.js';
+import { smartLink } from '../config/appLinks.js';
 
 const FRONTEND_URL = primaryFrontendUrl;
 
@@ -295,13 +297,12 @@ router.post(
     return res.status(err.status || 400).json({ error: err.message });
   }
   if (schedule && !hasFeature(req.account, 'timed-window')) {
+    // Built from the catalogue like every other gate, so the plans it names
+    // stay right if timed-window ever moves between them.
+    const refusal = featureUpgradeError(req.account, 'timed-window');
     return res.status(403).json({
-      error: 'Scheduling an assessment window is not included in your plan. '
-        + 'Create the assessment without a window, or upgrade to Growth or Enterprise.',
-      code: 'FEATURE_NOT_IN_PLAN',
-      feature: 'timed-window',
-      requiredPlan: 'growth',
-      upgradeUrl: '/pricing',
+      ...refusal,
+      error: `${refusal.error} Create the assessment without a window, or upgrade.`,
     });
   }
 
