@@ -13,7 +13,7 @@ import { jdDraftLimiter } from '../middleware/rateLimit.js';
 import { draftFromJobDescription } from '../lib/jdAutofill.js';
 import { LlmNotConfiguredError } from '../lib/llm.js';
 import { normalizeWindow, windowState } from '../lib/assessmentWindow.js';
-import { hasFeature, candidateAllowance, currentPeriod } from '../lib/plans.js';
+import { hasFeature, candidateAllowance, allowancePeriod } from '../lib/plans.js';
 import { reviewCandidateRows, summarise, MAX_ROWS } from '../lib/candidateRows.js';
 import { solutionsFor } from '../lib/challengeSolutions.js';
 import { renderAnswerKeyPdf, answerKeyFileName } from '../lib/answerKeyPdf.js';
@@ -621,8 +621,9 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
       });
     }
 
-    // One decision for the whole batch, inside the account lock.
-    const period = currentPeriod();
+    // One decision for the whole batch, inside the account lock. The bucket
+    // comes from the account: a day on Starter, a month on the paid plans.
+    const period = allowancePeriod(req.account || await store.getUser(req.user.email));
     const reservation = await store.reserveQuota(
       req.user.email,
       'candidate',
@@ -637,8 +638,11 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
     if (!reservation.ok) {
       return res.status(403).json({
         error: `That file would invite ${valid.length} candidates but only `
-          + `${reservation.remaining} of your monthly allowance ${reservation.remaining === 1 ? 'is' : 'are'} left. `
-          + 'Upgrade for a higher limit, or upload a shorter list - the allowance resets next month.',
+          + `${reservation.remaining} ${reservation.remaining === 1 ? 'is' : 'are'} left in your `
+          + `${candidateAllowance(req.account).cadence === 'day' ? 'daily' : 'monthly'} allowance. `
+          + (candidateAllowance(req.account).cadence === 'day'
+            ? 'More become available tomorrow, or choose a plan for a monthly allowance.'
+            : 'Upgrade for a higher limit, or upload a shorter list - the allowance resets next month.'),
         code: 'CANDIDATE_QUOTA_EXCEEDED',
         usage: { used: reservation.used, limit: reservation.limit, remaining: reservation.remaining, period },
         requested: valid.length,

@@ -1,10 +1,11 @@
 import { store } from '../store.js';
 import {
-  PLAN_RANK, planOf, readUsage, currentPeriod,
+  PLAN_RANK, planOf, readUsage, allowancePeriod,
   assessmentAllowance, candidateAllowance,
   FEATURE_LABELS, plansWithFeature,
 } from '../lib/plans.js';
 import { notifyQuotaExhausted } from '../lib/quotaNotice.js';
+import { trialExpiredError, trialSnapshot } from '../lib/trial.js';
 
 /**
  * requirePlan('growth') - 403 if the account's plan ranks below `minPlan`.
@@ -112,6 +113,16 @@ export function enforceAssessmentQuota(req, res, next) {
     const user = await store.getUser(email);
     if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
 
+    // The trial is checked first, and separately from the allowance: an
+    // account whose five days are up has not run out of assessments, it has
+    // run out of time, and being told the wrong one sends them looking for
+    // a limit to raise instead of a plan to buy.
+    const ended = trialExpiredError(user);
+    if (ended) {
+      const { status, ...body } = ended;
+      return res.status(status).json(body);
+    }
+
     // Checked and reserved in one atomic step.
     //
     // This used to read the allowance, decide, and then spend it - three
@@ -166,9 +177,21 @@ export function enforceAssessmentQuota(req, res, next) {
 export function enforceCandidateQuota(req, res, next) {
   (async () => {
     const email = req.user.email;
-    const period = currentPeriod();
     const user = await store.getUser(email);
     if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
+
+    // Starter counts invitations by the day, the paid plans by the month.
+    // Read from the account rather than assumed, so both resets work
+    // without anything having to run on a schedule.
+    const period = allowancePeriod(user);
+
+    // A trial that has run out stops new work before any allowance is
+    // touched - reserving a unit and then refusing would spend it.
+    const ended = trialExpiredError(user);
+    if (ended) {
+      const { status, ...body } = ended;
+      return res.status(status).json(body);
+    }
 
     // Atomic for the same reason as the assessment allowance above: a monthly
     // 50-invitation cap that can be beaten by sending 50 invitations at once
@@ -188,9 +211,11 @@ export function enforceCandidateQuota(req, res, next) {
       const allowance = candidateAllowance(user);
       notifyQuotaExhausted(user, 'candidate', allowance);
       return res.status(403).json({
-        error:
-          `Your plan includes ${reservation.limit} candidate invitations per month and you have used all of them. ` +
-          `Upgrade for a higher limit - the allowance resets at the start of next month.`,
+        error: allowance.cadence === 'day'
+          ? `The Starter trial includes ${reservation.limit} candidate invitations a day and you have used `
+            + 'all of today\'s. More become available tomorrow, or choose a plan for a monthly allowance.'
+          : `Your plan includes ${reservation.limit} candidate invitations per month and you have used all `
+            + 'of them. Upgrade for a higher limit - the allowance resets at the start of next month.',
         code: 'CANDIDATE_QUOTA_EXCEEDED',
         currentPlan: planOf(user).id,
         usage: { used: reservation.used, limit: reservation.limit, remaining: 0, period },
@@ -228,6 +253,9 @@ export function usageSnapshot(user) {
     provider: user?.planProvider || null,
     assessments: assessmentAllowance(user),
     candidates: candidateAllowance(user),
+    // Where the account sits in its five days, for the banner and the
+    // billing page. Null-ish for anyone this does not concern.
+    trial: trialSnapshot(user),
     totals: { assessmentsCreated: usage.assessmentsCreated },
   };
 }

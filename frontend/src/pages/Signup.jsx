@@ -5,6 +5,7 @@ import { saveAuth, isLoggedIn } from '../lib/auth.js';
 import { brand } from '../config/brand.js';
 import { useSeo } from '../lib/seo.js';
 import { useToast } from '../lib/toast.jsx';
+import { deviceFingerprint } from '../lib/deviceId.js';
 import SupportWidget from '../components/support/SupportWidget.jsx';
 import { Logo, Button, Field, Input, Textarea, Alert, ArrowRightIcon, CheckIcon, PasswordInput } from '../components/ui.jsx';
 
@@ -134,8 +135,19 @@ export default function Signup() {
         // handling applies and nothing is stored as an empty string.
         ...(form.gstin.trim() ? { gstin: clean(form.gstin) } : {}),
         ...(form.pan.trim() ? { pan: clean(form.pan) } : {}),
+        // Which browser this is, so a five-day trial cannot be had five
+        // times over by changing the email address. See lib/deviceId.js
+        // for what this is and, more importantly, what it is not.
+        deviceFingerprint: deviceFingerprint(),
       });
       saveAuth(data.token, data.user);
+      // The account was created either way; only the trial was withheld.
+      // Said here rather than left to be discovered at the first refusal.
+      if (data.trialRefused) {
+        toast.info(data.trialMessage || 'A free trial has already been used. Choose a plan to begin.');
+      } else if (data.trial?.daysRemaining) {
+        toast.success(`Your ${data.trial.daysRemaining}-day free trial has started.`);
+      }
       navigate('/recruiter', { replace: true });
     } catch (err) {
       const message = errorMessage(err, 'Could not create your account. Try again.');

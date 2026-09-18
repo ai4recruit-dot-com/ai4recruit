@@ -22,9 +22,9 @@ PASS  escapeHtml neutralises a script tag  -> &lt;script&gt;alert(1)&lt;/script&
 PASS  escapeHtml survives an ampersand in a company name
 
 ── Quota race condition ──
-PASS  exactly one of ten concurrent creations is granted  -> 1 granted
+PASS  exactly one of ten concurrent invitations is granted  -> 1 granted
 PASS  the other nine are refused with a quota answer  -> 9 refused
-PASS  the stored counter lands exactly on the limit, never past it  -> 3
+PASS  the stored counter lands exactly on the limit, never past it  -> 10
 PASS  an unlimited plan grants every concurrent request  -> 5/5
 
 ── Rate limiting ──

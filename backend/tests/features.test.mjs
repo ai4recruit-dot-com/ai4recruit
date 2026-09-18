@@ -433,10 +433,10 @@ cleanup.push(`user:${quotaEmail}`);
 const { candidateAllowance, currentPeriod } = await import('../lib/plans.js');
 const period = currentPeriod();
 
-// Growth allows 50 a month; this account has spent 45 of them.
+// Growth allows 500 a month; this account has spent 495 of them.
 await redis.set(`user:${quotaEmail}`, {
   email: quotaEmail, name: 'Bulk Test', plan: 'growth',
-  usage: { candidatePeriod: period, candidatesInPeriod: 45 },
+  usage: { candidatePeriod: period, candidatesInPeriod: 495 },
 });
 
 const overBudget = await store.reserveQuota(
@@ -448,7 +448,7 @@ check('20 rows against 5 remaining reserves nothing',
 
 const afterRefusal = await redis.get(`user:${quotaEmail}`);
 check('a refused batch spends none of the allowance',
-  afterRefusal.usage.candidatesInPeriod === 45,
+  afterRefusal.usage.candidatesInPeriod === 495,
   `counter at ${afterRefusal.usage.candidatesInPeriod}`);
 
 const withinBudget = await store.reserveQuota(
@@ -460,13 +460,13 @@ check('exactly the remaining 5 is allowed',
 
 const afterSpend = await redis.get(`user:${quotaEmail}`);
 check('all five are spent in one write',
-  afterSpend.usage.candidatesInPeriod === 50,
+  afterSpend.usage.candidatesInPeriod === 500,
   `counter at ${afterSpend.usage.candidatesInPeriod}`);
 
 await realRefundQuota(quotaEmail, 'candidate', period, 3);
 const afterRefund = await redis.get(`user:${quotaEmail}`);
 check('rows that never became an invitation are refunded',
-  afterRefund.usage.candidatesInPeriod === 47,
+  afterRefund.usage.candidatesInPeriod === 497,
   `counter at ${afterRefund.usage.candidatesInPeriod}`);
 
 /* ══ Plan gating ═════════════════════════════════════════════════════ */
@@ -863,6 +863,279 @@ check('a junior role is weighted towards easy',
 check('the skill list is capped so the form stays usable',
   normalizeDraft({ skills: Array.from({ length: 20 }, (_, i) => ({ name: `S${i}`, questionCount: 5 })) })
     .skills.length <= 6);
+
+/* ══ The Starter trial ═══════════════════════════════════════════════ */
+group('Trial — five days');
+
+const {
+  trialState, trialExpiredError, trialSnapshot, dueTrialReminder, TRIAL_DAYS,
+} = await import('../lib/trial.js');
+
+const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+
+check('the trial is five days', TRIAL_DAYS === 5, String(TRIAL_DAYS));
+
+const fresh = trialState({ plan: 'free', trialStartedAt: daysAgo(0), trialGranted: true });
+check('a new account is on trial with the full run',
+  fresh.onTrial && fresh.daysRemaining === 5, `${fresh.daysRemaining} day(s)`);
+
+const midway = trialState({ plan: 'free', trialStartedAt: daysAgo(3), trialGranted: true });
+check('three days in, two are left', midway.daysRemaining === 2, `${midway.daysRemaining} day(s)`);
+
+const lastDay = trialState({ plan: 'free', trialStartedAt: daysAgo(4.5), trialGranted: true });
+check('a part-used last day still reads as one day left, not zero',
+  lastDay.onTrial && lastDay.daysRemaining === 1, `${lastDay.daysRemaining} day(s)`);
+
+const over = trialState({ plan: 'free', trialStartedAt: daysAgo(6), trialGranted: true });
+check('past five days it is over', over.expired && over.daysRemaining === 0);
+
+// Accounts that predate trials must not all expire the moment this deploys.
+const legacyAccount = trialState({ plan: 'free', createdAt: daysAgo(200) });
+check('an account with no trial date is grandfathered, not expired',
+  !legacyAccount.applies && legacyAccount.grandfathered && !legacyAccount.expired);
+check('a grandfathered account is never refused', trialExpiredError({ plan: 'free' }) === null);
+
+// Paying customers have no trial to be in.
+const paying = trialState({ plan: 'growth', trialStartedAt: daysAgo(90), trialGranted: true });
+check('a paid account has no trial state at all', !paying.applies && !paying.expired);
+check('a paid account is never refused for a trial',
+  trialExpiredError({ plan: 'growth', trialStartedAt: daysAgo(90) }) === null);
+
+// A signup whose trial was refused: the account works, but has no days.
+const noDays = trialState({ plan: 'free', trialStartedAt: daysAgo(0), trialGranted: false });
+check('a refused trial is expired from the start',
+  noDays.applies && noDays.expired && noDays.daysRemaining === 0);
+
+const refusal = trialExpiredError({ plan: 'free', trialStartedAt: daysAgo(6), trialGranted: true });
+check('the refusal is 402 with a code a client can branch on',
+  refusal.status === 402 && refusal.code === 'TRIAL_ENDED', `${refusal.status} ${refusal.code}`);
+check('the refusal says the work is still there, not lost',
+  /still here and still/i.test(refusal.error), refusal.error);
+check('and points at the pricing page', refusal.upgradeUrl === '/pricing');
+
+/* ══ Reminders ═══════════════════════════════════════════════════════ */
+group('Trial — the countdown emails');
+
+const remind = (days, sent = []) => dueTrialReminder({
+  plan: 'free', trialStartedAt: daysAgo(days), trialGranted: true, trialRemindersSent: sent,
+});
+
+check('nothing is sent on day one', remind(1) === null);
+check('two days out, the 2-day notice is due', remind(3)?.days === 2);
+check('on the last day, the 1-day notice is due', remind(4)?.days === 1);
+check('once it has ended, the ended notice is due', remind(6)?.days === 0);
+check('a notice already sent is not sent again', remind(3, [2]) === null);
+
+// A sweep running hourly must not work through the milestones one per hour.
+check('an account that went quiet gets the most urgent unsent notice, not the stalest',
+  remind(6, [])?.days === 0, String(remind(6, [])?.days));
+check('a refused trial is never chased with countdown emails',
+  dueTrialReminder({ plan: 'free', trialStartedAt: daysAgo(1), trialGranted: false }) === null);
+
+const snapshot = trialSnapshot({ plan: 'free', trialStartedAt: daysAgo(2), trialGranted: true });
+check('the snapshot carries what the banner needs',
+  snapshot.applies && snapshot.daysRemaining === 3 && snapshot.daysTotal === 5,
+  `${snapshot.daysRemaining} of ${snapshot.daysTotal}`);
+
+/* ══ What each plan actually allows ══════════════════════════════════ */
+group('Plans - the catalogue');
+
+const { candidateAllowance: allowanceOf, allowancePeriod, PLANS: PLANS2 } =
+  await import('../lib/plans.js');
+
+check('Starter is a five-day trial', PLANS2.free.trialDays === 5);
+check('Starter has unlimited assessments - the limit on it is time, not volume',
+  PLANS2.free.assessmentQuota === Infinity);
+check('Starter allows 10 invitations', PLANS2.free.candidatesPerMonth === 10);
+
+check('Growth is Rs 14,999', PLANS2.growth.amount === 14_999_00, String(PLANS2.growth.amount));
+check('Growth allows 500 a month', PLANS2.growth.candidatesPerMonth === 500);
+check('Growth has unlimited assessments', PLANS2.growth.assessmentQuota === Infinity);
+
+check('Enterprise is Rs 29,999', PLANS2.scale.amount === 29_999_00, String(PLANS2.scale.amount));
+check('Enterprise allows 10,000 a month', PLANS2.scale.candidatesPerMonth === 10_000);
+check('Enterprise has unlimited assessments', PLANS2.scale.assessmentQuota === Infinity);
+
+check('Enterprise costs more than Growth', PLANS2.scale.amount > PLANS2.growth.amount);
+check('and allows more candidates', PLANS2.scale.candidatesPerMonth > PLANS2.growth.candidatesPerMonth);
+
+// Every plan counts by the month today. allowancePeriod is the one place that
+// decides, so a plan that wanted a daily bucket would only set candidatesPerDay
+// - nothing else would have to change.
+const thisMonth = currentPeriod();
+for (const id of ['free', 'growth', 'scale']) {
+  check(`${id} counts invitations by the month`,
+    allowancePeriod({ plan: id }) === thisMonth, allowancePeriod({ plan: id }));
+}
+
+const trialAllowance = allowanceOf({
+  plan: 'free',
+  usage: { candidatePeriod: thisMonth, candidatesInPeriod: 3 },
+});
+check('three invitations sent leaves seven',
+  trialAllowance.remaining === 7 && trialAllowance.allowed,
+  `${trialAllowance.used} of ${trialAllowance.limit}`);
+
+const spent = allowanceOf({
+  plan: 'free',
+  usage: { candidatePeriod: thisMonth, candidatesInPeriod: 10 },
+});
+check('ten sent leaves none', !spent.allowed && spent.remaining === 0);
+
+const lastMonth = allowanceOf({
+  plan: 'free',
+  usage: { candidatePeriod: '2020-01', candidatesInPeriod: 10 },
+});
+check('a counter from another period does not count against this one',
+  lastMonth.allowed && lastMonth.remaining === 10, `${lastMonth.remaining} left`);
+
+/* ══ The trial is one-way ════════════════════════════════════════════ */
+group('Plans - leaving the trial');
+
+const { planChangeCheck } = await import('../lib/plans.js');
+
+const upgrade = planChangeCheck({ plan: 'free' }, 'growth');
+check('the trial can be left for a paid plan, immediately',
+  upgrade.allowed && upgrade.timing === 'immediate');
+
+const between = planChangeCheck({ plan: 'growth' }, 'scale');
+check('paid plans swap at the period boundary, not mid-month',
+  between.allowed && between.timing === 'next-cycle');
+
+// The rule the product asked for: a trial is a thing you have once. Without
+// this, cancelling to Starter every month would be an unlimited supply of free
+// weeks rather than a trial.
+for (const from of ['growth', 'scale']) {
+  const back = planChangeCheck({ plan: from }, 'free');
+  check(`${from} cannot go back to the trial`, !back.allowed && back.oneWay === true);
+  check(`and the refusal from ${from} says why rather than implying a condition`,
+    /not a plan to return to/i.test(back.reason || ''), back.reason);
+}
+
+check('being already on a plan is refused separately from the one-way rule',
+  planChangeCheck({ plan: 'free' }, 'free').samePlan === true);
+
+/* ══ One trial per person ════════════════════════════════════════════ */
+group('Trial — multiple accounts');
+
+const {
+  emailRoot, isDisposableEmail, signupSignals, claimKeys, NETWORK_TRIAL_ALLOWANCE,
+} = await import('../lib/signupIdentity.js');
+
+// The cheapest trick by a distance: the same Gmail inbox, dressed up.
+check('gmail dots are the same inbox',
+  emailRoot('a.s.h.a@gmail.com') === emailRoot('asha@gmail.com'), emailRoot('a.s.h.a@gmail.com'));
+check('a plus tag is the same inbox',
+  emailRoot('asha+trial2@gmail.com') === emailRoot('asha@gmail.com'));
+check('dots and a tag together are still the same inbox',
+  emailRoot('a.s.h.a+five@googlemail.com') === emailRoot('asha@gmail.com'));
+check('plus tags are stripped everywhere, not only on gmail',
+  emailRoot('asha+x@outlook.com') === 'asha@outlook.com', emailRoot('asha+x@outlook.com'));
+check('dots are kept where they are significant',
+  emailRoot('first.last@outlook.com') === 'first.last@outlook.com',
+  emailRoot('first.last@outlook.com'));
+check('two genuinely different people stay different',
+  emailRoot('asha@gmail.com') !== emailRoot('rahul@gmail.com'));
+
+check('throwaway inboxes are recognised',
+  ['x@mailinator.com', 'y@10minutemail.com', 'z@yopmail.com', 'q@guerrillamail.com']
+    .every(isDisposableEmail));
+check('a subdomain of a throwaway provider is too',
+  isDisposableEmail('a@inbox.mailinator.com'));
+check('real providers are not', !isDisposableEmail('asha@gmail.com') && !isDisposableEmail('a@ai4sees.com'));
+
+const reqA = {
+  headers: { 'x-forwarded-for': '203.0.113.9', 'user-agent': 'Mozilla/5.0 Chrome/120' },
+  socket: { remoteAddress: '203.0.113.9' },
+};
+const sigA = signupSignals(reqA, { email: 'asha@gmail.com', deviceFingerprint: 'abcdef0123456789abcdef' });
+const sigB = signupSignals(reqA, { email: 'a.s.h.a+2@gmail.com', deviceFingerprint: 'abcdef0123456789abcdef' });
+
+check('the same inbox produces the same email signal', sigA.emailRoot === sigB.emailRoot);
+check('the same machine produces the same device signal', sigA.device === sigB.device);
+check('the raw address is never part of the signals',
+  !JSON.stringify(sigA).includes('203.0.113.9'));
+
+// A VPN changes the network and nothing else — which is exactly why the device
+// signal is there.
+const viaVpn = {
+  headers: { 'x-forwarded-for': '198.51.100.77', 'user-agent': 'Mozilla/5.0 Chrome/120' },
+  socket: { remoteAddress: '198.51.100.77' },
+};
+const sigVpn = signupSignals(viaVpn, {
+  email: 'someone-else@outlook.com', deviceFingerprint: 'abcdef0123456789abcdef',
+});
+check('a new email on a VPN still matches on the device',
+  sigVpn.device === sigA.device && sigVpn.ip !== sigA.ip && sigVpn.emailRoot !== sigA.emailRoot);
+
+// A dynamic home address moves within its block.
+const sameBlock = signupSignals({
+  headers: { 'x-forwarded-for': '203.0.113.40' }, socket: { remoteAddress: '203.0.113.40' },
+}, { email: 'third@outlook.com' });
+check('a different address in the same /24 matches on the subnet',
+  sameBlock.subnet === sigA.subnet && sameBlock.ip !== sigA.ip);
+
+const keysA = claimKeys(sigA);
+check('the email is checked before the network, so the reason is the specific one',
+  keysA[0].kind === 'email' && keysA.at(-1).kind === 'subnet',
+  keysA.map(k => k.kind).join(' > '));
+check('the user agent is recorded but never matched on',
+  !!sigA.userAgent && !keysA.some(k => k.kind === 'userAgent'));
+check('a signup with no fingerprint still claims on what it has',
+  claimKeys(signupSignals(reqA, { email: 'nodevice@outlook.com' })).length === 3);
+
+// Networks are shared by real people, so they tolerate more than one.
+check('an inbox and a device get one trial each',
+  (NETWORK_TRIAL_ALLOWANCE.email ?? 1) === 1 && (NETWORK_TRIAL_ALLOWANCE.device ?? 1) === 1);
+check('a network tolerates several, because offices exist',
+  NETWORK_TRIAL_ALLOWANCE.ip > 1 && NETWORK_TRIAL_ALLOWANCE.subnet > NETWORK_TRIAL_ALLOWANCE.ip,
+  `ip ${NETWORK_TRIAL_ALLOWANCE.ip}, subnet ${NETWORK_TRIAL_ALLOWANCE.subnet}`);
+
+/* ══ The claim is atomic ═════════════════════════════════════════════ */
+group('Trial — claiming, against real Redis');
+
+// Atomicity is the thing under test, so this runs against the real store: two
+// signups arriving together must not both read "nobody has claimed this".
+const claimEmail = `__trial_${RUN}__@ai4sees.invalid`;
+const claimKeysFor = [{ kind: 'email', value: claimEmail }];
+cleanup.push(`trial:email:${claimEmail}`);
+
+const first = await store.claimTrial(claimKeysFor);
+check('the first signup gets the trial', first.granted && !first.refusedOn);
+
+const second = await store.claimTrial(claimKeysFor);
+check('the second is refused, and says which signal matched',
+  !second.granted && second.refusedOn === 'email', second.refusedOn);
+
+await store.releaseTrialClaim(claimKeysFor);
+await store.releaseTrialClaim(claimKeysFor);
+const afterRelease = await store.claimTrial(claimKeysFor);
+check('a claim handed back frees the trial again', afterRelease.granted);
+await store.releaseTrialClaim(claimKeysFor);
+
+// Ten at once. Exactly one may win.
+const raceEmail = `__trial_race_${RUN}__@ai4sees.invalid`;
+const raceKeys = [{ kind: 'email', value: raceEmail }];
+cleanup.push(`trial:email:${raceEmail}`);
+
+const raced = await Promise.all(
+  Array.from({ length: 10 }, () => store.claimTrial(raceKeys)),
+);
+const granted = raced.filter(r => r.granted).length;
+check('ten simultaneous signups on one inbox grant exactly one trial',
+  granted === 1, `${granted} granted`);
+
+const shared = `__trial_net_${RUN}__`;
+cleanup.push(`trial:subnet:${shared}`);
+const officeKeys = [{ kind: 'subnet', value: shared }];
+const officeResults = [];
+for (let i = 0; i < 6; i += 1) {
+  // eslint-disable-next-line no-await-in-loop
+  officeResults.push(await store.claimTrial(officeKeys, { allowance: NETWORK_TRIAL_ALLOWANCE }));
+}
+check('an office network gets several trials before it stops',
+  officeResults.filter(r => r.granted).length === NETWORK_TRIAL_ALLOWANCE.subnet,
+  `${officeResults.filter(r => r.granted).length} of 6 granted`);
 
 /* ══ Reports render for attachment ═══════════════════════════════════ */
 group('Reports - rendering for email');

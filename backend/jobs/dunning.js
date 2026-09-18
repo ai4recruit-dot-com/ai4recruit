@@ -15,6 +15,8 @@ import { env, primaryFrontendUrl } from '../lib/env.js';
 import { sendEmail, emailShell, button } from '../mailer.js';
 import { escapeHtml } from '../lib/validate.js';
 import { PLANS } from '../lib/plans.js';
+import { dueTrialReminder } from '../lib/trial.js';
+import { trialEmail } from '../lib/trialEmail.js';
 import {
   subscriptionState, accountState, dueReminder,
   ACCOUNT_INACTIVE, DEACTIVATION_REASONS,
@@ -126,7 +128,7 @@ function suspendedEmail(user, subscription) {
  */
 export async function runDunningSweep({ now = new Date() } = {}) {
   const summary = {
-    checked: 0, reminded: 0, graceNotified: 0, suspended: 0, downgraded: 0, errors: 0,
+    checked: 0, reminded: 0, trialReminded: 0, graceNotified: 0, suspended: 0, downgraded: 0, errors: 0,
   };
 
   let users;
@@ -165,6 +167,39 @@ export async function runDunningSweep({ now = new Date() } = {}) {
         summary.downgraded += 1;
         console.log(`[dunning] ${user.email} moved to ${pending.plan} as scheduled`);
         continue;
+      }
+
+      // 0.5 A trial running down.
+      //
+      // Handled here rather than in a second scheduler: it is the same
+      // question this sweep already asks of every account — how long is left,
+      // and has this milestone been mentioned — and one job that emails
+      // customers is easier to reason about than two that both might.
+      //
+      // Only the email is sent from here. Whether the trial has actually ended
+      // is computed live on every request, so an account is refused at the
+      // moment its five days are up rather than whenever this next runs.
+      const trialDue = dueTrialReminder(user, now);
+      if (trialDue) {
+        const mail = trialEmail(user, trialDue);
+        const result = await sendEmail({ to: user.email, ...mail })
+          .catch(e => {
+            console.error(`[dunning] trial email to ${user.email} failed:`, e.message);
+            return { sent: false };
+          });
+
+        // Recorded whether or not it was delivered. A provider that is down
+        // should not make this sweep retry the same customer every hour for a
+        // day; the banner in the app says the same thing regardless.
+        await store.updateUser(user.email, (u) => {
+          u.trialRemindersSent = [...(u.trialRemindersSent || []), trialDue.days];
+        });
+
+        summary.trialReminded += 1;
+        console.log(
+          `[dunning] ${user.email} trial reminder at ${trialDue.days} day(s)`
+          + `${result?.sent ? '' : ' (not emailed)'}`,
+        );
       }
 
       // Free accounts and paid accounts with no due date have no clock to run.

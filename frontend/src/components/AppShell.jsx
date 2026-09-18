@@ -5,6 +5,7 @@ import { brand } from '../config/brand.js';
 import { useSeo } from '../lib/seo.js';
 import SupportWidget from './support/SupportWidget.jsx';
 import AccountStatusBanner from './AccountStatusBanner.jsx';
+import TrialBanner from './TrialBanner.jsx';
 import { useAccountStatus } from '../lib/accountStatus.js';
 import {
   Logo, Button, ClipboardIcon, VideoIcon, FileTextIcon, SettingsIcon,
@@ -167,6 +168,10 @@ export default function AppShell({ title, description, actions, children, wide =
           {/* Renders nothing for a healthy account, so it costs the common
               case one hook and no layout. */}
           <AccountStatusBanner className="mb-6" />
+          {/* Below the account-status strip: a deactivated account is a
+              bigger fact than a trial counting down, and should be read
+              first. Renders nothing for paying accounts. */}
+          <TrialBanner />
           {children}
         </main>
 

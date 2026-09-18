@@ -13,6 +13,10 @@ import {
   companyLabel, INDUSTRIES, COMPANY_SIZES,
 } from '../lib/customer.js';
 import { accountState, subscriptionSnapshot, ACCOUNT_INACTIVE } from '../lib/billingCycle.js';
+import {
+  signupSignals, claimKeys, isDisposableEmail, NETWORK_TRIAL_ALLOWANCE, REFUSAL_MESSAGE,
+} from '../lib/signupIdentity.js';
+import { trialSnapshot } from '../lib/trial.js';
 
 const router = Router();
 
@@ -101,16 +105,80 @@ router.post('/signup', signupLimiter, asyncRoute(async (req, res) => {
     return res.status(409).json({ error: 'An account with this email already exists. Sign in instead.' });
   }
 
-  const user = await store.saveUser({
-    email,
-    name,
-    passwordHash: await bcrypt.hash(password, 12),
-    plan: 'free',
-    createdAt: new Date().toISOString(),
-    ...company,
-  });
+  // A throwaway inbox is refused outright rather than merely denied a trial.
+  // The address is the only way we can ever reach this customer - every
+  // invitation result, every reset link and every report goes there - so an
+  // account on a mailbox that expires in ten minutes is not a customer, it is
+  // a support ticket waiting to happen.
+  if (isDisposableEmail(email)) {
+    return res.status(400).json({
+      error: 'Temporary email addresses are not accepted. Sign up with a work or personal address - '
+        + 'assessment results and password resets are sent there.',
+      code: 'DISPOSABLE_EMAIL',
+    });
+  }
 
-  res.status(201).json({ token: signRecruiterToken(user), user: publicUser(user) });
+  // Who this signup looks like: the inbox behind the address, the device, and
+  // the network. See lib/signupIdentity.js for what each one is worth and for
+  // what this deliberately does not claim to stop.
+  const signals = signupSignals(req, {
+    email,
+    deviceFingerprint: req.body?.deviceFingerprint,
+  });
+  const keys = claimKeys(signals);
+
+  const claim = await store.claimTrial(keys, { allowance: NETWORK_TRIAL_ALLOWANCE });
+
+  const now = new Date().toISOString();
+  let user;
+  try {
+    user = await store.saveUser({
+      email,
+      name,
+      passwordHash: await bcrypt.hash(password, 12),
+      plan: 'free',
+      createdAt: now,
+      // The trial clock starts at signup whether or not it was granted, so
+      // "when did this account appear" and "when did its trial end" are the
+      // same question for anyone reading the record later.
+      trialStartedAt: now,
+      trialGranted: claim.granted,
+      trialRefusedOn: claim.refusedOn || null,
+      trialRemindersSent: [],
+      // Kept for support: enough to see why a trial was refused, and nothing
+      // that could be turned back into an address or a person.
+      signupSignals: {
+        emailRoot: signals.emailRoot,
+        ip: signals.ip,
+        subnet: signals.subnet,
+        device: signals.device,
+        userAgent: signals.userAgent,
+        at: now,
+      },
+      ...company,
+    });
+  } catch (err) {
+    // The claim was taken before the account existed. If the account then
+    // fails to save, give it back rather than burning this person's only
+    // trial on a record nobody has.
+    await store.releaseTrialClaim(keys).catch(() => {});
+    throw err;
+  }
+
+  res.status(201).json({
+    token: signRecruiterToken(user),
+    user: publicUser(user),
+    trial: trialSnapshot(user),
+    // Said plainly at signup rather than discovered at the first refusal. The
+    // account works either way; what differs is whether it has any days.
+    ...(claim.granted
+      ? {}
+      : {
+          trialRefused: true,
+          trialMessage: REFUSAL_MESSAGE[claim.refusedOn]
+            || 'A free trial has already been used. Your account is ready - choose a plan to begin.',
+        }),
+  });
 }));
 
 router.post('/login', authLimiter, asyncRoute(async (req, res) => {

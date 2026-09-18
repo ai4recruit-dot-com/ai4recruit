@@ -40,10 +40,12 @@ function loadRazorpay() {
 const TIER_COPY = {
   free: {
     order: 0,
-    sub: 'No credit card required',
+    sub: 'Free for 5 days, then choose a plan',
+    tagline: 'Try everything, no card needed',
+    badge: 'Free trial',
     features: [
       'AI-generated question sets',
-      'Limited assessment customization',
+      'Assessment built from a job description',
       'Candidate score & basic report',
       'Proctoring & basic anti-cheating',
       'Email support',
@@ -632,14 +634,48 @@ export default function Pricing() {
                 <ul className="space-y-3 flex-1 mb-8">
                   {/* Quotas come from the API, so the copy cannot claim a limit
                       the server does not enforce. */}
-                  <li className="flex items-start gap-2.5 text-sm text-ink-900 font-medium">
-                    <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
-                    {formatQuota(tier.assessmentQuota, 'assessments')}
-                  </li>
-                  <li className="flex items-start gap-2.5 text-sm text-ink-900 font-medium">
-                    <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
-                    {formatQuota(tier.candidatesPerMonth, 'candidates / month')}
-                  </li>
+                  {/* Starter is a trial, so it is described as one. Quoting it
+                      a monthly candidate figure would advertise an allowance
+                      that never gets a second month to run in. */}
+                  {tier.trialDays ? (
+                    <>
+                      <li className="flex items-start gap-2.5 text-sm font-medium text-ink-900">
+                        <span className="mt-0.5 flex-shrink-0 font-bold text-green-500">✓</span>
+                        <span>
+                          <strong>{tier.trialDays} days free</strong>
+                          <span className="block text-xs font-normal text-ink-500">
+                            Full access from the day you sign up. No card needed.
+                          </span>
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2.5 text-sm font-medium text-ink-900">
+                        <span className="mt-0.5 flex-shrink-0 font-bold text-green-500">✓</span>
+                        {formatQuota(tier.assessmentQuota, 'assessments')}
+                      </li>
+                      <li className="flex items-start gap-2.5 text-sm font-medium text-ink-900">
+                        <span className="mt-0.5 flex-shrink-0 font-bold text-green-500">✓</span>
+                        {tier.candidatesPerMonth} candidate invitations
+                      </li>
+                      {/* Said on the card rather than only in the FAQ. Someone
+                          choosing a plan should know the trial does not come
+                          back before they pick, not after. */}
+                      <li className="flex items-start gap-2.5 text-xs text-ink-500">
+                        <span className="mt-0.5 flex-shrink-0">·</span>
+                        One trial per account. Once you move to a paid plan, Starter is finished.
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li className="flex items-start gap-2.5 text-sm text-ink-900 font-medium">
+                        <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
+                        {formatQuota(tier.assessmentQuota, 'assessments')}
+                      </li>
+                      <li className="flex items-start gap-2.5 text-sm text-ink-900 font-medium">
+                        <span className="text-green-500 font-bold mt-0.5 flex-shrink-0">✓</span>
+                        {formatQuota(tier.candidatesPerMonth, 'candidates / month')}
+                      </li>
+                    </>
+                  )}
                   {/* Everything the tier below has, written out rather than
                       summarised, so the columns can be compared line for line. */}
                   {(() => {

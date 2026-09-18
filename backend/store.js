@@ -369,6 +369,70 @@ export const store = {
     });
   },
 
+  /**
+   * Claims a free trial against every signal a signup carries.
+   *
+   * A trial is granted only if none of the signals has already had one - the
+   * same inbox, the same device, the same network. Each signal keeps a counter
+   * rather than a flag, because a network is shared by real people and a block
+   * that has seen two signups is not the same as one that has seen twenty.
+   *
+   * Written under a lock per signal, and the counters are incremented before
+   * the decision is returned, so two signups arriving together cannot both
+   * read "nobody has claimed this" and both be granted. That is the same race
+   * the assessment quota had, and it would be worth more here: the prize is an
+   * unlimited supply of trials rather than one extra assessment.
+   *
+   * The records expire after a year. A signal held forever would eventually
+   * refuse a genuinely new customer who happens to have been handed an address
+   * somebody else used in 2026.
+   *
+   * Returns { granted, refusedOn, counts }.
+   */
+  async claimTrial(keys, { allowance = {}, ttlSeconds = 365 * 24 * 60 * 60 } = {}) {
+    const counts = {};
+    let refusedOn = null;
+
+    // Checked in the order given - email first, then device, then network -
+    // so the reason reported back is the most specific one that applies.
+    for (const { kind, value } of keys) {
+      const redisKey = `trial:${kind}:${value}`;
+      // eslint-disable-next-line no-await-in-loop
+      const seen = await withLock(redisKey, async () => {
+        const current = Number(await redis.get(redisKey)) || 0;
+        await redis.set(redisKey, current + 1, { ex: ttlSeconds });
+        return current;
+      });
+
+      counts[kind] = seen + 1;
+
+      // How many prior claims this kind tolerates before it refuses. An inbox
+      // or a device is one person, so one is the limit; a network is not.
+      const permitted = allowance[kind] ?? 1;
+      if (!refusedOn && seen >= permitted) refusedOn = kind;
+    }
+
+    return { granted: !refusedOn, refusedOn, counts };
+  },
+
+  /**
+   * Hands a trial claim back, for a signup that then failed.
+   *
+   * Without this, a signup that errors after the claim burns the customer's
+   * only trial on an account that was never created.
+   */
+  async releaseTrialClaim(keys) {
+    for (const { kind, value } of keys) {
+      const redisKey = `trial:${kind}:${value}`;
+      // eslint-disable-next-line no-await-in-loop
+      await withLock(redisKey, async () => {
+        const current = Number(await redis.get(redisKey)) || 0;
+        if (current <= 1) await redis.del(redisKey);
+        else await redis.set(redisKey, current - 1, { keepTtl: true });
+      });
+    }
+  },
+
   /** Releases a quota unit when the work it was reserved for then failed. */
   async refundQuota(email, kind, period, count = 1) {
     const units = Math.max(1, Math.floor(Number(count) || 1));

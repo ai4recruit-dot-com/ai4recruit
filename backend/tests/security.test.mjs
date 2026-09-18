@@ -289,7 +289,7 @@ check('escapeHtml survives an ampersand in a company name',
    ══════════════════════════════════════════════════════════════════════ */
 group('Quota race condition');
 
-const { assessmentAllowance } = await import('../lib/plans.js');
+const { candidateAllowance, assessmentAllowance, currentPeriod } = await import('../lib/plans.js');
 
 // getUser is restored to the real one for this group, because the lock and the
 // read have to see the same store or the race is not being tested at all.
@@ -299,35 +299,41 @@ delete store.getUser;
 const FREE_KEY = `user:${TEST_EMAIL}`;
 cleanup.push(FREE_KEY, `lock:${FREE_KEY}`);
 
+// The monthly invitation allowance rather than the assessment one. Starter's
+// assessments became unlimited when it turned into a five-day trial - the
+// limit on it is the clock - so this is the counter that still has a ceiling
+// to race for. It is the same reservation code either way, which is the thing
+// this test is actually protecting.
+const period = currentPeriod();
 await redis.set(FREE_KEY, {
   email: TEST_EMAIL,
   plan: 'free',
-  // Two of the three lifetime free assessments already spent: exactly one left.
-  usage: { freeAssessmentsUsed: 2, assessmentsCreated: 2 },
+  // Nine of the ten invitations already sent: exactly one left.
+  usage: { candidatePeriod: period, candidatesInPeriod: 9 },
 });
 
-// Ten creations fired together. Before the fix every one of them read "2 used,
-// one left" and every one of them spent it.
+// Ten invitations fired together. Before the fix every one of them read "9
+// used, one left" and every one of them spent it.
 const attempts = await Promise.all(
   Array.from({ length: 10 }, () =>
-    store.reserveQuota(TEST_EMAIL, 'assessment', (u) => assessmentAllowance(u).limit)),
+    store.reserveQuota(TEST_EMAIL, 'candidate', (u) => candidateAllowance(u).limit, period)),
 );
 
 const granted = attempts.filter(a => a.ok).length;
-check('exactly one of ten concurrent creations is granted', granted === 1, `${granted} granted`);
+check('exactly one of ten concurrent invitations is granted', granted === 1, `${granted} granted`);
 check('the other nine are refused with a quota answer',
   attempts.filter(a => !a.ok && a.remaining === 0).length === 9,
   `${attempts.filter(a => !a.ok).length} refused`);
 
 const after = await redis.get(FREE_KEY);
 check('the stored counter lands exactly on the limit, never past it',
-  after?.usage?.freeAssessmentsUsed === 3, String(after?.usage?.freeAssessmentsUsed));
+  after?.usage?.candidatesInPeriod === 10, String(after?.usage?.candidatesInPeriod));
 
 // An unlimited plan must not be throttled by the same code path.
 const PAID_KEY = `user:paid_${TEST_EMAIL}`;
 cleanup.push(PAID_KEY, `lock:${PAID_KEY}`);
 await redis.set(PAID_KEY, {
-  email: `paid_${TEST_EMAIL}`, plan: 'growth', usage: { freeAssessmentsUsed: 0 },
+  email: `paid_${TEST_EMAIL}`, plan: 'growth', usage: { assessmentsCreated: 0 },
 });
 
 const paid = await Promise.all(

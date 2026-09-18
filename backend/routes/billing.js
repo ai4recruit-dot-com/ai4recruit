@@ -219,6 +219,11 @@ router.get('/plans', (req, res) => {
       currency: p.currency,
       assessmentQuota: p.assessmentQuota === Infinity ? null : p.assessmentQuota,
       candidatesPerMonth: p.candidatesPerMonth === Infinity ? null : p.candidatesPerMonth,
+      // Starter is a trial, and the pricing page has to say so rather than
+      // quoting it a monthly figure it never actually gets. Null on the paid
+      // plans, which have no trial and count by the month.
+      trialDays: p.trialDays ?? null,
+      candidatesPerDay: p.candidatesPerDay ?? null,
       features: p.features,
     })),
   });
@@ -542,10 +547,11 @@ router.post('/razorpay/webhook', asyncRoute(async (req, res) => {
   res.json({ received: true });
 }));
 
-// ── Explicit plan change (downgrade / return to free) ────────────────────
-// The rule that makes this more than a field write: the free tier's three
-// assessments are a lifetime allowance, so an account that has already spent
-// all three has nothing to come back to and the move is refused.
+// ── Explicit plan change (moving between paid plans) ─────────────────────
+// The rule that makes this more than a field write: Starter is a five-day
+// trial rather than a tier, so there is no moving back down to it - that is
+// refused by planChangeCheck before this route does anything. What is left is
+// swapping one paid plan for another, which waits for the period boundary.
 router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (req, res) => {
   const target = requireOneOf(req.body.plan, 'plan', Object.keys(PLANS));
 
@@ -562,40 +568,14 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
   }
 
   // Joining a paid plan is a purchase, not a preference - it goes through
-  // Razorpay, and lands the moment the payment does.
-  if (target !== 'free' && planOf(user).id === 'free') {
+  // Razorpay, and lands the moment the payment does. Every change that reaches
+  // this line has a paid target, because planChangeCheck refuses the only
+  // other one.
+  if (planOf(user).id === 'free') {
     return res.status(402).json({
       error: `Moving to ${PLANS[target].name} requires payment. Start a Razorpay order instead.`,
       code: 'PAYMENT_REQUIRED',
       orderEndpoint: '/api/billing/razorpay/order',
-    });
-  }
-
-  /*
-   * Leaving a paid plan for the free one happens straight away.
-   *
-   * Free's three assessments are a LIFETIME allowance rather than a monthly
-   * one, so there is no half-spent month to reconcile - which is why this is
-   * the one change that does not have to wait. planChangeCheck has already
-   * refused it if none of those three are left.
-   */
-  if (target === 'free') {
-    const updated = await store.applyPlanChange(req.user.email, {
-      plan: 'free',
-      provider: null,
-      reference: 'self-service-downgrade',
-    });
-
-    const remaining = check.remaining ?? 0;
-    return res.json({
-      ok: true,
-      plan: 'free',
-      effectiveAt: null,
-      scheduled: false,
-      message: remaining
-        ? `You are back on the free plan with ${remaining} assessment${remaining === 1 ? '' : 's'} remaining.`
-        : 'You are back on the free plan.',
-      ...usageSnapshot(updated),
     });
   }
 

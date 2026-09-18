@@ -24,6 +24,8 @@ function load() {
           plan: data?.plan || 'free',
           planName: data?.planName || 'Starter',
           features: Array.isArray(data?.features) ? data.features : [],
+          // Where the account sits in its free trial, if it has one.
+          trial: data?.trial || null,
         };
         listeners.forEach(fn => fn(cache));
         return cache;
@@ -32,7 +34,7 @@ function load() {
         // A plan we could not read must not hide the controls - the server
         // will say no if it means no, and a network blip should not look like
         // a downgrade.
-        cache = { plan: null, planName: null, features: null };
+        cache = { plan: null, planName: null, features: null, trial: null };
         listeners.forEach(fn => fn(cache));
         return cache;
       })
@@ -65,6 +67,7 @@ export function usePlanFeatures() {
   const features = state?.features;
 
   return {
+    trial: state?.trial || null,
     plan: state?.plan || null,
     planName: state?.planName || null,
     loading: state === null,
@@ -73,4 +76,16 @@ export function usePlanFeatures() {
     // places that want to show an upgrade card rather than just hide a button.
     lacks: (feature) => Array.isArray(features) && !features.includes(feature),
   };
+}
+
+/**
+ * The trial state on its own, for the banner.
+ *
+ * Null while the plan is still loading and for any account this does not
+ * concern, so the banner renders nothing rather than flashing a wrong number
+ * on the way in.
+ */
+export function useTrial() {
+  const { trial } = usePlanFeatures();
+  return trial;
 }
