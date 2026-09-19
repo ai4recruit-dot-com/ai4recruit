@@ -6,6 +6,10 @@ import app from './app.js';
 import { registerInterviewSockets } from './sockets/interview.js';
 import { activeProvider } from './services/llm.js';
 import { startDunningScheduler, stopDunningScheduler } from './jobs/dunning.js';
+import { startWorker, stopWorker } from './jobs/queue.js';
+// Registers the handlers on import. Nothing else uses it, which is why the
+// import looks unused - it is the side effect that matters.
+import './jobs/sendMail.js';
 import { reportOnBoot } from './config/configDoctor.js';
 import { verifyBrandLogo } from './config/brandAsset.js';
 
@@ -52,6 +56,7 @@ httpServer.listen(env.port, () => {
   // mail that goes with each step. Started after listen so a slow first pass
   // over the customer index cannot delay the health check.
   startDunningScheduler();
+  startWorker();
 
   // Settings whose failure is otherwise silent - a logo URL that serves HTML,
   // emailed links pointing at a site that is not this one, an unverified
@@ -73,6 +78,7 @@ function shutdown(signal) {
   shuttingDown = true;
   console.log(`[shutdown] ${signal} received, closing server`);
   stopDunningScheduler();
+  stopWorker();
   io.close();
   httpServer.close(() => {
     console.log('[shutdown] closed cleanly');

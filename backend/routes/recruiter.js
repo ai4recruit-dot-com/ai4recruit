@@ -20,7 +20,10 @@ import { reviewCandidateRows, summarise, MAX_ROWS } from '../domain/assessment/c
 import { solutionsFor } from '../domain/assessment/challengeSolutions.js';
 import { renderAnswerKeyPdf, answerKeyFileName } from '../pdf/answerKeyPdf.js';
 import { renderReportBuffer, reportFileName } from './report.js';
-import { sendEmail, emailShell, button } from '../services/mailer.js';
+import { sendEmail } from '../services/mailer.js';
+import { buildInviteEmail } from '../email/inviteEmail.js';
+import { enqueue, getJob } from '../jobs/queue.js';
+import { INVITE_JOB, REPORT_JOB } from '../jobs/sendMail.js';
 import { primaryFrontendUrl } from '../config/env.js';
 import { smartLink } from '../config/appLinks.js';
 
@@ -77,45 +80,6 @@ function escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
   );
-}
-
-// A short "what to expect" block for the invitation email, built from the
-// assessment's real shape so the candidate knows before they click whether they
-// need a webcam and how long to set aside.
-function assessmentBrief(assessment) {
-  const topics = Array.isArray(assessment.topics) ? assessment.topics : [];
-  const countOf = t =>
-    Array.isArray(t.questionSets) ? (t.questionSets[0]?.length || 0)
-      : Array.isArray(t.challengeSets) ? (t.challengeSets[0]?.length || 0)
-        : (t.questions?.length ?? t.challenges?.length ?? 0);
-
-  const mcq = topics.filter(t => (t.type || 'mcq') !== 'code');
-  const code = topics.filter(t => t.type === 'code');
-  const mcqCount = mcq.reduce((n, t) => n + countOf(t), 0);
-  const codeCount = code.reduce((n, t) => n + countOf(t), 0);
-  const seconds =
-    mcq.reduce((n, t) => n + (t.timePerQuestion || 0) * countOf(t), 0) +
-    code.reduce((n, t) => n + (t.timeLimit || 0), 0);
-
-  const parts = [];
-  if (mcqCount) parts.push(`${mcqCount} multiple-choice question${mcqCount === 1 ? '' : 's'}`);
-  if (codeCount) parts.push(`${codeCount} coding challenge${codeCount === 1 ? '' : 's'}`);
-
-  const rows = [
-    ['Format', parts.join(' and ') || 'Technical assessment'],
-    ['Topics', topics.map(t => escapeHtml(t.name)).join(', ') || '-'],
-    ['Time needed', seconds >= 3600
-      ? `about ${Math.floor(seconds / 3600)} hr ${Math.round((seconds % 3600) / 60)} min`
-      : `about ${Math.max(1, Math.ceil(seconds / 60))} min`],
-    ['Proctoring', assessment.cameraEnabled !== false
-      ? 'Webcam required - snapshots and tab-switching are recorded'
-      : 'No webcam needed - tab-switching and copy/paste are recorded'],
-    ['Attempts', 'One only - you cannot restart once you begin'],
-  ];
-
-  return `<table style="border-collapse:collapse;font-size:14px;margin:16px 0">${rows
-    .map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#6b7280;white-space:nowrap">${k}</td><td style="padding:4px 0;color:#14181f">${v}</td></tr>`)
-    .join('')}</table>`;
 }
 
 // How many parallel sets an assessment carries.
@@ -500,62 +464,6 @@ router.post('/:id/topics', async (req, res) => {
   }
 });
 
-/**
- * The invitation email, shared by the single invite and the bulk upload so the
- * two cannot drift into saying different things.
- */
-function sendInviteEmail(assessment, invite, recruiterName) {
-  // The candidate may open this on a phone with the app installed, so the
-  // emailed URL is the smart link: it offers the app and falls back to the
-  // website. With deep links switched off smartLink() returns the plain web
-  // URL, which is exactly what this line used to be.
-  const webLink = `${FRONTEND_URL}/assess/${assessment.id}`;
-  const link = smartLink(`/assess/${assessment.id}`);
-
-  return sendEmail({
-    to: invite.candidateEmail,
-    subject: `You've been invited to complete an assessment - ${assessment.position}`,
-    html: emailShell(`
-      <h2 style="margin-top:0">Assessment Invitation</h2>
-      <p>Hi ${escapeHtml(invite.candidateName)},</p>
-      <p>You've been invited by <strong>${escapeHtml(recruiterName)}</strong> to complete a technical assessment for the <strong>${escapeHtml(assessment.position)}</strong> role.</p>
-      ${assessmentBrief(assessment)}
-      ${windowNotice(assessment)}
-      <p>Click below to begin. You'll verify your email with a one-time code before starting, and the full instructions are shown on the first page.</p>
-      ${button(link, 'Start Assessment →')}
-      <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${webLink}</p>
-    `),
-  });
-}
-
-/**
- * The sitting time, spelled out in the invitation.
- *
- * A scheduled assessment that does not say when it opens is a link that simply
- * does not work when the candidate tries it, so this is not decoration.
- */
-function windowNotice(assessment) {
-  const w = assessment.window;
-  if (!w?.opensAt || !w?.closesAt) return '';
-
-  const fmt = (iso) => new Date(iso).toLocaleString('en-US', {
-    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
-    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-  });
-
-  return `
-    <div style="border:1px solid #fde68a;background:#fffbeb;border-radius:8px;padding:12px 14px;margin:16px 0">
-      <p style="margin:0 0 4px;font-weight:600;color:#92400e">This assessment is open for a set time only</p>
-      <p style="margin:0;color:#92400e;font-size:14px">
-        Opens ${escapeHtml(fmt(w.opensAt))}<br>
-        Closes ${escapeHtml(fmt(w.closesAt))}
-      </p>
-      <p style="margin:8px 0 0;color:#92400e;font-size:13px">
-        You must start and finish inside this window. Anything you have submitted when it closes is saved and scored.
-      </p>
-    </div>`;
-}
-
 router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
@@ -574,7 +482,13 @@ router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
     };
     await store.addInvite(assessment.id, invite);
 
-    const emailResult = await sendInviteEmail(assessment, invite, req.user.name);
+    // One email, so it goes now. Only the bulk paths are queued - a single
+    // invitation that made the recruiter wait for a worker would be slower
+    // than it is today for no reason.
+    const emailResult = await sendEmail({
+      to: invite.candidateEmail,
+      ...buildInviteEmail(assessment, invite, req.user.name),
+    });
 
     res.status(201).json({ invite, emailSent: emailResult.sent, emailReason: emailResult.reason || null });
   } catch (err) {
@@ -651,48 +565,33 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
       });
     }
 
-    const invitedAt = new Date().toISOString();
-    const results = [];
-    let sent = 0;
-    let failed = 0;
+    // Queued rather than sent here.
+    //
+    // Five hundred invitations at the provider's two-a-second limit is four
+    // minutes of an HTTP request, which no browser holds open - the recruiter
+    // used to watch a spinner until something timed out, with no way to learn
+    // how far it had got. The allowance is reserved above, before anything is
+    // queued, so the limit still holds whatever the send does afterwards.
+    const job = await enqueue(INVITE_JOB, {
+      assessmentId: assessment.id,
+      recruiterName: req.user.name,
+      recruiterEmail: req.user.email,
+      period,
+      rows: valid.map(r => ({ name: r.name, email: r.email })),
+    }, {
+      ownerEmail: req.user.email,
+      label: `${valid.length} invitations for ${assessment.position}`,
+    });
 
-    for (const row of valid) {
-      const invite = { candidateName: row.name, candidateEmail: row.email, invitedAt };
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        await store.addInvite(assessment.id, invite);
-        // eslint-disable-next-line no-await-in-loop
-        const mail = await sendInviteEmail(assessment, invite, req.user.name);
-        if (mail.sent) sent += 1; else failed += 1;
-        results.push({
-          row: row.row,
-          email: row.email,
-          name: row.name,
-          status: mail.sent ? 'invited' : 'not-emailed',
-          reason: mail.reason || null,
-        });
-      } catch (err) {
-        failed += 1;
-        results.push({ row: row.row, email: row.email, name: row.name, status: 'failed', reason: err.message });
-      }
-    }
-
-    // Rows that never became an invitation give their allowance back. The
-    // reservation covered the batch as planned, not as it turned out.
-    if (failed) {
-      store.refundQuota(req.user.email, 'candidate', period, failed).catch(
-        e => console.error('[quota] bulk invite refund failed:', e.message)
-      );
-    }
-
-    res.status(201).json({
-      summary: summarise({ sent, failed, rejected: rejected.length, duplicates: duplicates.length }),
-      sent,
-      failed,
-      invited: results,
+    res.status(202).json({
+      jobId: job.id,
+      queued: valid.length,
+      summary: `${valid.length} invitation${valid.length === 1 ? '' : 's'} queued`
+        + (rejected.length ? `, ${rejected.length} rejected` : '')
+        + (duplicates.length ? `, ${duplicates.length} already invited` : ''),
       rejected,
       duplicates,
-      usage: { used: reservation.used - failed, limit: reservation.limit, period },
+      usage: { used: reservation.used, limit: reservation.limit, period },
     });
   } catch (err) {
     console.error('[bulk-invite]', err);
@@ -919,79 +818,59 @@ router.post('/:id/reports/send', requireFeature('bulk-report'), async (req, res)
       });
     }
 
-    const results = [];
-    let sent = 0;
-    let failed = 0;
+    // Queued for the same reason, plus one of its own: every report is a PDF
+    // rendered before it can be sent, so five hundred of them is minutes of
+    // CPU as well as minutes of waiting on the provider.
+    const job = await enqueue(REPORT_JOB, {
+      assessmentId: assessment.id,
+      sessionIds: chosen.map(s => s.id),
+      recruiterEmail: req.user.email,
+      recruiterName: req.user.name,
+    }, {
+      ownerEmail: req.user.email,
+      label: `${chosen.length} reports for ${assessment.position}`,
+    });
 
-    for (const session of chosen) {
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        const pdf = await renderReportBuffer(assessment, session);
-        const scored = session.totalPossible
-          ? Math.round((session.totalScore / session.totalPossible) * 100)
-          : 0;
-
-        // eslint-disable-next-line no-await-in-loop
-        const mail = await sendEmail({
-          to: session.candidateEmail,
-          subject: `Your assessment report - ${assessment.position}`,
-          replyTo: req.user.email,
-          html: emailShell(`
-            <h2 style="margin-top:0">Your assessment report</h2>
-            <p>Hi ${escapeHtml(session.candidateName || 'there')},</p>
-            <p>Thank you for completing the <strong>${escapeHtml(assessment.position)}</strong> assessment.
-               Your report is attached as a PDF.</p>
-            <p style="font-size:15px">You scored <strong>${scored}%</strong>
-               (${session.totalScore} of ${session.totalPossible}).</p>
-            <p style="color:#6b7280;font-size:13px">
-              This report was sent by ${escapeHtml(req.user.name)}. Reply to this email if you have any questions
-              about it.
-            </p>
-          `),
-          attachments: [{ filename: reportFileName(session), content: pdf }],
-        });
-
-        if (mail.sent) {
-          sent += 1;
-          // eslint-disable-next-line no-await-in-loop
-          await store.updateSession(assessment.id, session.id, (s) => {
-            s.reportSentAt = new Date().toISOString();
-            s.reportSentBy = req.user.email;
-          });
-        } else {
-          failed += 1;
-        }
-
-        results.push({
-          sessionId: session.id,
-          email: session.candidateEmail,
-          name: session.candidateName,
-          status: mail.sent ? 'sent' : 'not-sent',
-          reason: mail.reason || null,
-        });
-      } catch (err) {
-        failed += 1;
-        console.error(`[reports] ${session.candidateEmail}:`, err.message);
-        results.push({
-          sessionId: session.id,
-          email: session.candidateEmail,
-          name: session.candidateName,
-          status: 'failed',
-          reason: err.message,
-        });
-      }
-    }
-
-    res.json({
-      summary: `${sent} report${sent === 1 ? '' : 's'} sent`
-        + (failed ? `, ${failed} failed` : ''),
-      sent,
-      failed,
-      results,
+    res.status(202).json({
+      jobId: job.id,
+      queued: chosen.length,
+      summary: `${chosen.length} report${chosen.length === 1 ? '' : 's'} queued`,
     });
   } catch (err) {
     console.error('[reports] bulk send:', err);
     res.status(500).json({ error: 'Failed to send those reports' });
+  }
+});
+
+/**
+ * How a queued send is getting on.
+ *
+ * Polled by the panel that started it. Scoped to the account that owns the
+ * job, so one recruiter cannot read another's recipient list - which is a
+ * list of candidate email addresses.
+ */
+router.get('/jobs/:jobId', async (req, res) => {
+  try {
+    const job = await getJob(req.params.jobId);
+    if (!job) return res.status(404).json({ error: 'That job has expired or never existed.' });
+    if (job.ownerEmail && job.ownerEmail !== req.user.email) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    res.json({
+      id: job.id,
+      type: job.type,
+      status: job.status,
+      label: job.label,
+      progress: job.progress,
+      result: job.result,
+      error: job.error,
+      createdAt: job.createdAt,
+      finishedAt: job.finishedAt,
+    });
+  } catch (err) {
+    console.error('[jobs] status read failed:', err);
+    res.status(500).json({ error: 'Could not read that job' });
   }
 });
 

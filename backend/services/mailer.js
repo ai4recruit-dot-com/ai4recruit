@@ -52,6 +52,128 @@ export async function sendEmail({ to, subject, html, attachments, replyTo }) {
  * If images are blocked, the alt text carries the brand name and the body below
  * is unaffected.
  */
+/* ── Sending to many people ──────────────────────────────────────────── */
+
+/**
+ * How many messages go in one call to the provider.
+ *
+ * Resend's batch endpoint takes up to 100. Fifty is deliberate: a batch that
+ * fails fails whole, so a smaller one loses less and retries cheaper, and the
+ * progress a recruiter watches moves twice as often.
+ */
+export const BATCH_SIZE = 50;
+
+/**
+ * Resend's documented limit is two requests a second, so calls are spaced
+ * rather than fired together. Six hundred milliseconds leaves headroom: being
+ * rate-limited costs a retry, and a retry costs more than the wait did.
+ */
+const GAP_MS = 600;
+
+const pause = (ms) => new Promise(r => setTimeout(r, ms));
+
+const chunk = (items, size) => {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+
+/**
+ * Sends many messages, batched.
+ *
+ * Five hundred invitations used to be five hundred separate API calls made one
+ * after another inside the recruiter's HTTP request. At two calls a second
+ * that is four minutes of a request nobody's browser will hold open, and the
+ * recruiter finds out it failed after the first two hundred have already gone.
+ *
+ * This is fifty per call instead, paced under the rate limit, and it reports
+ * per recipient so a partial failure names who did not get theirs.
+ *
+ * `onProgress` is called after each batch with { sent, failed, total } so a
+ * long run can be watched while it happens.
+ *
+ * Attachments are the exception: the batch endpoint does not carry them, so
+ * anything with one is sent individually — see sendEachWithAttachment below.
+ */
+export async function sendBatch(messages, { onProgress } = {}) {
+  const results = [];
+
+  if (!resend) {
+    console.warn(`[mailer] RESEND_API_KEY not set - skipping ${messages.length} emails`);
+    return messages.map(m => ({ to: m.to, sent: false, reason: 'no_api_key' }));
+  }
+
+  const batches = chunk(messages, BATCH_SIZE);
+
+  for (let i = 0; i < batches.length; i += 1) {
+    const batch = batches[i];
+
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const { data, error } = await resend.batch.send(
+        batch.map(m => ({
+          from: FROM,
+          to: m.to,
+          subject: m.subject,
+          html: m.html,
+          ...(m.replyTo ? { reply_to: m.replyTo } : {}),
+        })),
+      );
+
+      if (error) {
+        const reason = error.message || error.name || 'Email provider rejected the batch';
+        console.error(`[mailer] batch ${i + 1}/${batches.length} rejected:`, reason);
+        results.push(...batch.map(m => ({ to: m.to, sent: false, reason })));
+      } else {
+        // Resend returns ids in the order they were submitted.
+        const ids = Array.isArray(data?.data) ? data.data : [];
+        results.push(...batch.map((m, n) => ({ to: m.to, sent: true, id: ids[n]?.id || null })));
+      }
+    } catch (err) {
+      console.error(`[mailer] batch ${i + 1}/${batches.length} failed:`, err.message);
+      results.push(...batch.map(m => ({ to: m.to, sent: false, reason: err.message })));
+    }
+
+    onProgress?.({
+      sent: results.filter(r => r.sent).length,
+      failed: results.filter(r => !r.sent).length,
+      total: messages.length,
+    });
+
+    // No need to wait after the last one.
+    if (i < batches.length - 1) await pause(GAP_MS);
+  }
+
+  return results;
+}
+
+/**
+ * One at a time, paced — for messages that carry an attachment.
+ *
+ * The batch endpoint does not take attachments, so a report with its PDF has
+ * to go on its own. Still paced under the rate limit and still reported per
+ * recipient, so the caller does not have to care which path a message took.
+ */
+export async function sendEachPaced(messages, { onProgress } = {}) {
+  const results = [];
+
+  for (let i = 0; i < messages.length; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const result = await sendEmail(messages[i]);
+    results.push({ to: messages[i].to, ...result });
+
+    onProgress?.({
+      sent: results.filter(r => r.sent).length,
+      failed: results.filter(r => !r.sent).length,
+      total: messages.length,
+    });
+
+    if (i < messages.length - 1) await pause(GAP_MS);
+  }
+
+  return results;
+}
+
 export function emailShell(bodyHtml) {
   const site = primaryFrontendUrl.replace(/\/$/, '');
   // Read per call rather than captured at import: verifyBrandLogo() may have

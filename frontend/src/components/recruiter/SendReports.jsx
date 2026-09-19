@@ -9,6 +9,8 @@
 import { useMemo, useState } from 'react';
 import { recruiterAPI, errorMessage } from '../../api.js';
 import { useToast } from '../../lib/toast.jsx';
+import { useSendJob } from '../../lib/useSendJob.js';
+import SendProgress from './SendProgress.jsx';
 import { Alert, Badge, Button, Modal, MailIcon } from '../ui/index.jsx';
 
 const shortDate = (iso) =>
@@ -27,7 +29,9 @@ export default function SendReports({ assessmentId, sessions, onSent, onClose })
     () => new Set(completed.filter(s => !s.reportSentAt).map(s => s.id)),
   );
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState(null);
+  // Queued, not sent inline: every report is a PDF rendered before it can
+  // go, so five hundred of them is minutes of work.
+  const send = useSendJob(assessmentId);
 
   const chosen = completed.filter(s => picked.has(s.id));
   const resendCount = chosen.filter(s => s.reportSentAt).length;
@@ -40,10 +44,10 @@ export default function SendReports({ assessmentId, sessions, onSent, onClose })
     });
   }
 
-  async function send() {
+  async function sendNow() {
     if (!chosen.length) return;
     setSending(true);
-    setResult(null);
+    send.reset();
     try {
       const res = await recruiterAPI.sendReports(assessmentId, {
         sessionIds: chosen.map(s => s.id),
@@ -51,9 +55,8 @@ export default function SendReports({ assessmentId, sessions, onSent, onClose })
         // already has their report is that plain ask.
         resend: resendCount > 0,
       });
-      setResult(res);
-      toast.success(res.summary);
-      if (res.failed) toast.error(`${res.failed} could not be emailed.`);
+      toast.success(res.summary || `${res.queued} reports queued`);
+      send.watch(res.jobId);
       onSent?.();
     } catch (err) {
       toast.error(errorMessage(err, 'Those reports could not be sent.'));
@@ -71,7 +74,7 @@ export default function SendReports({ assessmentId, sessions, onSent, onClose })
       footer={
         <>
           <button type="button" onClick={onClose} className="btn-ghost btn-sm">Close</button>
-          <Button size="sm" onClick={send} loading={sending} disabled={sending || chosen.length === 0}>
+          <Button size="sm" onClick={sendNow} loading={sending} disabled={sending || send.running || chosen.length === 0}>
             <MailIcon className="mr-1.5" />
             {sending ? 'Sending…' : `Send ${chosen.length} report${chosen.length === 1 ? '' : 's'}`}
           </Button>
@@ -129,17 +132,7 @@ export default function SendReports({ assessmentId, sessions, onSent, onClose })
             Each candidate gets their own report as a PDF attachment, with replies going to your address.
           </p>
 
-          {result && (
-            <Alert tone={result.failed ? 'warn' : 'success'} title={result.summary}>
-              {result.failed > 0 && (
-                <div className="mt-2 space-y-1">
-                  {result.results.filter(r => r.status !== 'sent').map(r => (
-                    <p key={r.sessionId} className="text-sm">{r.email} - {r.reason || 'not sent'}</p>
-                  ))}
-                </div>
-              )}
-            </Alert>
-          )}
+          <SendProgress job={send.job} error={send.error} noun="report" />
         </div>
       )}
     </Modal>

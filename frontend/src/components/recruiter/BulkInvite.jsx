@@ -11,6 +11,8 @@ import { recruiterAPI, errorMessage } from '../../api.js';
 import { useToast } from '../../lib/toast.jsx';
 import { usePlanFeatures } from '../../lib/planFeatures.js';
 import UpgradeNotice from '../common/UpgradeNotice.jsx';
+import { useSendJob } from '../../lib/useSendJob.js';
+import SendProgress from './SendProgress.jsx';
 import CandidateList from './CandidateList.jsx';
 import {
   parseCandidateFile, reviewRows, downloadTemplate, ACCEPTED_TYPES, MAX_ROWS,
@@ -26,7 +28,9 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
   const [preview, setPreview] = useState(null);   // { ready, problems, columns }
   const [parseError, setParseError] = useState('');
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState(null);
+  // The send now happens in the background, so what the panel shows after
+  // pressing the button is a job to follow rather than a finished result.
+  const send = useSendJob(assessmentId);
 
   const included = has('bulk-invite');
 
@@ -34,7 +38,7 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
     setFile(null);
     setPreview(null);
     setParseError('');
-    setResult(null);
+    send.reset();
     if (fileRef.current) fileRef.current.value = '';
   }
 
@@ -69,11 +73,9 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
         assessmentId,
         preview.ready.map(r => ({ name: r.name, email: r.email })),
       );
-      setResult(res);
-      toast.success(res.summary || `${res.sent} invitations sent`);
-      if (res.failed) {
-        toast.error(`${res.failed} could not be emailed. See the list below.`);
-      }
+      // 202: the work is queued, not done. The panel follows it from here.
+      toast.success(res.summary || `${res.queued} invitations queued`);
+      send.watch(res.jobId);
       onInvited?.();
       setPreview(null);
       setFile(null);
@@ -188,19 +190,8 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
         </div>
       )}
 
-      {result && (
-        <Alert tone={result.failed ? 'warn' : 'success'} title={result.summary}>
-          {result.failed > 0 && (
-            <div className="mt-2 space-y-1">
-              {result.invited.filter(r => r.status !== 'invited').map(r => (
-                <p key={r.email} className="text-sm">
-                  {r.email} - {r.reason || 'not sent'}
-                </p>
-              ))}
-            </div>
-          )}
-        </Alert>
-      )}
+      <SendProgress job={send.job} error={send.error} noun="invitation" />
+
     </div>
   );
 }

@@ -35,6 +35,31 @@ const norm = (email) => String(email || '').trim().toLowerCase();
  */
 async function readMany(keys, batchSize = 25) {
   const out = [];
+
+  // MGET where it is available: one round trip instead of `batchSize` of them.
+  // At ten thousand users the sweep was four hundred sequential HTTP calls to
+  // Upstash — about twenty seconds, every hour, to read a list. This is the
+  // same read in a fortieth of the calls.
+  if (typeof redis.mget === 'function') {
+    const MGET_BATCH = 200;
+    for (let i = 0; i < keys.length; i += MGET_BATCH) {
+      const batch = keys.slice(i, i + MGET_BATCH);
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        out.push(...await redis.mget(...batch));
+        continue;
+      } catch (err) {
+        // A batch too large for one request, or a client that does not
+        // actually support it. Fall through to the per-key path for this
+        // batch rather than failing the whole read.
+        console.warn('[store] mget failed, falling back to individual gets:', err.message);
+        // eslint-disable-next-line no-await-in-loop
+        out.push(...await Promise.all(batch.map(k => redis.get(k))));
+      }
+    }
+    return out;
+  }
+
   for (let i = 0; i < keys.length; i += batchSize) {
     const batch = keys.slice(i, i + batchSize);
     out.push(...await Promise.all(batch.map(k => redis.get(k))));
@@ -47,15 +72,38 @@ async function readMany(keys, batchSize = 25) {
 // (adding a session, pushing a topic result) needs an explicit lock. Without
 // this, two candidates submitting at the same moment overwrite each other.
 
-async function acquireLock(key, ttlMs = 5000, waitMs = 4000) {
+/** Thrown when a document stayed locked for longer than we are willing to wait. */
+export class LockBusyError extends Error {
+  constructor(key) {
+    super('That record is being updated by another request. Try again in a moment.');
+    this.name = 'LockBusyError';
+    this.status = 503;
+    this.code = 'RECORD_BUSY';
+    this.key = key;
+  }
+}
+
+/**
+ * Waits for the lock, backing off as contention rises.
+ *
+ * The retry gap used to be a flat 40-100ms, which is fine for two callers and
+ * poor for twenty: every waiter retries at the same rate and they keep
+ * colliding. Exponential backoff with jitter spreads them out, so a burst
+ * settles into a queue instead of a scramble.
+ */
+async function acquireLock(key, ttlMs = 5000, waitMs = 8000) {
   const lockKey = `lock:${key}`;
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const deadline = Date.now() + waitMs;
+  let gap = 25;
 
   while (Date.now() < deadline) {
     const ok = await redis.set(lockKey, token, { nx: true, px: ttlMs });
     if (ok) return token;
-    await new Promise(r => setTimeout(r, 40 + Math.random() * 60));
+    // Jitter matters as much as the backoff: without it, waiters that started
+    // together stay together and collide on every retry.
+    await new Promise(r => setTimeout(r, gap + Math.random() * gap));
+    gap = Math.min(gap * 2, 400);
   }
   return null;
 }
@@ -67,16 +115,27 @@ async function releaseLock(key, token) {
 }
 
 /**
- * Run `fn` while holding the lock for `key`. Falls through and runs anyway if
- * the lock can't be acquired in time - a delayed write is better than a lost
- * submission, and the window is small.
+ * Runs `fn` while holding the lock for `key`.
+ *
+ * This used to run anyway when the lock could not be taken - "a delayed write
+ * is better than a lost submission, and the window is small". Both halves of
+ * that were wrong. Running without the lock is exactly how a submission gets
+ * lost: two callers read the same document, both edit their own copy, and
+ * whichever writes second erases the other's work. And the window stops being
+ * small the moment a real drive starts, because that is precisely when many
+ * candidates submit to one assessment at the same time.
+ *
+ * So a caller that cannot get the lock is now told to retry, which the client
+ * can do safely, rather than silently destroying somebody's answers.
  */
 async function withLock(key, fn) {
   const token = await acquireLock(key);
+  if (!token) throw new LockBusyError(key);
+
   try {
     return await fn();
   } finally {
-    if (token) await releaseLock(key, token);
+    await releaseLock(key, token);
   }
 }
 

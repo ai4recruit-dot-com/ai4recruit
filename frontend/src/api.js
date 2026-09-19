@@ -169,6 +169,15 @@ export const recruiterAPI = {
    */
   inviteBulk: (id, candidates) =>
     api.post(`/recruiter/assessments/${id}/invite/bulk`, { candidates }).then(r => r.data),
+  /**
+   * How a queued send is getting on.
+   *
+   * Bulk invitations and bulk reports answer 202 with a job id rather than
+   * waiting: five hundred emails is minutes of work, and no browser holds a
+   * request open that long. This is what the panel polls afterwards.
+   */
+  getJob: (assessmentId, jobId) =>
+    api.get(`/recruiter/assessments/${assessmentId}/jobs/${jobId}`).then(r => r.data),
   /** Set the sitting window, or pass null to remove it. */
   setSchedule: (id, window) =>
     api.patch(`/recruiter/assessments/${id}/schedule`, { window }).then(r => r.data),

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { env, allowedOrigins, isProd } from './config/env.js';
 import { store } from './data/store.js';
 import { HttpError } from './shared/validate.js';
+import { LockBusyError } from './data/store.js';
 import { guardInactiveAccounts, guardInactiveWrites } from './middleware/accountStatus.js';
 
 import authRoutes from './routes/auth.js';
@@ -156,6 +157,14 @@ app.use('/api', (req, res) => {
 // internal messages out of client payloads in production.
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
+
+  // A document that stayed locked. Answered as "busy, try again" rather than
+  // as a failure: nothing was written, so a retry is safe and is what the
+  // caller should do. Retry-After keeps a well-behaved client from hammering.
+  if (err instanceof LockBusyError) {
+    res.setHeader('Retry-After', '1');
+    return res.status(err.status).json({ error: err.message, code: err.code });
+  }
 
   if (err instanceof HttpError) {
     // A machine-readable code, when the thrower supplied one, sits at the top

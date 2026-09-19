@@ -1247,6 +1247,120 @@ check('an office network gets several trials before it stops',
   officeResults.filter(r => r.granted).length === NETWORK_TRIAL_ALLOWANCE.subnet,
   `${officeResults.filter(r => r.granted).length} of 6 granted`);
 
+/* ══ Long sends leave the request ════════════════════════════════════ */
+group('Scale - bulk sends are queued, not inline');
+
+const { enqueue, register: registerJob, runNext, getJob } = await import('../jobs/queue.js');
+const { BATCH_SIZE } = await import('../services/mailer.js');
+
+check('emails go out fifty at a time', BATCH_SIZE === 50, String(BATCH_SIZE));
+
+const mailerSrc = (await import('node:fs')).readFileSync(
+  new URL('../services/mailer.js', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+check('there is a batch path that calls the provider once per fifty',
+  /resend\.batch\.send\(/.test(mailerSrc));
+check('calls are paced, because the provider rate-limits',
+  /const GAP_MS/.test(mailerSrc) && /await pause\(GAP_MS\)/.test(mailerSrc));
+check('messages carrying an attachment go one at a time',
+  /export async function sendEachPaced/.test(mailerSrc));
+
+// The routes must hand the work over rather than doing it themselves. Five
+// hundred invitations inside one request is four minutes no browser holds.
+const recruiterNow = (await import('node:fs')).readFileSync(
+  new URL('../routes/recruiter.js', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+
+check('the bulk invite queues instead of sending inline',
+  /enqueue\(INVITE_JOB/.test(recruiterNow) && /res\.status\(202\)/.test(recruiterNow));
+check('the report send queues too',
+  /enqueue\(REPORT_JOB/.test(recruiterNow));
+check('neither route loops over recipients any more',
+  !/for \(const row of valid\) \{/.test(recruiterNow)
+  && !/for \(const session of chosen\) \{/.test(recruiterNow));
+check('a single invite still sends immediately - one email needs no worker',
+  /await sendEmail\(\{\s*\n\s*to: invite\.candidateEmail/.test(recruiterNow));
+check('there is a way to watch a queued send',
+  /router\.get\('\/jobs\/:jobId'/.test(recruiterNow));
+check('one recruiter cannot read another recruiter\'s recipient list',
+  /job\.ownerEmail !== req\.user\.email/.test(recruiterNow));
+
+// The queue itself, against real Redis - a fake queue proves nothing about
+// whether a job survives the process that made it.
+const jobKeys = [];
+registerJob('__test_echo__', async (payload, ctx) => {
+  await ctx.progress({ done: 1, total: 2, sent: 1 });
+  await ctx.progress({ done: 2, total: 2, sent: 2 });
+  return { seen: payload.n };
+});
+
+const queued = await enqueue('__test_echo__', { n: 7 }, { ownerEmail: 'owner@example.com' });
+jobKeys.push(`job:${queued.id}`, `job:${queued.id}:progress`);
+cleanup.push(...jobKeys);
+
+check('a job is written before it is queued', queued.status === 'queued' && !!queued.id);
+
+const foundWork = await runNext();
+const ranJob = await getJob(queued.id);
+
+check('the worker picks it up and runs it', foundWork && ranJob.status === 'done',
+  `${foundWork} / ${ranJob.status}`);
+check('the result is kept', ranJob.result?.seen === 7);
+
+// The bug this locks down: progress lived on the job document, so the
+// handler's "2 of 2" and the runner's "status: done" were two
+// read-modify-writes on one value and the second erased the first. A job
+// finished reporting zero progress - the one moment the number is worth
+// having.
+check('progress survives the completion write',
+  ranJob.progress.done === 2 && ranJob.progress.sent === 2,
+  JSON.stringify(ranJob.progress));
+
+const queueSrc = (await import('node:fs')).readFileSync(
+  new URL('../jobs/queue.js', import.meta.url), 'utf8',
+);
+check('progress is kept on its own key so it cannot be clobbered',
+  /const progressKey = \(id\) =>/.test(queueSrc));
+check('an unknown job type fails loudly rather than vanishing',
+  /No handler registered for/.test(queueSrc));
+check('a failed job is not retried behind the recruiter\'s back',
+  /Retrying a half-finished send would email the people who already got/.test(queueSrc));
+
+check('the queue is empty again', (await runNext()) === false);
+
+/* ══ Concurrent writes cannot lose each other ════════════════════════ */
+group('Scale - the lock holds');
+
+const { LockBusyError } = await import('../data/store.js');
+const storeSrc = (await import('node:fs')).readFileSync(
+  new URL('../data/store.js', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+
+// The change that matters most here. withLock used to run the function anyway
+// when it could not take the lock, which is exactly how a submission is lost:
+// two callers read the same document and the second write erases the first.
+check('a caller that cannot take the lock is refused, not let through',
+  /if \(!token\) throw new LockBusyError\(key\)/.test(storeSrc));
+check('the old fall-through is gone',
+  !/Falls through and runs anyway/.test(storeSrc));
+check('waiters back off so a burst becomes a queue, not a scramble',
+  /gap = Math\.min\(gap \* 2, 400\)/.test(storeSrc));
+check('the refusal is a 503 the client can safely retry',
+  new LockBusyError('x').status === 503 && new LockBusyError('x').code === 'RECORD_BUSY');
+
+const appSrc = (await import('node:fs')).readFileSync(
+  new URL('../app.js', import.meta.url), 'utf8',
+);
+check('a busy record answers 503 with Retry-After, not 500',
+  /err instanceof LockBusyError/.test(appSrc) && /Retry-After/.test(appSrc));
+
+// Reading every user was four hundred sequential round trips at ten thousand
+// accounts. One call per two hundred now.
+check('bulk reads use MGET where the client has it',
+  /typeof redis\.mget === 'function'/.test(storeSrc));
+check('and fall back rather than failing if a batch is refused',
+  /falling back to individual gets/.test(storeSrc));
+
 /* ══ Reports render for attachment ═══════════════════════════════════ */
 group('Reports - rendering for email');
 
