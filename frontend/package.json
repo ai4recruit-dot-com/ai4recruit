@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:ui": "node tests/ui-auth.test.mjs"
+    "test:ui": "node tests/ui-auth.test.mjs && node tests/ui-static.test.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.6.0",

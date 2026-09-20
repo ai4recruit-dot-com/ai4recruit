@@ -849,7 +849,7 @@ router.post('/:id/reports/send', requireFeature('bulk-report'), async (req, res)
  * job, so one recruiter cannot read another's recipient list - which is a
  * list of candidate email addresses.
  */
-router.get('/jobs/:jobId', async (req, res) => {
+router.get('/:id/jobs/:jobId', async (req, res) => {
   try {
     const job = await getJob(req.params.jobId);
     if (!job) return res.status(404).json({ error: 'That job has expired or never existed.' });

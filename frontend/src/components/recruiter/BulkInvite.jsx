@@ -47,7 +47,8 @@ export default function BulkInvite({ assessmentId, alreadyInvited = [], onInvite
     if (!chosen) return;
 
     setParseError('');
-    setResult(null);
+    // Choosing a new file clears whatever the last send left on screen.
+    send.reset();
     setFile(chosen);
 
     try {

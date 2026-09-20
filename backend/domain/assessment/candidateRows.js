@@ -15,6 +15,37 @@ import { escapeHtml } from '../../shared/validate.js';
 /** Matches the address check the rest of the app uses. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
+/**
+ * Domains reserved by the RFCs for documentation and testing.
+ *
+ * Nothing can be delivered to any of them, ever - that is what reserving them
+ * is for. They are shaped like real addresses, so they pass every syntax
+ * check, sail through the preview, and fail at the provider. The recruiter
+ * then sees "your list is wrong" after the send rather than before it, with no
+ * hint which part of it.
+ *
+ * Caught here instead, at upload, where the row can still be fixed.
+ */
+const UNDELIVERABLE_DOMAINS = new Set([
+  // RFC 2606 and RFC 6761 set these aside so that nothing can ever be
+  // delivered to them. That is the whole list - domains like company.com or
+  // email.com look like placeholders but are really registered, and refusing
+  // one would turn away a genuine candidate.
+  'example.com', 'example.org', 'example.net', 'example.edu',
+  'localhost', 'invalid',
+]);
+
+export function isUndeliverableDomain(email) {
+  const domain = String(email || '').trim().toLowerCase().split('@').pop();
+  if (!domain) return false;
+  return UNDELIVERABLE_DOMAINS.has(domain)
+    // .test, .invalid, .example and .localhost are reserved top-level domains.
+    || /\.(test|invalid|example|localhost)$/.test(domain);
+}
+
+export const UNDELIVERABLE_REASON =
+  'That domain cannot receive email - it is reserved for examples. Use a real address.';
+
 export const MAX_ROWS = 500;
 const MAX_NAME = 120;
 
@@ -57,6 +88,10 @@ export function reviewCandidateRows(rows, existing = new Set()) {
     }
     if (!EMAIL_RE.test(email)) {
       rejected.push({ row, name, email, reason: 'That is not a valid email address' });
+      return;
+    }
+    if (isUndeliverableDomain(email)) {
+      rejected.push({ row, name, email, reason: UNDELIVERABLE_REASON });
       return;
     }
     if (seen.has(email)) {

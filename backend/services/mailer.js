@@ -121,9 +121,23 @@ export async function sendBatch(messages, { onProgress } = {}) {
       );
 
       if (error) {
+        // The provider rejects a batch whole. One unroutable address — a
+        // typo, a dead domain, one row of example.com left in a spreadsheet —
+        // and all fifty come back failed with that address's error attached to
+        // every one of them.
+        //
+        // That is worse than not batching at all: before, a bad row cost one
+        // email. So a rejected batch is retried one message at a time. The
+        // good forty-nine go out, and the one that is actually wrong is the
+        // only one reported wrong, with its own reason.
         const reason = error.message || error.name || 'Email provider rejected the batch';
-        console.error(`[mailer] batch ${i + 1}/${batches.length} rejected:`, reason);
-        results.push(...batch.map(m => ({ to: m.to, sent: false, reason })));
+        console.warn(
+          `[mailer] batch ${i + 1}/${batches.length} rejected (${reason}) - retrying individually`,
+        );
+
+        // eslint-disable-next-line no-await-in-loop
+        const retried = await sendEachPaced(batch);
+        results.push(...retried);
       } else {
         // Resend returns ids in the order they were submitted.
         const ids = Array.isArray(data?.data) ? data.data : [];

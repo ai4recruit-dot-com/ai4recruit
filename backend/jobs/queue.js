@@ -28,7 +28,16 @@
 import crypto from 'crypto';
 import { redis } from '../data/store.js';
 
-const PENDING = 'jobs:pending';
+/**
+ * The default queue.
+ *
+ * Nameable because two processes sharing one list steal from each other, and
+ * the way that shows up is nasty: run the tests while `npm run dev` is up and
+ * the dev server's worker swallows a test's job — or, far worse, a test
+ * swallows a real recruiter's five hundred invitations. Separate names, no
+ * overlap.
+ */
+export const DEFAULT_QUEUE = 'jobs:pending';
 const JOB_TTL_SECONDS = 7 * 24 * 60 * 60;   // a week is long enough to look back
 
 /** How often a worker looks for work when the queue was empty. */
@@ -55,7 +64,7 @@ const progressKey = (id) => `job:${id}:progress`;
  * The document is written before the id is pushed, so a worker can never pick
  * up an id whose job is not there yet.
  */
-export async function enqueue(type, payload, { ownerEmail = null, label = '' } = {}) {
+export async function enqueue(type, payload, { ownerEmail = null, label = '', queue = DEFAULT_QUEUE } = {}) {
   const job = {
     id: crypto.randomUUID(),
     type,
@@ -72,7 +81,7 @@ export async function enqueue(type, payload, { ownerEmail = null, label = '' } =
   };
 
   await redis.set(key(job.id), job, { ex: JOB_TTL_SECONDS });
-  await redis.lpush(PENDING, job.id);
+  await redis.lpush(queue, job.id);
   return job;
 }
 
@@ -128,10 +137,10 @@ let draining = false;
  * Exported so the tests can drive the queue a step at a time rather than
  * waiting on a timer.
  */
-export async function runNext() {
+export async function runNext(queue = DEFAULT_QUEUE) {
   let id;
   try {
-    id = await redis.rpop(PENDING);
+    id = await redis.rpop(queue);
   } catch (err) {
     console.error('[jobs] could not read the queue:', err.message);
     return false;

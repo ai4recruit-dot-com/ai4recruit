@@ -151,7 +151,7 @@ async function startFor(assessment, email) {
 
 const tenSets = (id) => ({
   id,
-  recruiterId: 'r@example.com',
+  recruiterId: 'r@northwind.co',
   position: 'Dev',
   expiresAt: null,
   setCount: 10,
@@ -167,10 +167,10 @@ const tenSets = (id) => ({
 
 // Ten candidates, one assessment, no variation asked for.
 const fixed = tenSets(`fixed-${RUN}`);
-fixed.invites = Array.from({ length: 10 }, (_, i) => ({ candidateEmail: `c${i}@example.com` }));
+fixed.invites = Array.from({ length: 10 }, (_, i) => ({ candidateEmail: `c${i}@northwind.co` }));
 for (let i = 0; i < 10; i += 1) {
   // eslint-disable-next-line no-await-in-loop
-  await startFor(fixed, `c${i}@example.com`);
+  await startFor(fixed, `c${i}@northwind.co`);
 }
 const assigned = new Set((db.assessments.get(fixed.id).sessions || []).map(s => s.setIndex));
 check('ten candidates all sit set 0',
@@ -180,10 +180,10 @@ check('ten candidates all sit set 0',
 // The same, with variation deliberately switched on.
 const varied = tenSets(`varied-${RUN}`);
 varied.varyQuestions = true;
-varied.invites = Array.from({ length: 12 }, (_, i) => ({ candidateEmail: `v${i}@example.com` }));
+varied.invites = Array.from({ length: 12 }, (_, i) => ({ candidateEmail: `v${i}@northwind.co` }));
 for (let i = 0; i < 12; i += 1) {
   // eslint-disable-next-line no-await-in-loop
-  await startFor(varied, `v${i}@example.com`);
+  await startFor(varied, `v${i}@northwind.co`);
 }
 const variedSets = new Set((db.assessments.get(varied.id).sessions || []).map(s => s.setIndex));
 check('with variation on, candidates are spread across sets',
@@ -193,8 +193,8 @@ check('with variation on, candidates are spread across sets',
 // An assessment made before the option existed carries no flag at all.
 const legacy = tenSets(`legacy-${RUN}`);
 delete legacy.varyQuestions;
-legacy.invites = [{ candidateEmail: 'old@example.com' }];
-await startFor(legacy, 'old@example.com');
+legacy.invites = [{ candidateEmail: 'old@northwind.co' }];
+await startFor(legacy, 'old@northwind.co');
 check('an assessment predating the option reads as "same for everyone"',
   db.assessments.get(legacy.id).sessions[0].setIndex === 0);
 
@@ -207,10 +207,10 @@ group('Questions - a session carrying an old random set');
 // on one assessment still answered different questions. The assessment decides
 // now, so a stale setIndex on the session changes nothing.
 const stale = tenSets(`stale-${RUN}`);
-stale.invites = [{ candidateEmail: 'stale@example.com' }];
+stale.invites = [{ candidateEmail: 'stale@northwind.co' }];
 stale.sessions = [{
   id: 'stale-session',
-  candidateEmail: 'stale@example.com',
+  candidateEmail: 'stale@northwind.co',
   candidateName: 'Stale',
   status: 'in-progress',
   setIndex: 7,                       // handed out by the old random assignment
@@ -227,7 +227,7 @@ const served = await callChain(questionsChain, makeReq({
   params: { id: stale.id, sessionId: 'stale-session', topicIndex: '0' },
   headers: {
     authorization: `Bearer ${signCandidateToken({
-      assessmentId: stale.id, sessionId: 'stale-session', email: 'stale@example.com',
+      assessmentId: stale.id, sessionId: 'stale-session', email: 'stale@northwind.co',
     })}`,
   },
 }));
@@ -240,9 +240,9 @@ check('a session still holding setIndex 7 is served set 0',
 // case it was written for.
 const staleVaried = tenSets(`stale-varied-${RUN}`);
 staleVaried.varyQuestions = true;
-staleVaried.invites = [{ candidateEmail: 'sv@example.com' }];
+staleVaried.invites = [{ candidateEmail: 'sv@northwind.co' }];
 staleVaried.sessions = [{
-  ...stale.sessions[0], id: 'sv-session', candidateEmail: 'sv@example.com',
+  ...stale.sessions[0], id: 'sv-session', candidateEmail: 'sv@northwind.co',
 }];
 db.assessments.set(staleVaried.id, staleVaried);
 
@@ -250,7 +250,7 @@ const servedVaried = await callChain(questionsChain, makeReq({
   params: { id: staleVaried.id, sessionId: 'sv-session', topicIndex: '0' },
   headers: {
     authorization: `Bearer ${signCandidateToken({
-      assessmentId: staleVaried.id, sessionId: 'sv-session', email: 'sv@example.com',
+      assessmentId: staleVaried.id, sessionId: 'sv-session', email: 'sv@northwind.co',
     })}`,
   },
 }));
@@ -284,25 +284,25 @@ check('with nothing passed it defaults to one set', byDefault[0].challengeSets.l
 group('Window - starting an attempt');
 
 const scheduled = tenSets(`sched-${RUN}`);
-scheduled.invites = [{ candidateEmail: 'early@example.com' }];
+scheduled.invites = [{ candidateEmail: 'early@northwind.co' }];
 scheduled.window = { opensAt: iso(minutes(30)), closesAt: iso(minutes(90)) };
-const tooEarly = await startFor(scheduled, 'early@example.com');
+const tooEarly = await startFor(scheduled, 'early@northwind.co');
 check('starting before the window opens is refused',
   tooEarly.status === 425 && tooEarly.body?.code === 'WINDOW_NOT_OPEN',
   `HTTP ${tooEarly.status} ${tooEarly.body?.code || ''}`);
 
 const ended = tenSets(`ended-${RUN}`);
-ended.invites = [{ candidateEmail: 'late@example.com' }];
+ended.invites = [{ candidateEmail: 'late@northwind.co' }];
 ended.window = { opensAt: iso(-minutes(120)), closesAt: iso(-minutes(60)) };
-const tooLate = await startFor(ended, 'late@example.com');
+const tooLate = await startFor(ended, 'late@northwind.co');
 check('starting after it closes is refused',
   tooLate.status === 410 && tooLate.body?.code === 'WINDOW_CLOSED',
   `HTTP ${tooLate.status} ${tooLate.body?.code || ''}`);
 
 const live = tenSets(`live-${RUN}`);
-live.invites = [{ candidateEmail: 'ontime@example.com' }];
+live.invites = [{ candidateEmail: 'ontime@northwind.co' }];
 live.window = { opensAt: iso(-minutes(5)), closesAt: iso(minutes(55)) };
-const onTime = await startFor(live, 'ontime@example.com');
+const onTime = await startFor(live, 'ontime@northwind.co');
 check('starting inside the window works', onTime.status === 201 || onTime.status === 200,
   `HTTP ${onTime.status}`);
 
@@ -310,28 +310,28 @@ check('starting inside the window works', onTime.status === 201 || onTime.status
 group('Spreadsheet - name and email are both required');
 
 const reviewed = reviewCandidateRows([
-  { name: 'Asha Menon', email: 'asha@example.com' },
-  { name: '', email: 'noname@example.com' },
+  { name: 'Asha Menon', email: 'asha@northwind.co' },
+  { name: '', email: 'noname@northwind.co' },
   { name: 'No Email', email: '' },
   { name: 'Bad Address', email: 'not-an-email' },
-  { name: 'Asha Again', email: 'ASHA@example.com' },
-  { name: 'Already In', email: 'existing@example.com' },
+  { name: 'Asha Again', email: 'ASHA@northwind.co' },
+  { name: 'Already In', email: 'existing@northwind.co' },
   { name: '', email: '' },
-  { name: 'Rahul Verma', email: 'rahul@example.com' },
-], new Set(['existing@example.com']));
+  { name: 'Rahul Verma', email: 'rahul@northwind.co' },
+], new Set(['existing@northwind.co']));
 
 check('good rows are kept', reviewed.valid.length === 2,
   reviewed.valid.map(v => v.email).join(', '));
 check('a row with no name is rejected',
-  reviewed.rejected.some(r => r.email === 'noname@example.com' && /name/i.test(r.reason)));
+  reviewed.rejected.some(r => r.email === 'noname@northwind.co' && /name/i.test(r.reason)));
 check('a row with no email is rejected',
   reviewed.rejected.some(r => r.name === 'No Email' && /email/i.test(r.reason)));
 check('a malformed address is rejected',
   reviewed.rejected.some(r => r.email === 'not-an-email'));
 check('the same address twice in one file is a duplicate, not an error',
-  reviewed.duplicates.some(r => r.email === 'asha@example.com'));
+  reviewed.duplicates.some(r => r.email === 'asha@northwind.co'));
 check('someone already invited is skipped rather than failed',
-  reviewed.duplicates.some(r => r.email === 'existing@example.com'));
+  reviewed.duplicates.some(r => r.email === 'existing@northwind.co'));
 check('a blank trailing line is ignored entirely',
   reviewed.valid.length + reviewed.rejected.length + reviewed.duplicates.length === 7);
 check('every problem row carries its line number',
@@ -340,8 +340,8 @@ check('header row counted, so the first data row is line 2',
   reviewed.valid[0]?.row === 2, `first valid row reported as line ${reviewed.valid[0]?.row}`);
 
 const alternate = reviewCandidateRows([
-  { Name: 'Capitalised Header', Email: 'caps@example.com' },
-  { candidateName: 'Api Shape', candidateEmail: 'api@example.com' },
+  { Name: 'Capitalised Header', Email: 'caps@northwind.co' },
+  { candidateName: 'Api Shape', candidateEmail: 'api@northwind.co' },
 ]);
 check('the columns are recognised however they are spelled', alternate.valid.length === 2);
 
@@ -354,13 +354,13 @@ group('Spreadsheet - the browser-side preview');
 const { reviewRows } = await import('../../frontend/src/lib/candidateSheet.js');
 
 const previewed = reviewRows([
-  { row: 2, name: 'Asha Menon', email: 'asha@example.com' },
-  { row: 3, name: '', email: 'noname@example.com' },
+  { row: 2, name: 'Asha Menon', email: 'asha@northwind.co' },
+  { row: 3, name: '', email: 'noname@northwind.co' },
   { row: 4, name: 'Bad Address', email: 'not-an-email' },
-  { row: 5, name: 'Asha Again', email: 'asha@example.com' },
-  { row: 6, name: 'Already In', email: 'existing@example.com' },
-  { row: 7, name: 'Rahul Verma', email: 'rahul@example.com' },
-], ['existing@example.com']);
+  { row: 5, name: 'Asha Again', email: 'asha@northwind.co' },
+  { row: 6, name: 'Already In', email: 'existing@northwind.co' },
+  { row: 7, name: 'Rahul Verma', email: 'rahul@northwind.co' },
+], ['existing@northwind.co']);
 
 check('good rows are ready to invite', previewed.ready.length === 2,
   previewed.ready.map(r => r.email).join(', '));
@@ -373,7 +373,7 @@ check('a ready row keeps the spreadsheet line it came from',
   previewed.ready.map(r => r.row).join(', '));
 
 check('a missing name is a problem, not a duplicate',
-  previewed.problems.some(r => r.email === 'noname@example.com'));
+  previewed.problems.some(r => r.email === 'noname@northwind.co'));
 check('a malformed address is a problem',
   previewed.problems.some(r => r.email === 'not-an-email'));
 
@@ -381,11 +381,11 @@ check('a malformed address is a problem',
 // forty already-invited people as forty errors makes a working upload look
 // broken, so they are their own group.
 check('someone already invited is a duplicate, not a problem',
-  previewed.duplicates.some(r => r.email === 'existing@example.com')
-  && !previewed.problems.some(r => r.email === 'existing@example.com'));
+  previewed.duplicates.some(r => r.email === 'existing@northwind.co')
+  && !previewed.problems.some(r => r.email === 'existing@northwind.co'));
 check('the reason says plainly that they are already invited',
-  /already invited/i.test(previewed.duplicates.find(r => r.email === 'existing@example.com')?.reason || ''),
-  previewed.duplicates.find(r => r.email === 'existing@example.com')?.reason);
+  /already invited/i.test(previewed.duplicates.find(r => r.email === 'existing@northwind.co')?.reason || ''),
+  previewed.duplicates.find(r => r.email === 'existing@northwind.co')?.reason);
 check('the same address twice in one file is also a duplicate',
   previewed.duplicates.some(r => r.name === 'Asha Again'));
 check('nothing is counted in two groups at once',
@@ -491,8 +491,8 @@ check('hasFeature reads the account, not the request',
   hasFeature({ plan: 'growth' }, 'answer-key') && !hasFeature({ plan: 'free' }, 'answer-key'));
 
 // The middleware itself, on an account the store will answer for.
-const freeUser = { email: 'free@example.com', plan: 'free', name: 'Free' };
-const growthUser = { email: 'growth@example.com', plan: 'growth', name: 'Growth' };
+const freeUser = { email: 'free@northwind.co', plan: 'free', name: 'Free' };
+const growthUser = { email: 'growth@northwind.co', plan: 'growth', name: 'Growth' };
 db.users.set(freeUser.email, freeUser);
 db.users.set(growthUser.email, growthUser);
 
@@ -622,7 +622,7 @@ group('Answer key - the endpoint');
 const recruiter = (await import('../routes/recruiter.js')).default;
 const keyChain = chainOf(recruiter, 'get', '/:id/answer-key');
 
-const keyOwner = { email: 'keyowner@example.com', plan: 'growth', name: 'Key Owner' };
+const keyOwner = { email: 'keyowner@northwind.co', plan: 'growth', name: 'Key Owner' };
 db.users.set(keyOwner.email, keyOwner);
 
 const codeAssessment = {
@@ -1251,6 +1251,11 @@ check('an office network gets several trials before it stops',
 group('Scale - bulk sends are queued, not inline');
 
 const { enqueue, register: registerJob, runNext, getJob } = await import('../jobs/queue.js');
+// Its own queue. The shared one is drained by whatever else is running -
+// another test run, or a dev server's worker - and a stolen job makes this
+// suite fail for a reason that has nothing to do with the code.
+const TEST_QUEUE = `jobs:test:${RUN}`;
+cleanup.push(TEST_QUEUE);
 const { BATCH_SIZE } = await import('../services/mailer.js');
 
 check('emails go out fifty at a time', BATCH_SIZE === 50, String(BATCH_SIZE));
@@ -1280,8 +1285,12 @@ check('neither route loops over recipients any more',
   && !/for \(const session of chosen\) \{/.test(recruiterNow));
 check('a single invite still sends immediately - one email needs no worker',
   /await sendEmail\(\{\s*\n\s*to: invite\.candidateEmail/.test(recruiterNow));
+// Under the assessment, because that is where the app asks for it. This
+// assertion was pinned to '/jobs/:jobId' and passed while the endpoint was
+// unreachable - the route existed, just not at the address anyone dialled.
+// tests/routes.test.mjs now checks both sides against each other.
 check('there is a way to watch a queued send',
-  /router\.get\('\/jobs\/:jobId'/.test(recruiterNow));
+  /router\.get\('\/:id\/jobs\/:jobId'/.test(recruiterNow));
 check('one recruiter cannot read another recruiter\'s recipient list',
   /job\.ownerEmail !== req\.user\.email/.test(recruiterNow));
 
@@ -1294,13 +1303,13 @@ registerJob('__test_echo__', async (payload, ctx) => {
   return { seen: payload.n };
 });
 
-const queued = await enqueue('__test_echo__', { n: 7 }, { ownerEmail: 'owner@example.com' });
+const queued = await enqueue('__test_echo__', { n: 7 }, { ownerEmail: 'owner@northwind.co', queue: TEST_QUEUE });
 jobKeys.push(`job:${queued.id}`, `job:${queued.id}:progress`);
 cleanup.push(...jobKeys);
 
 check('a job is written before it is queued', queued.status === 'queued' && !!queued.id);
 
-const foundWork = await runNext();
+const foundWork = await runNext(TEST_QUEUE);
 const ranJob = await getJob(queued.id);
 
 check('the worker picks it up and runs it', foundWork && ranJob.status === 'done',
@@ -1326,7 +1335,73 @@ check('an unknown job type fails loudly rather than vanishing',
 check('a failed job is not retried behind the recruiter\'s back',
   /Retrying a half-finished send would email the people who already got/.test(queueSrc));
 
-check('the queue is empty again', (await runNext()) === false);
+check('the queue is empty again', (await runNext(TEST_QUEUE)) === false);
+
+/* ══ One bad address must not sink the batch ═════════════════════════ */
+group('Scale - a rejected batch retries one at a time');
+
+// The regression this locks down, which shipped and a recruiter hit: the
+// provider rejects a batch whole, and every one of the fifty came back failed
+// carrying the bad address's error. Four invitations reported as four
+// failures when only two addresses were actually wrong - and the two real
+// ones never went out at all. That is worse than not batching.
+check('a rejected batch is retried individually rather than all marked failed',
+  /retrying individually/.test(mailerSrc) && /await sendEachPaced\(batch\)/.test(mailerSrc));
+check('the old whole-batch failure is gone',
+  !/results\.push\(\.\.\.batch\.map\(m => \(\{ to: m\.to, sent: false, reason \}\)\)\)/.test(mailerSrc));
+
+const { isUndeliverableDomain, UNDELIVERABLE_REASON } =
+  await import('../domain/assessment/candidateRows.js');
+
+// Addresses that are shaped correctly and can never receive mail. They pass
+// every syntax check and fail at the provider, which is the worst place to
+// find out - so they are refused at upload, where the row can still be fixed.
+for (const bad of [
+  'a@example.com', 'b@example.org', 'c@test.invalid',
+  'd@sub.example', 'f@localhost', 'g@anything.invalid',
+]) {
+  check(`${bad} is refused before anything is sent`, isUndeliverableDomain(bad));
+}
+// Plausible-looking placeholders are NOT blocked: company.com and
+// yourcompany.com are really registered, and refusing one would turn away a
+// genuine candidate whose employer happens to own it.
+for (const good of ['asha@gmail.com', 'hr@ai4sees.com', 'a.b@my-company.co.in', 'x@yourcompany.com']) {
+  check(`${good} is allowed through`, !isUndeliverableDomain(good));
+}
+
+check('the reason says what to do, not just that it failed',
+  /reserved for examples/i.test(UNDELIVERABLE_REASON) && /real address/i.test(UNDELIVERABLE_REASON),
+  UNDELIVERABLE_REASON);
+
+// Both halves check the same rule, so the preview cannot promise a send the
+// server will refuse. They are separate files because the two apps do not
+// import from each other.
+const sheetSrc = (await import('node:fs')).readFileSync(
+  new URL('../../frontend/src/lib/candidateSheet.js', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+const rowsSrc = (await import('node:fs')).readFileSync(
+  new URL('../domain/assessment/candidateRows.js', import.meta.url), 'utf8',
+).replace(/\r\n/g, '\n');
+
+const domainsFrom = (src) => {
+  const block = src.slice(src.indexOf('UNDELIVERABLE_DOMAINS = new Set(['));
+  return [...block.slice(0, block.indexOf(']')).matchAll(/'([^']+)'/g)].map(m => m[1]).sort();
+};
+check('the browser and the server refuse the same domains',
+  domainsFrom(sheetSrc).join() === domainsFrom(rowsSrc).join(),
+  `${domainsFrom(sheetSrc).length} vs ${domainsFrom(rowsSrc).length}`);
+check('the preview applies the rule too',
+  /isUndeliverableDomain\(r\.email\)/.test(sheetSrc));
+
+// The template was the source of the example.com rows in the first place.
+// The template uses the reserved domain deliberately: uploading it unedited
+// is then refused at the door, with a reason that says what to do, rather
+// than failing at the provider after the recruiter thought it had worked.
+const templateBlock = sheetSrc.slice(sheetSrc.indexOf('downloadTemplate'));
+check('the template uses the reserved domain, so an unedited upload is refused',
+  /@example\.com/.test(templateBlock) && isUndeliverableDomain('x@example.com'));
+check('and not a placeholder that is really somebody else\'s registered domain',
+  !/@(yourcompany|company|mycompany|email)\.com/.test(templateBlock));
 
 /* ══ Concurrent writes cannot lose each other ════════════════════════ */
 group('Scale - the lock holds');
@@ -1366,7 +1441,7 @@ group('Reports - rendering for email');
 
 const reportAssessment = { position: 'Backend Engineer', passingScore: 60, topics: [{ name: 'Node', type: 'mcq' }] };
 const reportSession = {
-  id: 's1', candidateName: 'Asha Menon', candidateEmail: 'asha@example.com',
+  id: 's1', candidateName: 'Asha Menon', candidateEmail: 'asha@northwind.co',
   status: 'completed', completedAt: new Date().toISOString(),
   totalScore: 7, totalPossible: 10,
   topicResults: [{ topicIndex: 0, topicName: 'Node', type: 'mcq', score: 7, total: 10, results: [] }],

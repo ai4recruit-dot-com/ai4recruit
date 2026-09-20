@@ -90,6 +90,38 @@ export async function parseCandidateFile(file) {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
 /**
+ * Domains reserved by the RFCs for documentation and testing.
+ *
+ * Nothing can ever be delivered to any of them — that is what reserving them
+ * is for. They are shaped like real addresses, so they pass every syntax check
+ * and only fail at the provider, which rejects the whole send and tells the
+ * recruiter their list is wrong without saying which row.
+ *
+ * Mirrors UNDELIVERABLE_DOMAINS in backend/domain/assessment/candidateRows.js.
+ * Duplicated rather than shared because the two halves of this app do not
+ * import from each other; the server checks it again either way, and the test
+ * suite asserts the two lists agree.
+ */
+const UNDELIVERABLE_DOMAINS = new Set([
+  // RFC 2606 and RFC 6761 set these aside so that nothing can ever be
+  // delivered to them. That is the whole list - domains like company.com or
+  // email.com look like placeholders but are really registered, and refusing
+  // one would turn away a genuine candidate.
+  'example.com', 'example.org', 'example.net', 'example.edu',
+  'localhost', 'invalid',
+]);
+
+export function isUndeliverableDomain(email) {
+  const domain = String(email || '').trim().toLowerCase().split('@').pop();
+  if (!domain) return false;
+  return UNDELIVERABLE_DOMAINS.has(domain)
+    || /\.(test|invalid|example|localhost)$/.test(domain);
+}
+
+export const UNDELIVERABLE_REASON =
+  'That domain cannot receive email — it is reserved for examples. Use a real address.';
+
+/**
  * Splits parsed rows three ways, matching the checks the server will apply so
  * the preview does not promise more than it delivers.
  *
@@ -114,6 +146,7 @@ export function reviewRows(rows, alreadyInvited = []) {
     if (!r.name) { problems.push({ ...r, reason: 'Name is missing' }); continue; }
     if (!r.email) { problems.push({ ...r, reason: 'Email is missing' }); continue; }
     if (!EMAIL_RE.test(r.email)) { problems.push({ ...r, reason: 'Not a valid email address' }); continue; }
+    if (isUndeliverableDomain(r.email)) { problems.push({ ...r, reason: UNDELIVERABLE_REASON }); continue; }
     if (seen.has(r.email)) { duplicates.push({ ...r, reason: 'Listed twice in this file' }); continue; }
     if (existing.has(r.email)) {
       duplicates.push({ ...r, reason: 'Already invited to this assessment' });
@@ -131,8 +164,17 @@ export async function downloadTemplate() {
   const XLSX = await loadXlsx();
   const sheet = XLSX.utils.aoa_to_sheet([
     ['name', 'email'],
-    ['Asha Menon', 'asha.menon@example.com'],
-    ['Rahul Verma', 'rahul.verma@example.com'],
+    // example.com on purpose. It is the domain the RFCs reserve for exactly
+    // this, and it is the one address the validation above refuses by name —
+    // so a recruiter who uploads the template without editing it is told
+    // "that domain cannot receive email, use a real address" at upload,
+    // instead of watching two invitations fail at the provider afterwards.
+    //
+    // A plausible-looking placeholder like yourcompany.com would be worse:
+    // that domain is really registered, so it would pass every check and try
+    // to deliver to somebody else's mail server.
+    ['Replace this row', 'first.candidate@example.com'],
+    ['And this one', 'second.candidate@example.com'],
   ]);
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, 'Candidates');
