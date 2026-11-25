@@ -1,0 +1,583 @@
+import { Router } from 'express';
+import { v4 as uuidv4 } from 'uuid';
+import PDFDocument from 'pdfkit';
+import { store } from '../data/store.js';
+import { requireAuth } from '../middleware/auth.js';
+import { isOwningRecruiter } from '../domain/identity/viewerRole.js';
+import { pdfSafe } from '../domain/billing/invoice.js';
+import { sendEmail, emailShell, button } from '../services/mailer.js';
+import { escapeHtml } from '../shared/validate.js';
+import { rateLimit } from '../middleware/rateLimit.js';
+import {
+  offerScope, hashOtp, generateOtp, hashesMatch, deliverableAddress, isOfferVerified,
+  OTP_TTL_SECONDS, VERIFIED_TTL_SECONDS, MAX_OTP_ATTEMPTS,
+} from '../domain/identity/offerIdentity.js';
+import { primaryFrontendUrl } from '../config/env.js';
+import { smartLink } from '../config/appLinks.js';
+
+const router = Router();
+const FRONTEND_URL = primaryFrontendUrl;
+
+// ── Recruiter: list offers ──
+router.get('/', requireAuth, async (req, res) => {
+  try {
+    const offers = await store.getOffers(req.user.email);
+    res.json(offers);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch offers' });
+  }
+});
+
+// ── Recruiter: create & send an offer ──
+router.post('/', requireAuth, async (req, res) => {
+  try {
+    const {
+      candidateName, candidateEmail, position,
+      salary, startDate, location, employmentType, customMessage,
+      assessmentId,
+    } = req.body;
+
+    if (!candidateName || !candidateEmail || !position) {
+      return res.status(400).json({ error: 'candidateName, candidateEmail and position are required' });
+    }
+
+    const offer = {
+      id: uuidv4(),
+      recruiterId: req.user.email,
+      recruiterName: req.user.name,
+      companyName: req.body.companyName || req.user.name,
+      candidateName: candidateName.trim(),
+      candidateEmail: candidateEmail.trim().toLowerCase(),
+      position,
+      salary: salary || '',
+      startDate: startDate || '',
+      location: location || '',
+      employmentType: employmentType || 'Full-time',
+      customMessage: customMessage || '',
+      assessmentId: assessmentId || null,
+      status: 'sent', // sent | signed | declined
+      createdAt: new Date().toISOString(),
+      signature: null, // { type: 'draw'|'type', value, signedAt, ip }
+    };
+
+    await store.saveOffer(offer);
+
+    // Offered through the smart link so a candidate on a phone gets the app if
+    // they have it; identical to the plain URL when deep links are switched off.
+    const webLink = `${FRONTEND_URL}/offer/${offer.id}`;
+    const link = smartLink(`/offer/${offer.id}`);
+    const emailResult = await sendEmail({
+      to: offer.candidateEmail,
+      subject: `Your job offer - ${offer.position}`,
+      // Every interpolated value here is typed by a recruiter and none of it
+      // was escaped, so a candidate name of `<script>…</script>` - or simply a
+      // company called "Smith & Sons" - went into the HTML raw. The first is an
+      // injection path into an inbox, the second silently mangles the layout.
+      // escapeHtml is used for exactly this everywhere else in the codebase;
+      // these three routes were the ones that missed it.
+      html: emailShell(`
+        <h2 style="margin-top:0">🎉 You've received a job offer!</h2>
+        <p>Hi ${escapeHtml(offer.candidateName)},</p>
+        <p>Congratulations! <strong>${escapeHtml(offer.recruiterName)}</strong> has extended you an offer for the <strong>${escapeHtml(offer.position)}</strong> role.</p>
+        <p>Review the full offer letter and sign it directly in your candidate portal:</p>
+        ${button(link, 'Review & Sign Offer →')}
+        <p style="color:#6b7280;font-size:13px">Or paste this link into your browser:<br>${escapeHtml(webLink)}</p>
+      `),
+    });
+
+    res.status(201).json({
+      id: offer.id,
+      offerLink: webLink,
+      emailSent: emailResult.sent,
+      emailReason: emailResult.reason || null,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to create offer' });
+  }
+});
+
+// ── Recruiter: single offer (for status polling) ──
+router.get('/:id', requireAuth, async (req, res) => {
+  try {
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+    if (offer.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+    res.json(offer);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch offer' });
+  }
+});
+
+export default router;
+
+// ─────────────────────────────────────────────────────────────
+// PUBLIC candidate-facing offer routes (no auth - token is the id)
+// ─────────────────────────────────────────────────────────────
+export const publicOfferRouter = Router();
+
+function sanitizeForCandidate(offer) {
+  return {
+    id: offer.id,
+    companyName: offer.companyName,
+    recruiterName: offer.recruiterName,
+    candidateName: offer.candidateName,
+    candidateEmail: offer.candidateEmail,
+    position: offer.position,
+    salary: offer.salary,
+    startDate: offer.startDate,
+    location: offer.location,
+    employmentType: offer.employmentType,
+    customMessage: offer.customMessage,
+    status: offer.status,
+    createdAt: offer.createdAt,
+    signature: offer.signature ? { signedAt: offer.signature.signedAt, type: offer.signature.type } : null,
+  };
+}
+
+// Candidate: view offer
+publicOfferRouter.get('/:id', async (req, res) => {
+  try {
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+    res.json(sanitizeForCandidate(offer));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch offer' });
+  }
+});
+
+// Codes are cheap to request and expensive to receive, so both the asking and
+// the guessing are capped. Keyed by offer id as well as IP: one candidate on a
+// shared corporate NAT must not lock out another.
+const offerOtpRequestLimiter = rateLimit({
+  name: 'offer-otp-req',
+  max: 5,
+  windowSeconds: 15 * 60,
+  keyFn: (req) => `${req.params.id}:${req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown'}`,
+});
+const offerOtpVerifyLimiter = rateLimit({
+  name: 'offer-otp-verify',
+  max: 10,
+  windowSeconds: 15 * 60,
+  keyFn: (req) => `${req.params.id}:${req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown'}`,
+});
+
+/**
+ * Candidate: ask for a code.
+ *
+ * The code is always delivered to the address stored on the offer, never to
+ * one supplied here - otherwise this endpoint would forward an offer to any
+ * address a stranger typed. The response is identical whether the claimed
+ * address matched or not, so it cannot be used to discover who an offer
+ * belongs to.
+ */
+publicOfferRouter.post('/:id/otp/request', offerOtpRequestLimiter, async (req, res) => {
+  try {
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    const to = deliverableAddress(offer, req.body?.candidateEmail);
+
+    // Only do real work on a match, but answer the same either way.
+    if (to) {
+      const code = generateOtp();
+      await store.saveOtp(to, offerScope(offer.id), hashOtp(offer.id, to, code), OTP_TTL_SECONDS);
+
+      await sendEmail({
+        to,
+        subject: `Your verification code - ${offer.position}`,
+        html: emailShell(`
+          <h2 style="margin-top:0">Verify it is you</h2>
+          <p>Use this code to sign your offer for <strong>${escapeHtml(offer.position)}</strong>:</p>
+          <p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:18px 0">${code}</p>
+          <p style="color:#6b7280;font-size:13px">
+            It expires in 10 minutes and can be used once. If you did not ask for it, ignore this email -
+            nothing has been signed.
+          </p>
+        `),
+      }).catch(err => console.error('[offer] code email failed:', err.message));
+    }
+
+    res.json({
+      sent: true,
+      message: 'If that address matches this offer, a code is on its way.',
+      expiresInSeconds: OTP_TTL_SECONDS,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not send a verification code' });
+  }
+});
+
+/** Candidate: present the code. */
+publicOfferRouter.post('/:id/otp/verify', offerOtpVerifyLimiter, async (req, res) => {
+  try {
+    const { candidateEmail, code } = req.body || {};
+    if (!candidateEmail || !code) {
+      return res.status(400).json({ error: 'candidateEmail and code are required' });
+    }
+
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    const email = deliverableAddress(offer, candidateEmail);
+    // A wrong address gets the same answer as a wrong code, so neither reveals
+    // which of the two was wrong.
+    if (!email) {
+      return res.status(400).json({ verified: false, error: 'That code is not valid. Request a new one.' });
+    }
+
+    const record = await store.getOtp(email, offerScope(offer.id));
+    if (!record) {
+      return res.status(400).json({ verified: false, error: 'That code has expired. Request a new one.' });
+    }
+
+    // A six-digit code with unlimited guesses falls in seconds, so the attempts
+    // on one issued code are capped on top of the per-IP limit above.
+    if ((record.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+      await store.clearOtp(email, offerScope(offer.id));
+      return res.status(429).json({
+        verified: false,
+        error: 'Too many incorrect attempts. Request a new code.',
+      });
+    }
+
+    if (!hashesMatch(record.codeHash, hashOtp(offer.id, email, String(code).trim()))) {
+      await store.bumpOtpAttempts(email, offerScope(offer.id));
+      return res.status(401).json({ verified: false, error: 'That code is not correct.' });
+    }
+
+    await store.clearOtp(email, offerScope(offer.id));
+    await store.markVerified(email, offerScope(offer.id), VERIFIED_TTL_SECONDS);
+
+    res.json({ verified: true, expiresInSeconds: VERIFIED_TTL_SECONDS });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not verify that code' });
+  }
+});
+
+// Candidate: sign offer
+publicOfferRouter.post('/:id/sign', async (req, res) => {
+  try {
+    const { signatureType, signatureValue, fullName } = req.body;
+    if (!signatureValue || !fullName) {
+      return res.status(400).json({ error: 'fullName and signatureValue are required' });
+    }
+
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    // The recruiter holds this link too - they created it - and nothing here
+    // stopped them signing on the candidate's behalf. The signature record
+    // stamps a name, a timestamp and an IP, so a recruiter-signed offer was
+    // indistinguishable from a real one.
+    //
+    // A candidate cannot be identified positively (they have no account, which
+    // is the point of a public link), but the recruiter can, because they
+    // carry a session token. So the check runs the only way round that works:
+    // recognise the recruiter and refuse them.
+    if (isOwningRecruiter(req, offer.recruiterId)) {
+      return res.status(403).json({
+        error: 'An offer can only be signed by the candidate it was sent to. '
+          + 'You are signed in as the recruiter who created it.',
+        code: 'RECRUITER_CANNOT_SIGN',
+      });
+    }
+
+
+    // Knowing the link is not the same as being the candidate.
+    //
+    // The link is a fine credential for READING an offer - that is the bargain
+    // every e-signature product makes, and the candidate has no account. It is
+    // not enough to sign one: the record stamps a name, a timestamp and an
+    // IP, so a forwarded or guessed link could produce a signature nobody could
+    // tell from the real thing.
+    //
+    // The proof is the same one the assessment flow already asks for - a code
+    // sent to the address the offer was issued to. See lib/offerIdentity.js.
+    if (!(await isOfferVerified(offer))) {
+      return res.status(403).json({
+        error: 'Verify your email before you sign this offer. '
+          + 'Request a code and enter it to confirm it is you.',
+        code: 'IDENTITY_NOT_VERIFIED',
+        verifyEndpoint: `/api/offers/${offer.id}/otp/request`,
+      });
+    }
+
+    if (offer.status === 'signed') return res.status(409).json({ error: 'This offer has already been signed' });
+    if (offer.status === 'declined') return res.status(409).json({ error: 'This offer was declined' });
+
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+
+    const updated = await store.updateOffer(req.params.id, (o) => {
+      o.status = 'signed';
+      o.signature = {
+        type: signatureType === 'draw' ? 'draw' : 'type',
+        value: signatureValue,   // typed name or data-URL of drawn signature
+        fullName: fullName.trim(),
+        signedAt: new Date().toISOString(),
+        ip,
+      };
+    });
+
+    // Notify recruiter
+    await sendEmail({
+      to: offer.recruiterId,
+      subject: `✅ ${offer.candidateName} signed the offer - ${offer.position}`,
+      html: emailShell(`
+        <h2 style="margin-top:0">Offer signed</h2>
+        <p><strong>${escapeHtml(offer.candidateName)}</strong> has accepted and signed the offer for <strong>${escapeHtml(offer.position)}</strong>.</p>
+        <p style="color:#6b7280;font-size:13px">Signed at ${new Date(updated.signature.signedAt).toLocaleString()}.</p>
+      `),
+    });
+
+    res.json({ status: 'signed', signedAt: updated.signature.signedAt });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to sign offer' });
+  }
+});
+
+// Candidate: decline offer
+publicOfferRouter.post('/:id/decline', async (req, res) => {
+  try {
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    // Declining is the candidate's decision too. A recruiter who wants to
+    // withdraw an offer should do that from their own side, not by recording a
+    // refusal the candidate never made.
+    if (isOwningRecruiter(req, offer.recruiterId)) {
+      return res.status(403).json({
+        error: 'Only the candidate can decline this offer. '
+          + 'You are signed in as the recruiter who created it.',
+        code: 'RECRUITER_CANNOT_DECLINE',
+      });
+    }
+
+
+    // Knowing the link is not the same as being the candidate.
+    //
+    // The link is a fine credential for READING an offer - that is the bargain
+    // every e-signature product makes, and the candidate has no account. It is
+    // not enough to decline one: the record stamps a name, a timestamp and an
+    // IP, so a forwarded or guessed link could produce a signature nobody could
+    // tell from the real thing.
+    //
+    // The proof is the same one the assessment flow already asks for - a code
+    // sent to the address the offer was issued to. See lib/offerIdentity.js.
+    if (!(await isOfferVerified(offer))) {
+      return res.status(403).json({
+        error: 'Verify your email before you decline this offer. '
+          + 'Request a code and enter it to confirm it is you.',
+        code: 'IDENTITY_NOT_VERIFIED',
+        verifyEndpoint: `/api/offers/${offer.id}/otp/request`,
+      });
+    }
+
+    if (offer.status === 'signed') return res.status(409).json({ error: 'This offer has already been signed' });
+
+    // TC-046: declining twice used to succeed silently, overwriting the first
+    // timestamp. A terminal state is terminal in both directions.
+    if (offer.status === 'declined') {
+      return res.status(409).json({ error: 'This offer was already declined' });
+    }
+
+    const updated = await store.updateOffer(req.params.id, (o) => {
+      o.status = 'declined';
+      o.declinedAt = new Date().toISOString();
+    });
+
+    await sendEmail({
+      to: offer.recruiterId,
+      subject: `${offer.candidateName} declined the offer - ${offer.position}`,
+      html: emailShell(`
+        <h2 style="margin-top:0">Offer declined</h2>
+        <p><strong>${escapeHtml(offer.candidateName)}</strong> has declined the offer for <strong>${escapeHtml(offer.position)}</strong>.</p>
+      `),
+    });
+
+    res.json({ status: 'declined', declinedAt: updated.declinedAt });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to decline offer' });
+  }
+});
+
+// Signed offer letter as PDF (accessible by candidate or recruiter via id)
+publicOfferRouter.get('/:id/document.pdf', async (req, res) => {
+  try {
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    /*
+     * Laid out with an explicit cursor.
+     *
+     * The previous version had the same three faults as the candidate report,
+     * and they produced exactly the overlap in the signature block:
+     *
+     *   · `const sigY = doc.y - 55` - a shape does not move the cursor, so the
+     *     signature was drawn 55 points ABOVE the line it belonged on, printing
+     *     over "Candidate signature".
+     *   · after positioning that text absolutely, `doc.y + 6` read the cursor
+     *     from wherever the signature ended, so "Signed by …" landed on top of
+     *     "Electronic signature recorded".
+     *   · the footer at y=790 sat past the bottom margin (842 − 60 = 782),
+     *     which made PDFKit open a second page carrying nothing but that line.
+     */
+    const M = 60;                              // margin
+    const RIGHT = 595 - M;                     // 535
+    const WIDTH = RIGHT - M;                   // 475
+    const FOOT_Y = 842 - M - 14;               // inside the margin, not past it
+    const CONTENT_BOTTOM = FOOT_Y - 12;
+
+    const doc = new PDFDocument({ margin: M, size: 'A4', bufferPages: true });
+    res.setHeader('Content-Type', 'application/pdf');
+    // A missing candidate name used to throw here rather than 500 politely.
+    const fileName = String(offer.candidateName || 'candidate').replace(/\s+/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename="offer-${fileName}.pdf"`);
+    doc.pipe(res);
+
+    let y = M;
+
+    /* ── Masthead ── */
+    doc.fontSize(22).font('Helvetica-Bold').fillColor('#111827')
+      .text(pdfSafe(offer.companyName || 'AI4RECRUIT'), M, y, { width: WIDTH, lineBreak: false });
+    y += 28;
+    doc.fontSize(10).font('Helvetica').fillColor('#6b7280')
+      .text('Offer of Employment', M, y, { width: WIDTH, lineBreak: false });
+    y += 20;
+    doc.moveTo(M, y).lineTo(RIGHT, y).stroke('#e5e7eb');
+    y += 26;
+
+    /** Draws a wrapping paragraph and advances the cursor past it. */
+    const para = (text, opts = {}) => {
+      const {
+        size = 11, font = 'Helvetica', colour = '#111827', indent = 0, gap = 0,
+      } = opts;
+      const content = pdfSafe(text);
+      const width = WIDTH - indent;
+      doc.fontSize(size).font(font).fillColor(colour);
+      const h = doc.heightOfString(content, { width });
+      if (y + h > CONTENT_BOTTOM) { doc.addPage(); y = M; }
+      doc.text(content, M + indent, y, { width });
+      y += h + gap;
+    };
+
+    /* ── Letter ── */
+    para(new Date(offer.createdAt).toLocaleDateString('en-GB', {
+      year: 'numeric', month: 'long', day: 'numeric',
+    }), { gap: 16 });
+
+    para(`Dear ${offer.candidateName || 'Candidate'},`, { gap: 10 });
+
+    para(
+      `We are delighted to offer you the position of ${offer.position} at ${offer.companyName}. `
+      + 'The details of your offer are as follows:',
+      { gap: 16 },
+    );
+
+    /* ── Terms ──
+       Two aligned columns rather than `continued: true`, which leaves the
+       cursor mid-line and made the value run into the next label. */
+    const LABEL_W = 130;
+    for (const [label, value] of [
+      ['Position', offer.position],
+      ['Employment type', offer.employmentType],
+      ['Compensation', offer.salary],
+      ['Start date', offer.startDate],
+      ['Location', offer.location],
+    ]) {
+      const text = pdfSafe(String(value ?? '-') || '-');
+      doc.fontSize(11).font('Helvetica');
+      const h = Math.max(16, doc.heightOfString(text, { width: WIDTH - LABEL_W }));
+      if (y + h > CONTENT_BOTTOM) { doc.addPage(); y = M; }
+
+      doc.font('Helvetica-Bold').fillColor('#374151')
+        .text(`${label}`, M, y, { width: LABEL_W - 10, lineBreak: false });
+      doc.font('Helvetica').fillColor('#111827')
+        .text(text, M + LABEL_W, y, { width: WIDTH - LABEL_W });
+      y += h + 4;
+    }
+
+    if (offer.customMessage) {
+      y += 12;
+      para(offer.customMessage, { colour: '#374151' });
+    }
+
+    /* ── Sign-off ── */
+    y += 24;
+    para('Sincerely,', { gap: 6 });
+    para(offer.recruiterName || '', { font: 'Helvetica-Bold', gap: 2 });
+    para(offer.companyName || '', { size: 10, colour: '#6b7280' });
+
+    /* ── Signature block ──
+       Reserved as a fixed-height box with a known top, so nothing inside it
+       depends on where the previous text happened to end. */
+    const SIG_H = 96;
+    y += 30;
+    if (y + SIG_H > CONTENT_BOTTOM) { doc.addPage(); y = M; }
+    const sigTop = y;
+
+    if (offer.status === 'signed' && offer.signature) {
+      // The mark sits above the rule; the rule is at a fixed offset from the
+      // block's top rather than from the cursor.
+      const ruleY = sigTop + 48;
+
+      if (offer.signature.type === 'draw' && String(offer.signature.value).startsWith('data:image')) {
+        try {
+          const b64 = String(offer.signature.value).split(',')[1];
+          doc.image(Buffer.from(b64, 'base64'), M + 5, sigTop, { fit: [200, 44] });
+        } catch { /* a corrupt data URL must not cost the whole letter */ }
+      } else {
+        doc.fontSize(20).font('Helvetica-Oblique').fillColor('#111827')
+          .text(pdfSafe(offer.signature.value || ''), M + 5, sigTop + 14, {
+            width: 235, lineBreak: false,
+          });
+      }
+
+      doc.moveTo(M, ruleY).lineTo(M + 240, ruleY).stroke('#9ca3af');
+
+      doc.fontSize(9).font('Helvetica').fillColor('#6b7280')
+        .text('Candidate signature', M, ruleY + 6, { width: 240, lineBreak: false });
+
+      doc.fontSize(9).font('Helvetica').fillColor('#16a34a')
+        .text(
+          pdfSafe(`Signed by ${offer.signature.fullName} on `
+            + `${new Date(offer.signature.signedAt).toLocaleString('en-GB')}`),
+          M, ruleY + 22, { width: WIDTH, lineBreak: false },
+        );
+
+      doc.fillColor('#9ca3af')
+        .text(
+          pdfSafe(`Electronic signature recorded  ·  IP ${offer.signature.ip || 'unknown'}`),
+          M, ruleY + 36, { width: WIDTH, lineBreak: false },
+        );
+    } else {
+      const ruleY = sigTop + 48;
+      doc.moveTo(M, ruleY).lineTo(M + 240, ruleY).stroke('#9ca3af');
+      doc.fontSize(9).font('Helvetica').fillColor('#6b7280')
+        .text('Candidate signature', M, ruleY + 6, { width: 240, lineBreak: false });
+      doc.fillColor('#9ca3af')
+        .text('(Awaiting candidate signature)', M, ruleY + 22, { width: WIDTH, lineBreak: false });
+    }
+
+    /* ── Footer, on every page, inside the margin ── */
+    const footer = `Generated by AI4RECRUIT  ·  ${new Date().toLocaleDateString('en-GB')}`;
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i += 1) {
+      doc.switchToPage(i);
+      doc.fontSize(8).font('Helvetica').fillColor('#9ca3af')
+        .text(footer, M, FOOT_Y, { width: WIDTH, align: 'center', lineBreak: false });
+    }
+
+    doc.end();
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) res.status(500).json({ error: 'Failed to generate offer PDF' });
+  }
+});

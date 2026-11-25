@@ -1,0 +1,28 @@
+{
+  "name": "ai4recruit",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Technical hiring assessments you can defend",
+  "scripts": {
+    "install:all": "cd backend && npm install && cd ../frontend && npm install",
+    "dev": "node scripts/dev.mjs",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "cd frontend && npm run build",
+    "start": "cd backend && npm start",
+    "seed:test-accounts": "cd backend && npm run seed:test-accounts",
+    "test:security": "cd backend && npm run test:security",
+    "test:ui": "cd frontend && npm run test:ui",
+    "test:integrity": "cd backend && npm run test:integrity",
+    "test": "cd backend && npm test && cd ../frontend && npm run test:ui",
+    "test:features": "cd backend && npm run test:features",
+    "test:report": "cd backend && npm run test:report",
+    "docs": "cd backend && node scripts/buildDocs.mjs",
+    "jd:samples": "cd backend && npm run jd:samples",
+    "test:routes": "cd backend && npm run test:routes",
+    "db:backup": "cd backend && npm run db:backup --",
+    "db:restore": "cd backend && npm run db:restore --",
+    "db:prune": "cd backend && npm run db:prune --"
+  }
+}
