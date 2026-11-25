@@ -529,11 +529,14 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
         // Already sent once, and the recruiter pressed it again anyway.
         resend: !!session.reportSentAt,
       });
-      if (res.sent) {
-        toast.success(`Report emailed to ${session.candidateEmail}.`);
+      // The server queues the email and answers 202 { jobId, queued } - there
+      // is no `sent` flag, so checking for one reported every success as a
+      // failure even though the candidate got the mail.
+      if (res.queued || res.jobId) {
+        toast.success(`Report is on its way to ${session.candidateEmail}.`);
         onChanged?.();
       } else {
-        toast.error(res.results?.[0]?.reason || 'That report could not be emailed.');
+        toast.error(res.error || 'That report could not be emailed.');
       }
     } catch (err) {
       toast.error(errorMessage(err, 'That report could not be emailed.'));

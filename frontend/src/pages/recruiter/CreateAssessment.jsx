@@ -182,9 +182,6 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
                 className="input"
               />
             </div>
-            <p className="text-xs text-violet-600 bg-violet-50 px-3 py-2 rounded-lg border border-violet-100">
-              Coding challenges are auto-selected from our curated bank for this skill.
-            </p>
           </div>
         ) : (
           <>
