@@ -12,7 +12,10 @@
     "test:features": "node tests/features.test.mjs",
     "test:report": "node tests/report.test.mjs",
     "jd:samples": "node scripts/sampleJds.mjs",
-    "test:routes": "node tests/routes.test.mjs"
+    "test:routes": "node tests/routes.test.mjs",
+    "db:backup": "node scripts/dbBackup.js",
+    "db:restore": "node scripts/dbRestore.js",
+    "db:prune": "node scripts/dbPruneTestData.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",

@@ -66,7 +66,11 @@ export default function AdminShell({ title, description, actions, children }) {
   const location = useLocation();
   const navigate = useNavigate();
   const admin = getAdmin();
-  const [state, setState] = useState(() => (isAdminSignedIn() ? 'checking' : 'anonymous'));
+  // Always start in 'checking': with no stored session verifyAdminSession()
+  // resolves false at once and the effect below sends the visitor to
+  // /admin/login. Starting in 'anonymous' skipped that effect, so /admin with
+  // no session sat on the loading screen forever instead of redirecting.
+  const [state, setState] = useState('checking');
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Declared before the early return below, because hooks cannot be

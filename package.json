@@ -20,6 +20,9 @@
     "test:report": "cd backend && npm run test:report",
     "docs": "cd backend && node scripts/buildDocs.mjs",
     "jd:samples": "cd backend && npm run jd:samples",
-    "test:routes": "cd backend && npm run test:routes"
+    "test:routes": "cd backend && npm run test:routes",
+    "db:backup": "cd backend && npm run db:backup --",
+    "db:restore": "cd backend && npm run db:restore --",
+    "db:prune": "cd backend && npm run db:prune --"
   }
 }

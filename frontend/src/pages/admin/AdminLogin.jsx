@@ -4,7 +4,7 @@ import { adminAPI, errorMessage } from '../../api.js';
 import { saveAdminAuth } from '../../lib/adminAuth.js';
 import { brand } from '../../config/brand.js';
 import { useSeo } from '../../lib/seo.js';
-import { LogoMark } from '../../components/ui/index.jsx';
+import { LogoMark, EyeIcon, EyeOffIcon } from '../../components/ui/index.jsx';
 
 /**
  * Admin sign-in.
@@ -26,6 +26,7 @@ export default function AdminLogin() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
 
@@ -86,15 +87,27 @@ export default function AdminLogin() {
             <label htmlFor="admin-password" className="block text-xs font-medium text-ink-300 mb-1.5">
               Password
             </label>
-            <input
-              id="admin-password"
-              type="password"
-              autoComplete="current-password"
-              value={form.password}
-              onChange={set('password')}
-              placeholder="••••••••••"
-              className="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 text-sm text-white placeholder-ink-600 focus:outline-none focus:border-cobalt-500 transition-colors"
-            />
+            <div className="relative">
+              <input
+                id="admin-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={form.password}
+                onChange={set('password')}
+                placeholder="••••••••••"
+                className="w-full bg-ink-900 border border-ink-700 rounded-lg pl-3 pr-10 py-2.5 text-sm text-white placeholder-ink-600 focus:outline-none focus:border-cobalt-500 transition-colors"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(v => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                title={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-ink-400 hover:text-white focus:outline-none focus-visible:text-white transition-colors"
+              >
+                {showPassword ? <EyeOffIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <button

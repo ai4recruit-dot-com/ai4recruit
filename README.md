@@ -1,92 +1,281 @@
-# AI4RECRUIT
+<p align="center">
+  <img src="frontend/public/Ai4see-logo-CFFvlTlG.png" alt="AI4RECRUIT" height="72" />
+</p>
 
-Technical hiring assessments you can defend. Recruiters generate role-specific assessments;
-candidates take them proctored in the browser; the report shows the reasoning behind every answer.
+<h1 align="center">AI4RECRUIT</h1>
 
-## Stack
+<p align="center">
+  <b>Know more. Before you interview.</b><br/>
+  AI-generated, role-specific technical assessments - proctored in the browser,<br/>
+  scored with the reasoning behind every answer.
+</p>
+
+<p align="center">
+  <a href="https://www.ai4sees.com/ai4recruit">Live site</a> ·
+  <a href="#-quick-start-local">Quick start</a> ·
+  <a href="#-admin-panel">Admin panel</a> ·
+  <a href="#-environment-variables">Configuration</a> ·
+  <a href="#-deployment">Deployment</a>
+</p>
+
+---
+
+![AI4RECRUIT landing page](docs/screenshots/landing.png)
+
+## ✨ What it does
+
+AI4RECRUIT is a complete hiring-assessment SaaS: recruiters create a test for a role in a minute,
+invite candidates by email or spreadsheet, and get a defensible, evidence-backed score for every
+candidate - plus live interviews, offer letters, billing and an operator console.
+
+| For recruiters | For candidates | For the business (operator) |
+|---|---|---|
+| Generate an assessment from a job description (JD autofill) | One link, email-verified with a one-time code | Admin panel: customers, MRR, collected revenue, plan mix |
+| MCQ topics + real code challenges (executed against tests) | Proctored in the browser - camera + tab checks, nothing to install | Activate / deactivate accounts, grace periods, dunning |
+| Bulk-invite from `.xlsx` / `.csv` (up to 500 rows) | Timed questions, in-browser code editor | Invoice ledger with GST-ready PDF invoices |
+| Pipeline, per-candidate report, fairness / bias audit | Score + explanation at the end | Support inbox fed by the public help assistant |
+| Live interview rooms (video + shared code editor) | Opens in the mobile app when installed | Razorpay subscriptions with webhook-safe upgrades |
+| Offer letters, signed online | | |
+
+### Screenshots
+
+| Recruiter sign-in | Sign-up |
+|---|---|
+| ![Recruiter sign-in](docs/screenshots/recruiter-login.png) | ![Sign-up](docs/screenshots/signup.png) |
+
+## 🛡 Admin panel
+
+The operator console at **`/admin`** - what you see after signing in at `/admin/login`:
+
+![AI4RECRUIT admin panel - overview](docs/screenshots/admin-overview.png)
+
+| Admin sign-in (with show/hide password) |
+|---|
+| ![Admin sign-in](docs/screenshots/admin-login.png) |
+
+- Visiting any `/admin/*` page without a valid admin session redirects to **`/admin/login`** and
+  returns you to the page you asked for after sign-in.
+- There is no admin sign-up screen by design - see [Creating the first admin](#-creating-the-first-admin).
+
+## 🧱 Tech stack
 
 | Layer | Choice |
 |---|---|
-| Frontend | React 18, Vite, Tailwind CSS, React Router 6 |
-| Backend | Node.js, Express (ES modules) |
+| Frontend | React 18, Vite 5, Tailwind CSS, React Router 6 |
+| Backend | Node.js 18+ (tested on 24), Express, ES modules |
 | Database | Upstash Redis (REST) |
-| Auth | JWT - 7-day recruiter tokens, 6-hour candidate session tokens |
-| AI | Groq (Meta Llama) - question generation and code review |
+| Auth | JWT - 7-day recruiter, 8-hour admin, 6-hour candidate session tokens |
+| AI | Azure OpenAI (primary) or Groq / Llama - question generation, scoring, support bot |
 | Code execution | Judge0 CE via RapidAPI |
-| Real-time | socket.io - shared editor and WebRTC signalling |
+| Real-time | socket.io - interview signalling + shared editor, WebRTC video |
 | Email | Resend |
-| Billing | Razorpay Orders + webhooks (Stripe retained for existing subscriptions) |
+| Payments | Razorpay Orders + webhooks (Stripe kept for legacy subscriptions) |
+| Hosting | Frontend on Vercel, backend on Render (or Railway) |
 
-## Local setup
+## 📁 Project structure
+
+```
+.
+├── backend/                 Express API (port 5000)
+│   ├── server.js            entry point (HTTP + socket.io)
+│   ├── app.js               routes, CORS, guards
+│   ├── config/              env loading + boot-time config doctor
+│   ├── data/store.js        every Redis read/write
+│   ├── domain/              business rules (assessment, billing, identity, support)
+│   ├── routes/              auth, recruiter, candidate, admin, billing, interview, offer …
+│   ├── jobs/                dunning sweep, mail queue
+│   ├── email/ pdf/          email templates, invoice / answer-key PDFs
+│   ├── scripts/             db backup / restore / prune, seed test accounts, docs
+│   └── tests/               security, integrity, routes, feature suites
+├── frontend/                React app (port 3000)
+│   ├── src/pages/           public, auth, recruiter, candidate, admin, shared
+│   ├── src/components/      UI kit + feature components
+│   └── vite.config.js       dev proxy /api -> backend
+├── api/                     Postman collection (full API surface)
+├── docs/                    feature PDFs + screenshots
+├── mobile/                  deep-link contract for the Flutter app
+└── scripts/dev.mjs          runs backend + frontend together
+```
+
+## 🚀 Quick start (local)
+
+**Prerequisites:** Node.js 18 or newer, npm, and an Upstash Redis database (free tier is fine).
 
 ```bash
+# 1. Install both halves
 npm run install:all
-cp backend/.env.example backend/.env   # then fill it in
+
+# 2. Create your env files from the templates
+cp backend/.env.example  backend/.env
+cp frontend/.env.example frontend/.env
+
+# 3. Fill in backend/.env - at minimum:
+#      JWT_SECRET                 (32+ chars)
+#      UPSTASH_REDIS_REST_URL
+#      UPSTASH_REDIS_REST_TOKEN
+#      AZURE_OPENAI_* or GROQ_API_KEY   (for AI question generation)
+
+# 4. Run backend + frontend together
+npm run dev
 ```
 
-`backend/.env` needs three values before the server will boot. It fails at startup with a list
-of what is missing rather than throwing 500s on the first request.
+| Service | URL |
+|---|---|
+| Web app | http://localhost:3000 |
+| Admin panel | http://localhost:3000/admin |
+| API | http://localhost:5000/api |
+| Health check | http://localhost:5000/api/health |
 
-```env
-JWT_SECRET=                    # 32+ chars: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-UPSTASH_REDIS_REST_URL=        # https://console.upstash.com
-UPSTASH_REDIS_REST_TOKEN=
+Prefer two terminals? `npm run dev:backend` and `npm run dev:frontend`.
+
+Generate a secret for `JWT_SECRET` / `ADMIN_TOKEN`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Everything else is optional. Each missing integration prints a warning on boot and disables only
-the feature that needs it:
+On boot the API prints a **configuration report** - every missing or suspicious setting, what it
+breaks, and how to fix it. The server still starts; only the affected feature is switched off.
+
+## ⚙ Environment variables
+
+**Rule: `.env` and `.env.example` always have exactly the same keys** - in `backend/` and in
+`frontend/`. The example files are the documented templates (committed, no secrets); the `.env`
+files hold the real values and are git-ignored. When you add a variable, add it to both.
+
+### Backend - `backend/.env`
+
+Required:
+
+| Variable | Purpose |
+|---|---|
+| `JWT_SECRET` | Signs every session token. 32+ characters |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | The database |
+
+Integrations - each one missing disables only its own feature:
 
 | Variable | Enables |
 |---|---|
-| `GROQ_API_KEY` | AI question generation and code review |
-| `JUDGE0_API_KEY` | Running candidate code for code challenges |
-| `RESEND_API_KEY` | Verification codes, invitations, offer letters |
-| `ADMIN_TOKEN` | Registering an admin for the `/admin` panel |
-| `RAZORPAY_API_KEY` + `RAZORPAY_API_SECRET` | Plan upgrades via Razorpay Checkout |
-| `RAZORPAY_WEBHOOK_SECRET` | Upgrades that complete even if the payer closes the tab |
-| `TURN_URLS` (+ `TURN_USERNAME`, `TURN_CREDENTIAL`) | Interview video on restrictive networks |
-| `STRIPE_SECRET_KEY` + price IDs | The legacy Stripe checkout |
-| `FRONTEND_URL` | Comma-separated CORS allowlist; first entry is used in email links |
+| `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_MODEL` | AI question generation, scoring, support bot (Azure wins if both are set) |
+| `GROQ_API_KEY` | Alternative AI provider |
+| `JUDGE0_API_KEY` | Running candidate code in code challenges |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Verification codes, invitations, invoices, offer letters |
+| `RAZORPAY_API_KEY`, `RAZORPAY_API_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Paid plans |
+| `ADMIN_TOKEN` | Registering admins for the `/admin` panel |
+| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Interview video on restrictive networks |
+| `FRONTEND_URL` | CORS allowlist, comma-separated. **First entry is used in email links** |
+| `PUBLIC_API_URL` | Public origin of this API (interview socket, email logo). Locally `http://localhost:5000` |
+| `INVOICE_*` | Seller details printed on invoices (GSTIN, PAN, address, tax %) |
+| `PLAN_*`, `DUNNING_*`, `INACTIVE_*` | Billing cycle, grace period, what a deactivated account can do |
+| `APP_*`, `ANDROID_*`, `IOS_*` | Mobile deep links |
+| `TEST_MODE_ENABLED`, `TEST_*` | Store-review test accounts (`npm run seed:test-accounts`) |
+| `BACKUP_DIR` | Where database backups are written |
 
-Then run both halves:
+Every variable is documented inline in [`backend/.env.example`](backend/.env.example).
+
+### Frontend - `frontend/.env`
+
+| Variable | Local value | Production value |
+|---|---|---|
+| `VITE_API_URL` | *empty* (Vite proxies `/api` to :5000) | *empty* (Vercel rewrites `/api`) or the backend origin |
+| `VITE_SITE_URL` | `http://localhost:3000` | `https://www.ai4sees.com/ai4recruit` |
+| `VITE_BRAND_LOGO` | `/Ai4see-logo-CFFvlTlG.png` | same |
+| `VITE_SOCKET_URL` | `http://localhost:5000` | backend origin |
+| `VITE_EMBED_HOST_ORIGINS` | *empty* | extra iframe hosts, comma-separated |
+
+`VITE_*` values are baked in at build time and are public - never put a secret in them. In
+production set them in the Vercel dashboard. Vite reads `.env*` only at startup, so restart
+`npm run dev` after changing one. `frontend/.env.development` (dev-only overrides) carries the
+same keys.
+
+## 🗄 Database maintenance (backup · restore · cleanup)
+
+All data lives in Upstash Redis. Three scripts look after it - **always back up before deleting**.
 
 ```bash
-npm run dev:backend    # :5000
-npm run dev:frontend   # :3000  (proxies /api to :5000)
+# Full snapshot of every key (type, value, TTL) to BACKUP_DIR
+npm run db:backup
+
+# Put a snapshot back (dry run without --yes)
+npm run db:restore -- "<path-to-backup>.json" --yes
+
+# Remove every customer and everything they own EXCEPT the accounts you keep.
+# Dry run by default; with --yes it takes a full backup first, then deletes.
+npm run db:prune -- --keep owner@company.com,demo@company.com --keep-admin ops@company.com
+npm run db:prune -- --keep owner@company.com,demo@company.com --keep-admin ops@company.com --yes
 ```
 
-### Which API the frontend talks to
+`db:prune` deletes users, their assessments (and candidate sessions inside them), interviews,
+interview rooms, offers, invoices, support queries, per-account indexes, admin logins not kept, and
+leftover trial / rate-limit counters. Kept accounts are untouched.
 
-Worth understanding once, because getting it wrong produces 404s that look exactly like broken
-code:
+## 🔐 Creating the first admin
 
-| File | Loaded when | `VITE_API_URL` | Result |
-|---|---|---|---|
-| `frontend/.env.development` | `npm run dev` | *empty* | relative `/api` → Vite proxy → **your local :5000** |
-| `frontend/.env` | always (dev overrides it) | production API origin | used by `npm run build` |
+There is no admin sign-up screen. Registration is an API call gated on `ADMIN_TOKEN` from the
+server environment, so whoever holds the deployment controls who becomes an operator.
 
-`src/api.js` falls back to an empty base when that variable is unset. The Vite proxy in `vite.config.js` only
-comes into play for a **relative** `/api/...` path, which the client only produces when that
-variable is empty. Set it to an absolute origin and the dev server is bypassed entirely - the
-browser talks to whatever is deployed, and any endpoint that exists locally but is not deployed yet
-answers 404. That is why `.env.development` exists and why it deliberately blanks the variable.
+```bash
+# 1. Put a secret in backend/.env  ->  ADMIN_TOKEN=<value>, then restart the API
 
-**Vite reads `.env*` files only at startup**, so restart `npm run dev` after changing one.
+# 2. Register the admin
+curl -X POST http://localhost:5000/api/admin/register \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Ops Admin","email":"ops@yourcompany.com","password":"a-long-strong-password"}'
 
-To develop the UI against the deployed API on purpose, put a full origin in
-`frontend/.env.local` - it is git-ignored and overrides both files.
+# 3. Sign in at /admin/login
+```
 
-## How it works ?
+Admin passwords need 10+ characters; admin sessions last `ADMIN_SESSION_TTL` (8h default). An
+admin session cannot register another admin - only `ADMIN_TOKEN` can.
+
+## 🧪 Tests
+
+```bash
+npm test                 # backend security + integrity + routes + features, then UI checks
+npm run test:security    # auth, ownership, token scoping
+npm run test:routes      # every route answers as documented
+```
+
+## 🌍 Deployment
+
+| Part | Where | Notes |
+|---|---|---|
+| Frontend | Vercel (`frontend/`) | `npm run build` -> `dist/`. `vercel.json` rewrites `/api/*` and `/.well-known/*` to the backend |
+| Backend | Render / Railway (`backend/`) | `node server.js`, health check `/api/health`. Needs WebSocket support for interviews |
+
+1. Set every backend variable in the host's dashboard (`backend/.env` is git-ignored and never deployed).
+2. Set `FRONTEND_URL` to every origin that calls the API, production first.
+3. Set `PUBLIC_API_URL` to the backend's public origin.
+4. Point `vercel.json`'s `/api` rewrite at that backend, or set `VITE_API_URL` instead.
+5. Register an admin (above), sign in at `/admin/login`.
+
+See [`DEPLOY-SETTINGS.md`](DEPLOY-SETTINGS.md) for the exact dashboard values.
+
+## 🔄 How it works
 
 **Recruiter.** Sign up, create an assessment (role, seniority, focus area, difficulty mix,
-topics), share the link or invite by email, then read results per candidate with a fairness
-report and an exportable AI disclosure document.
+topics - or paste a JD and let it fill itself in), share the link or invite by email / spreadsheet,
+then read results per candidate with a fairness report and an exportable AI disclosure document.
 
 **Candidate.** Open the link, verify email with a one-time code, grant camera access, answer
 timed questions or write code in the browser, then see the score and explanations.
 
 Topics are either **MCQ** (generated per assessment) or **code challenges** (drawn from a curated
 bank and executed against test cases).
+
+### Inviting from a spreadsheet
+
+Upload `.xlsx`, `.xls` or `.csv` with a **name** and an **email** column (common spellings like
+"Candidate Name" or "E-mail" are recognised). Before anything is sent you see three groups:
+will be invited, cannot be invited (with the reason per row), and already invited. Rows are
+refused for a blank name, an invalid address, or a reserved test domain such as `example.com`
+that can never receive mail - so the downloadable template's sample rows must be replaced with
+real people.
+
+---
+
+# Technical reference
 
 ## API reference
 
@@ -125,7 +314,7 @@ Endpoints added since the collection was exported, and not yet in it:
 | `GET /.well-known/assetlinks.json` | public | Android App Links verification |
 | `GET /.well-known/apple-app-site-association` | public | iOS Universal Links verification |
 
-## Admin panel
+## Admin panel internals
 
 An internal console at `/admin` for the customer side of the business. The customer of
 AI4RECRUIT is the **recruiter and the company they hire for** - candidates are the recruiter's
@@ -144,32 +333,6 @@ Candidate activity appears only as counts.
 The overview shows **MRR and collected revenue side by side on purpose**. MRR is a projection from
 the plan mix; collected is the invoice ledger - what actually cleared. A gap between them is the
 thing worth noticing, so neither stands in for the other.
-
-### Creating the first admin
-
-There is no admin sign-up screen. Registration is an API call gated on `ADMIN_TOKEN` from the
-server environment, so whoever holds the deployment controls who becomes an operator - a
-registration form would put that behind nothing but a URL.
-
-```bash
-# 1. Put a secret in backend/.env
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-#    ADMIN_TOKEN=<that value>   then restart the API
-
-# 2. Register the admin
-curl -X POST http://localhost:5000/api/admin/register \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Ops Admin","email":"ops@ai4sees.com","password":"AdminStr0ngPass!2026"}'
-
-# 3. Sign in at /admin/login with that email and password
-```
-
-Registration returns no session token - proving you hold the server secret is not the same as
-proving you know the new account's password, so signing in is a separate step. An admin *session*
-cannot register another admin either; only `ADMIN_TOKEN` can. Admin passwords need 10 characters,
-and admin sessions last 8 hours rather than the recruiter 7 days, because an admin token reads
-every customer record.
 
 ### Customer records
 
@@ -384,7 +547,7 @@ If interview video connects but shows nothing, check these in order:
    `access.realtime.url`, because a `/api/*` rewrite does not proxy WebSockets. Set `PUBLIC_API_URL`
    if a proxy rewrites `Host`.
 
-## Deployment
+## Hosting notes
 
 The frontend is a static Vite build. The backend is a long-running Node process and needs
 WebSocket support for live interviews.

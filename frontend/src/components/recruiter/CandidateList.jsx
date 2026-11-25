@@ -43,6 +43,16 @@ function Row({ row, onRemove, disabled }) {
   );
 }
 
+/** "98 name is missing · 2 not a valid email address" - why, at a glance. */
+function reasonSummary(problems) {
+  const counts = new Map();
+  for (const p of problems) {
+    const short = String(p.reason || 'Invalid row').split(' — ')[0].replace(/\.$/, '');
+    counts.set(short, (counts.get(short) || 0) + 1);
+  }
+  return [...counts].map(([reason, n]) => `${n} · ${reason.toLowerCase()}`).join(', ');
+}
+
 /** One skipped row, tinted by whether it is a fault or just already done. */
 function SkippedRow({ row, tone }) {
   const styles = tone === 'problem'
@@ -106,9 +116,15 @@ export default function CandidateList({
 
       {/* Rows that cannot be invited - a missing field, a bad address. */}
       {problems.length > 0 && (
-        <details className="rounded-lg border border-red-100 bg-red-50/40 p-2.5">
+        // Open by default when nothing at all can be sent: "100 rows cannot be
+        // invited" with the reasons folded away reads as a broken upload, when
+        // the file usually just has blank names or example.com addresses.
+        <details open={rows.length === 0} className="rounded-lg border border-red-100 bg-red-50/40 p-2.5">
           <summary className="cursor-pointer text-sm font-medium text-red-800">
             {problems.length} row{problems.length === 1 ? '' : 's'} cannot be invited
+            <span className="ml-1 font-normal text-red-700">
+              ({reasonSummary(problems)})
+            </span>
           </summary>
           <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
             {problems.map(r => <SkippedRow key={`${r.row}-${r.email}-p`} row={r} tone="problem" />)}
