@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Know more. Before you interview.</b><br/>
-  AI-generated, role-specific technical assessments - proctored in the browser,<br/>
+  AI-generated, role-specific proof of skills assessments - proctored in the browser,<br/>
   scored with the reasoning behind every answer.
 </p>
 
