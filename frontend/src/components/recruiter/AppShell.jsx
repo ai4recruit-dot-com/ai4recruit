@@ -18,7 +18,7 @@ import {
 const NAV = [
   { to: '/recruiter', label: 'Assessments', Icon: ClipboardIcon, end: true },
   { to: '/recruiter/interviews', label: 'Interviews', Icon: VideoIcon },
-  { to: '/recruiter/offers', label: 'Offers', Icon: FileTextIcon },
+  { to: '/recruiter/offers', label: 'Offer Letters', Icon: FileTextIcon },
   // Invoices and the renewal date. Previously there was nowhere to find either,
   // which matters more now that a lapsed plan ends in a deactivated account.
   { to: '/recruiter/billing', label: 'Billing', Icon: CardIcon },

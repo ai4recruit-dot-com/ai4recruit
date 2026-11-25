@@ -99,7 +99,7 @@ export default function Offers() {
   const visible = tab === 'all' ? offers : offers.filter(o => o.status === tab);
 
   return (
-    <AppShell title="Offers" description="Offer letters you have sent, and where each one stands">
+    <AppShell title="Offer Letters" description="Offer letters you have sent, and where each one stands">
       {error && <Alert tone="error" className="mb-6">{error}</Alert>}
 
       {loading ? (
