@@ -14,6 +14,9 @@
  *   and their entries in users_index / assessments_index / invoices_index /
  *   support_index. Admin logins not in --keep-admin are removed too.
  *   Short-lived trial:* and ratelimit:* counters are cleared.
+ *
+ * --clear-history also empties planHistory, statusHistory and the invoice
+ * copies on the KEPT accounts (their current plan and status are kept).
  */
 import path from 'path';
 import { backupDatabase, DEFAULT_BACKUP_DIR, rawRedis } from './dbBackup.js';
@@ -28,6 +31,9 @@ const KEEP = new Set(list(arg('--keep')));
 const KEEP_ADMINS = new Set(list(arg('--keep-admin')));
 const EXECUTE = process.argv.includes('--yes');
 const BACKUP_DIR = arg('--backup-dir') || DEFAULT_BACKUP_DIR;
+const CLEAR_HISTORY = process.argv.includes('--clear-history');
+// Past-only fields on a kept user record. Current plan/status stay as they are.
+const HISTORY_FIELDS = ['planHistory', 'statusHistory', 'invoices', 'lastInvoiceId'];
 
 if (!KEEP.size || !KEEP_ADMINS.size) {
   console.error('Refusing to run without --keep <emails> and --keep-admin <emails>.');
@@ -171,4 +177,21 @@ for (const [index, members] of Object.entries(srem)) {
   const m = [...members];
   for (let i = 0; i < m.length; i += 100) await redis.srem(index, ...m.slice(i, i + 100));
 }
-console.log(`Deleted ${keys.length} keys. Undo with: node scripts/dbRestore.js "${file}" --yes`);
+console.log(`Deleted ${keys.length} keys.`);
+
+// --clear-history: wipe the audit trail on the KEPT accounts too, so a demo or
+// handed-over account starts clean. Current plan and status are untouched -
+// only the past entries (and invoice copies on the user record) go.
+if (CLEAR_HISTORY) {
+  for (const email of KEEP) {
+    const key = `user:${email}`;
+    const user = parse(await redis.get(key));
+    if (!user) continue;
+    const before = { plan: (user.planHistory || []).length, status: (user.statusHistory || []).length };
+    for (const f of HISTORY_FIELDS) delete user[f];
+    await redis.set(key, JSON.stringify(user));
+    console.log(`Cleared history on ${email}: ${before.plan} plan, ${before.status} status entries`);
+  }
+}
+
+console.log(`Undo with: node scripts/dbRestore.js "${file}" --yes`);

@@ -207,7 +207,9 @@ npm run db:prune -- --keep owner@company.com,demo@company.com --keep-admin ops@c
 
 `db:prune` deletes users, their assessments (and candidate sessions inside them), interviews,
 interview rooms, offers, invoices, support queries, per-account indexes, admin logins not kept, and
-leftover trial / rate-limit counters. Kept accounts are untouched.
+leftover trial / rate-limit counters. Kept accounts are untouched - unless you add
+`--clear-history`, which also empties their plan history, status history and invoice copies
+(their current plan and status stay as they are).
 
 ## 🔐 Creating the first admin
 
