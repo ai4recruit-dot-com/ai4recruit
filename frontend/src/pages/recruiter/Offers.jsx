@@ -106,8 +106,8 @@ export default function Offers() {
         <LoadingScreen label="Loading offers" />
       ) : offers.length === 0 ? (
         <EmptyState
-          title="No offers sent yet"
-          description="Offers are sent from a completed candidate in the pipeline, so the score and the offer stay linked."
+          title="No offer letters sent yet"
+          description="Offer letters are sent from a completed candidate in the pipeline, so the score and the offer stay linked."
           action={<Link to="/recruiter" className="btn-primary">Go to assessments</Link>}
         />
       ) : (

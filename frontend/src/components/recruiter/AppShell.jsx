@@ -144,7 +144,7 @@ export default function AppShell({ title, description, actions, children, wide =
       )}
 
       {/* ── Content ── */}
-      <div className="lg:pl-60">
+      <div className="flex min-h-screen flex-col lg:pl-60">
         <header className="sticky top-0 z-20 border-b border-ink-100 bg-paper/85 backdrop-blur">
           <div className={`mx-auto flex min-h-16 items-center gap-3 px-4 py-3 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
             <button
@@ -164,7 +164,7 @@ export default function AppShell({ title, description, actions, children, wide =
           </div>
         </header>
 
-        <main id="main" className={`mx-auto px-4 py-6 sm:px-6 sm:py-8 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
+        <main id="main" className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
           {/* Renders nothing for a healthy account, so it costs the common
               case one hook and no layout. */}
           <AccountStatusBanner className="mb-6" />
@@ -175,7 +175,7 @@ export default function AppShell({ title, description, actions, children, wide =
           {children}
         </main>
 
-        <footer className={`mx-auto px-4 pb-8 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
+        <footer className={`mx-auto w-full px-4 pb-8 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-100 pt-5 text-xs text-ink-400">
             <span>© {brand.copyrightYear} {brand.name}</span>
             <Link to="/pricing" className="hover:text-ink-700">Plans</Link>
