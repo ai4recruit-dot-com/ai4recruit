@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",
+    "@github/copilot-sdk": "1.0.33",
     "@google/generative-ai": "^0.21.0",
     "@upstash/redis": "^1.38.0",
     "bcryptjs": "^2.4.3",

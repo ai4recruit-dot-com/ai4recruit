@@ -5,6 +5,7 @@ import { env, allowedOrigins, assertEnv, envWarnings, isProd } from './config/en
 import app from './app.js';
 import { registerInterviewSockets } from './sockets/interview.js';
 import { activeProvider, allProviders } from './services/llm.js';
+import { stopCopilot } from './services/providers/copilot.js';
 import { startDunningScheduler, stopDunningScheduler } from './jobs/dunning.js';
 import { startWorker, stopWorker } from './jobs/queue.js';
 // Registers the handlers on import. Nothing else uses it, which is why the
@@ -79,6 +80,8 @@ function shutdown(signal) {
   console.log(`[shutdown] ${signal} received, closing server`);
   stopDunningScheduler();
   stopWorker();
+  // The Copilot runtime is a child process; stop it rather than orphan it.
+  stopCopilot().catch(() => {});
   io.close();
   httpServer.close(() => {
     console.log('[shutdown] closed cleanly');

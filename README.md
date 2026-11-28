@@ -31,7 +31,7 @@ candidate - plus live interviews, offer letters, billing and an operator console
 | For recruiters | For candidates | For the business (operator) |
 |---|---|---|
 | Generate an assessment from a job description (JD autofill) | One link, email-verified with a one-time code | Admin panel: customers, MRR, collected revenue, plan mix |
-| Pick the AI that writes the questions - Claude, Gemini, Azure OpenAI, OpenAI, GitHub Models or Groq | Proctored in the browser - camera, microphone, face and tab checks, nothing to install | AI usage per provider, with an estimated balance left |
+| Pick the AI that writes the questions - Claude, Gemini, Azure OpenAI, OpenAI, GitHub Copilot or Groq | Proctored in the browser - camera, microphone, face and tab checks, nothing to install | AI usage per provider, with an estimated balance left |
 | Review every question before publishing: regenerate one, a skill or all, or tell the AI what to change ("make these tougher") | Environment check before starting: alone, quiet room, face visible | Activate / deactivate accounts, grace periods, dunning |
 | MCQ topics + real code challenges (executed against tests) | Timed questions, in-browser code editor | Invoice ledger with GST-ready PDF invoices |
 | Bulk-invite from `.xlsx` / `.csv` (up to 500 rows) | Score + explanation at the end | Support inbox fed by the public help assistant |
@@ -116,7 +116,7 @@ cp frontend/.env.example frontend/.env
 #      UPSTASH_REDIS_REST_URL
 #      UPSTASH_REDIS_REST_TOKEN
 #      at least one AI key: ANTHROPIC_API_KEY, GEMINI_API_KEY, AZURE_OPENAI_*,
-#      OPENAI_API_KEY, GITHUB_MODELS_TOKEN or GROQ_API_KEY   (for AI question generation)
+#      OPENAI_API_KEY, GITHUB_COPILOT_TOKEN or GROQ_API_KEY   (for AI question generation)
 
 # 4. Run backend + frontend together
 npm run dev
@@ -163,7 +163,7 @@ Integrations - each one missing disables only its own feature:
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini |
 | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_MODEL` | Azure OpenAI |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI directly |
-| `GITHUB_MODELS_TOKEN`, `GITHUB_MODELS_MODEL` | GitHub Models (what Copilot runs on; there is no public Copilot API) |
+| `GITHUB_COPILOT_TOKEN`, `GITHUB_COPILOT_MODEL` | GitHub Copilot, through GitHub's Copilot SDK. A fine-grained token with the **Copilot Requests** permission, from an account with a Copilot plan; prompts use that plan's premium requests |
 | `GROQ_API_KEY` | Groq |
 | `AI_DEFAULT_PROVIDER` | Which configured AI is used when nobody picks one (JD reading, code review, support bot). Admin → AI usage can override it |
 | `JUDGE0_API_KEY` | Running candidate code in code challenges |
@@ -288,8 +288,10 @@ real people.
 ### Choosing the AI and reviewing the questions
 
 Every provider with a key in `backend/.env` appears in the **AI model** picker on the create form
-(Claude, Gemini, Azure OpenAI, OpenAI, GitHub Models, Groq). Nothing is saved until the recruiter
-has seen the questions:
+(Claude, Gemini, Azure OpenAI, OpenAI, GitHub Copilot, Groq). Copilot runs through GitHub's
+Copilot SDK (`@github/copilot-sdk`), which starts the Copilot runtime as a child process; every
+call gets a fresh session with no tools, so the model can only write text. Nothing is saved until
+the recruiter has seen the questions:
 
 ```
 Generate & review ──► draft (Redis, 24 h, no quota spent)

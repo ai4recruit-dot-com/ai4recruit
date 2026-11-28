@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { anthropicChat } from './providers/anthropic.js';
+import { copilotChat } from './providers/copilot.js';
 import { getAiSettings, recordUsage, recordFailure } from './aiUsage.js';
 
 /**
@@ -42,12 +43,13 @@ const PROVIDERS = {
     url: 'https://api.openai.com/v1/chat/completions',
     key: () => env.openaiKey,
   },
-  github: {
-    label: 'GitHub Models (Copilot)',
-    configured: () => !!env.githubModelsToken,
-    model: () => env.githubModelsModel,
-    url: 'https://models.github.ai/inference/chat/completions',
-    key: () => env.githubModelsToken,
+  // Through GitHub's Copilot SDK (providers/copilot.js), billed to the token
+  // owner's Copilot plan. (GitHub Models, the old HTTP route, was retired on
+  // 30 July 2026.)
+  copilot: {
+    label: 'GitHub Copilot',
+    configured: () => !!env.copilotToken,
+    model: () => env.copilotModel,
   },
   groq: {
     label: 'Groq',
@@ -139,7 +141,7 @@ export class LlmNotConfiguredError extends Error {
   constructor() {
     super(
       'No AI provider is configured. Set one of ANTHROPIC_API_KEY, GEMINI_API_KEY, ' +
-      'AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, OPENAI_API_KEY, GITHUB_MODELS_TOKEN ' +
+      'AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, OPENAI_API_KEY, GITHUB_COPILOT_TOKEN ' +
       'or GROQ_API_KEY in backend/.env and restart the server.'
     );
     this.status = 503;
@@ -352,6 +354,11 @@ export async function chatWithMeta({
         () => anthropicChat({ messages, maxTokens, timeoutMs: Math.max(timeoutMs, 120_000), model: resolvedModelName }),
         retries,
       );
+    } else if (provider === 'copilot') {
+      result = await withRetries(
+        () => copilotChat({ messages, timeoutMs: Math.max(timeoutMs, 120_000), model: resolvedModelName }),
+        retries,
+      );
     } else {
       result = await openAiCompatibleChat({
         provider, messages, model: resolvedModelName, temperature, maxTokens, jsonMode, timeoutMs, retries,
@@ -380,7 +387,7 @@ async function withRetries(fn, retries) {
 }
 
 /**
- * Azure, OpenAI, Gemini, GitHub Models and Groq all accept the OpenAI
+ * Azure, OpenAI, Gemini and Groq all accept the OpenAI
  * chat-completions request, so they share one path that differs only in URL,
  * auth header and a few model quirks.
  */

@@ -75,11 +75,15 @@ export const env = {
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   openaiKey: process.env.OPENAI_API_KEY || '',
   openaiModel: process.env.OPENAI_MODEL || 'gpt-4o',
-  githubModelsToken: process.env.GITHUB_MODELS_TOKEN || '',
-  githubModelsModel: process.env.GITHUB_MODELS_MODEL || 'openai/gpt-4o',
+  // GitHub Copilot via the Copilot SDK: a GitHub token (fine-grained PAT with
+  // the "Copilot Requests" permission) from an account with a Copilot plan.
+  copilotToken: process.env.GITHUB_COPILOT_TOKEN || '',
+  // "auto" lets Copilot pick, and is the only choice on Copilot Free. Paid
+  // plans can name a model (e.g. one from Admin → AI usage).
+  copilotModel: process.env.GITHUB_COPILOT_MODEL || 'auto',
   // Which configured provider is used when nobody picked one (JD reading, code
   // review, the support bot, and the preselected choice on the form). Blank
-  // keeps the old order: Azure, then Claude, Gemini, OpenAI, GitHub, Groq.
+  // keeps the old order: Azure, then Claude, Gemini, OpenAI, Copilot, Groq.
   // The admin panel can override this at runtime.
   aiDefaultProvider: (process.env.AI_DEFAULT_PROVIDER || '').trim().toLowerCase(),
 
@@ -307,8 +311,8 @@ export function envWarnings() {
   if (hasAzure && !env.azureModel) {
     warn.push('AZURE_OPENAI_MODEL is not set - it must be your deployment name, not the base model name.');
   }
-  if (!hasAzure && !env.groqApiKey && !env.anthropicKey && !env.geminiKey && !env.openaiKey && !env.githubModelsToken) {
-    warn.push('No AI provider configured (set ANTHROPIC_API_KEY, GEMINI_API_KEY, AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, OPENAI_API_KEY, GITHUB_MODELS_TOKEN or GROQ_API_KEY) - question generation and code review are disabled.');
+  if (!hasAzure && !env.groqApiKey && !env.anthropicKey && !env.geminiKey && !env.openaiKey && !env.copilotToken) {
+    warn.push('No AI provider configured (set ANTHROPIC_API_KEY, GEMINI_API_KEY, AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, OPENAI_API_KEY, GITHUB_COPILOT_TOKEN or GROQ_API_KEY) - question generation and code review are disabled.');
   }
   if (env.azureKey && !env.azureEndpoint) {
     warn.push('AZURE_OPENAI_API_KEY is set but AZURE_OPENAI_ENDPOINT is missing - Azure will not be used.');
@@ -375,7 +379,7 @@ export function envWarnings() {
     warn.push('APP_LINKS_ENABLED is true but ANDROID_PACKAGE_NAME / IOS_BUNDLE_ID are unset - the store fallback cannot be offered.');
   }
   if (env.supportBotEnabled && !env.azureKey && !env.groqApiKey && !env.anthropicKey
-    && !env.geminiKey && !env.openaiKey && !env.githubModelsToken) {
+    && !env.geminiKey && !env.openaiKey && !env.copilotToken) {
     warn.push('The support assistant is enabled but no AI provider is configured - it will fall back to its scripted answers only.');
   }
 

@@ -160,11 +160,13 @@ function ProviderCard({ p, onChange, saving }) {
         {!editingPrice ? (
           <div className="flex flex-wrap items-center gap-2 text-ink-600">
             <span className="text-xs font-medium uppercase tracking-wide text-ink-400">Price used</span>
-            {p.price ? (
+            {p.price?.source === 'plan' ? (
+              <span>Covered by the GitHub Copilot plan - each prompt uses its premium requests, not per-token billing</span>
+            ) : p.price ? (
               <span>
                 {usd(p.price.inputPerM)} in / {usd(p.price.outputPerM)} out per 1M tokens
                 <span className="ml-1 text-xs text-ink-400">
-                  ({p.price.source === 'admin' ? 'set by you' : p.price.source === 'free-tier' ? 'free tier' : 'list price'})
+                  ({p.price.source === 'admin' ? 'set by you' : 'list price'})
                 </span>
               </span>
             ) : (
@@ -328,7 +330,7 @@ export default function AdminAI() {
                         gemini: 'GEMINI_API_KEY',
                         azure: 'AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT',
                         openai: 'OPENAI_API_KEY',
-                        github: 'GITHUB_MODELS_TOKEN',
+                        copilot: 'GITHUB_COPILOT_TOKEN',
                         groq: 'GROQ_API_KEY',
                       }[p.id]}
                     </span>

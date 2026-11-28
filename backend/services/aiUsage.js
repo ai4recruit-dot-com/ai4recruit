@@ -53,8 +53,9 @@ function effectivePrice(provider, model, settings) {
   if (override && Number.isFinite(override.inputPerM) && Number.isFinite(override.outputPerM)) {
     return { ...override, source: 'admin' };
   }
-  // GitHub Models' free tier is rate-limited rather than billed.
-  if (provider === 'github') return { inputPerM: 0, outputPerM: 0, source: 'free-tier' };
+  // Copilot is paid for by the token owner's Copilot plan (premium requests),
+  // not per token, so tokens through it add nothing to the estimated spend.
+  if (provider === 'copilot') return { inputPerM: 0, outputPerM: 0, source: 'plan' };
   const d = defaultPrice(model);
   return d ? { ...d, source: 'default' } : null;
 }
