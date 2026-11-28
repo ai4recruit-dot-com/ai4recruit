@@ -33,6 +33,8 @@ import { streamInvoicePdf } from '../pdf/invoicePdf.js';
 import { summarise as diagnoseConfig } from '../config/configDoctor.js';
 import { sendEmail, emailShell, button } from '../services/mailer.js';
 import { env, primaryFrontendUrl } from '../config/env.js';
+import { allProviders, defaultProvider, PROVIDER_IDS } from '../services/llm.js';
+import { usageOverview, updateAiSettings } from '../services/aiUsage.js';
 
 const router = Router();
 
@@ -192,6 +194,10 @@ function customerRow(user) {
         daysOverdue: state.subscription.daysOverdue,
         expired: state.subscription.expired,
         inGrace: state.subscription.inGrace,
+        // Razorpay autopay: 'active' | 'pending' | 'halted' | 'cancelled' |
+        // 'completed', or null when the customer pays by hand.
+        autopayStatus: user.autopay?.subscriptionId ? user.autopay.status : null,
+        autopayCancelledAt: user.autopay?.cancelledAt || null,
       };
     })(),
     billing: {
@@ -734,6 +740,104 @@ router.post('/customers/:email/activate', asyncRoute(async (req, res) => {
 router.get('/config-check', (req, res) => {
   res.json(diagnoseConfig());
 });
+
+/**
+ * Day-by-day money collected and new sign-ups, for the dashboard's charts.
+ *
+ * Query: from, to (YYYY-MM-DD, inclusive). Default: the last 30 days.
+ *
+ * Days are Indian calendar days (IST, UTC+5:30, no daylight saving), because
+ * that is the calendar the business and its customers live on - a payment at
+ * 1am IST belongs to that day, not to the previous UTC day. Every day in the
+ * range is present, including the empty ones, so a chart never skips a date.
+ * The same-length period before the range comes back too, for "vs previous".
+ */
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const DAY_MS = 86_400_000;
+const istDay = (iso) => {
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) ? new Date(t + IST_OFFSET_MS).toISOString().slice(0, 10) : null;
+};
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_RANGE_DAYS = 366;
+
+router.get('/stats/daily', asyncRoute(async (req, res) => {
+  const today = istDay(new Date().toISOString());
+  const to = req.query.to ? String(req.query.to) : today;
+  const from = req.query.from
+    ? String(req.query.from)
+    : new Date(Date.parse(`${to}T00:00:00Z`) - 29 * DAY_MS).toISOString().slice(0, 10);
+  if (!DAY_RE.test(from) || Number.isNaN(Date.parse(`${from}T00:00:00Z`))) throw badRequest('from must be a date like 2026-11-01');
+  if (!DAY_RE.test(to) || Number.isNaN(Date.parse(`${to}T00:00:00Z`))) throw badRequest('to must be a date like 2026-11-30');
+
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (end < start) throw badRequest('to must be on or after from');
+  const span = Math.round((end - start) / DAY_MS) + 1;
+  if (span > MAX_RANGE_DAYS) throw badRequest(`Pick a range of at most ${MAX_RANGE_DAYS} days`);
+
+  const dates = Array.from({ length: span }, (_, i) => new Date(start + i * DAY_MS).toISOString().slice(0, 10));
+  const prevFrom = new Date(start - span * DAY_MS).toISOString().slice(0, 10);
+  const prevTo = new Date(start - DAY_MS).toISOString().slice(0, 10);
+  const byDay = new Map(dates.map(d => [d, { date: d, collectedPaise: 0, payments: 0, signups: 0 }]));
+  const previous = { collectedPaise: 0, payments: 0, signups: 0 };
+  const inPrev = (d) => d >= prevFrom && d <= prevTo;
+
+  const [invoices, users] = await Promise.all([store.getAllInvoices(), store.getAllUsers()]);
+
+  for (const inv of invoices) {
+    // Collected money only: the same rule as the payments ledger's total.
+    if (inv?.status !== 'paid') continue;
+    const d = istDay(inv.issuedAt);
+    const amount = Number(inv.amount) || 0;
+    const bucket = d && byDay.get(d);
+    if (bucket) { bucket.collectedPaise += amount; bucket.payments += 1; }
+    else if (d && inPrev(d)) { previous.collectedPaise += amount; previous.payments += 1; }
+  }
+  for (const u of users) {
+    const d = istDay(u?.createdAt);
+    const bucket = d && byDay.get(d);
+    if (bucket) bucket.signups += 1;
+    else if (d && inPrev(d)) previous.signups += 1;
+  }
+
+  const days = [...byDay.values()];
+  res.json({
+    from, to, timezone: 'Asia/Kolkata',
+    days,
+    totals: {
+      collectedPaise: days.reduce((s, d) => s + d.collectedPaise, 0),
+      payments: days.reduce((s, d) => s + d.payments, 0),
+      signups: days.reduce((s, d) => s + d.signups, 0),
+    },
+    previous: { from: prevFrom, to: prevTo, ...previous },
+  });
+}));
+
+/**
+ * AI providers: which are configured, what each has used, and how much of the
+ * balance the admin entered is left. Balances are estimates from metered
+ * tokens - no provider tells an API key its remaining credit.
+ */
+router.get('/ai', asyncRoute(async (req, res) => {
+  const providers = await usageOverview(allProviders(), await defaultProvider());
+  res.json({ providers });
+}));
+
+/**
+ * One change at a time: { defaultProvider } or
+ * { provider, enabled?, balanceUsd?, price? }.
+ */
+router.patch('/ai', asyncRoute(async (req, res) => {
+  try {
+    await updateAiSettings(req.body || {}, PROVIDER_IDS);
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    throw err;
+  }
+  const providers = await usageOverview(allProviders(), await defaultProvider());
+  res.json({ providers });
+}));
 
 router.get('/stats', asyncRoute(async (req, res) => {
   const users = await store.getAllUsers();

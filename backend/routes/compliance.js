@@ -67,7 +67,7 @@ router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
 
     section('2. AI System Description');
     doc.fontSize(10).font('Helvetica').fillColor('#555555').text(
-      `This assessment uses ${questionModelLabel()} to generate multiple-choice questions, and ` +
+      `This assessment uses ${questionModelLabel(assessment.aiProvider)} to generate multiple-choice questions, and ` +
       `${scoringModelLabel()} to score open-ended code submissions. ` +
       'The system does not access, store, or process any protected ' +
       'characteristics (race, gender, age, religion, national origin) in question generation. ' +

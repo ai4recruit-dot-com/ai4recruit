@@ -67,6 +67,22 @@ export const env = {
   groqModelQuestions: process.env.GROQ_MODEL_QUESTIONS || 'llama-3.3-70b-versatile',
   groqModelScoring: process.env.GROQ_MODEL_SCORING || 'llama-3.3-70b-versatile',
 
+  // Further AI providers. Each one with a key shows up as a choice when a
+  // recruiter generates questions; the rest stay hidden.
+  anthropicKey: process.env.ANTHROPIC_API_KEY || '',
+  anthropicModel: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',
+  geminiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  openaiKey: process.env.OPENAI_API_KEY || '',
+  openaiModel: process.env.OPENAI_MODEL || 'gpt-4o',
+  githubModelsToken: process.env.GITHUB_MODELS_TOKEN || '',
+  githubModelsModel: process.env.GITHUB_MODELS_MODEL || 'openai/gpt-4o',
+  // Which configured provider is used when nobody picked one (JD reading, code
+  // review, the support bot, and the preselected choice on the form). Blank
+  // keeps the old order: Azure, then Claude, Gemini, OpenAI, GitHub, Groq.
+  // The admin panel can override this at runtime.
+  aiDefaultProvider: (process.env.AI_DEFAULT_PROVIDER || '').trim().toLowerCase(),
+
   judge0Url: process.env.JUDGE0_API_URL || 'https://judge0-ce.p.rapidapi.com',
   judge0Key: process.env.JUDGE0_API_KEY || '',
 
@@ -120,6 +136,12 @@ export const env = {
   // Days before expiry that a renewal reminder goes out. Comma-separated.
   dunningReminderDays: (process.env.DUNNING_REMINDER_DAYS || '7,3,1')
     .split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0),
+  // Extra days an account on Razorpay autopay is kept on after its period
+  // ends, while the mandate is still live. Razorpay charges at the period
+  // boundary and retries a failed debit over a few days, and the webhook can
+  // land hours late - none of which should switch a paying customer off. Once
+  // the mandate is cancelled or halted this no longer applies.
+  autopayGraceDays: process.env.AUTOPAY_GRACE_DAYS === undefined ? 3 : Math.max(0, Number(process.env.AUTOPAY_GRACE_DAYS) || 0),
 
   // ── What a deactivated account can still do ────────────────────────────
   // Suspension used to mean 'locked out entirely': the login was refused and
@@ -285,8 +307,8 @@ export function envWarnings() {
   if (hasAzure && !env.azureModel) {
     warn.push('AZURE_OPENAI_MODEL is not set - it must be your deployment name, not the base model name.');
   }
-  if (!hasAzure && !env.groqApiKey) {
-    warn.push('No AI provider configured (set AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, or GROQ_API_KEY) - question generation and code review are disabled.');
+  if (!hasAzure && !env.groqApiKey && !env.anthropicKey && !env.geminiKey && !env.openaiKey && !env.githubModelsToken) {
+    warn.push('No AI provider configured (set ANTHROPIC_API_KEY, GEMINI_API_KEY, AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, OPENAI_API_KEY, GITHUB_MODELS_TOKEN or GROQ_API_KEY) - question generation and code review are disabled.');
   }
   if (env.azureKey && !env.azureEndpoint) {
     warn.push('AZURE_OPENAI_API_KEY is set but AZURE_OPENAI_ENDPOINT is missing - Azure will not be used.');
@@ -296,7 +318,7 @@ export function envWarnings() {
   if (!env.razorpayKeyId || !env.razorpayKeySecret) {
     warn.push('RAZORPAY_API_KEY / RAZORPAY_API_SECRET are not set - plan upgrades are disabled.');
   } else if (!env.razorpayWebhookSecret) {
-    warn.push('RAZORPAY_WEBHOOK_SECRET is not set - webhook events will be rejected; upgrades still work via client-side verification.');
+    warn.push('RAZORPAY_WEBHOOK_SECRET is not set - webhook events will be rejected: first payments still work via client-side verification, but autopay renewals, failures and cancellations will NOT be recorded.');
   }
   if (!env.adminRegistrationToken) {
     warn.push('ADMIN_TOKEN is not set - no new admin can be registered. Set it to a 32+ char secret to enable POST /api/admin/register.');
@@ -352,7 +374,8 @@ export function envWarnings() {
   if (env.appLinksEnabled && !env.androidPackageName && !env.iosBundleId) {
     warn.push('APP_LINKS_ENABLED is true but ANDROID_PACKAGE_NAME / IOS_BUNDLE_ID are unset - the store fallback cannot be offered.');
   }
-  if (env.supportBotEnabled && !env.azureKey && !env.groqApiKey) {
+  if (env.supportBotEnabled && !env.azureKey && !env.groqApiKey && !env.anthropicKey
+    && !env.geminiKey && !env.openaiKey && !env.githubModelsToken) {
     warn.push('The support assistant is enabled but no AI provider is configured - it will fall back to its scripted answers only.');
   }
 

@@ -49,6 +49,7 @@ const AdminCustomers = lazy(() => import('./pages/admin/AdminCustomers.jsx'));
 const AdminCustomerDetail = lazy(() => import('./pages/admin/AdminCustomerDetail.jsx'));
 const AdminPayments = lazy(() => import('./pages/admin/AdminPayments.jsx'));
 const AdminSupport = lazy(() => import('./pages/admin/AdminSupport.jsx'));
+const AdminAI = lazy(() => import('./pages/admin/AdminAI.jsx'));
 
 function guarded(element) {
   return <PrivateRoute>{element}</PrivateRoute>;
@@ -117,6 +118,7 @@ export default function App() {
               <Route path="/admin/customers/:email" element={<AdminCustomerDetail />} />
               <Route path="/admin/payments" element={<AdminPayments />} />
               <Route path="/admin/support" element={<AdminSupport />} />
+              <Route path="/admin/ai" element={<AdminAI />} />
 
               {/* Legacy paths kept alive so old emailed links do not 404 */}
               <Route path="/dashboard" element={<Navigate to="/recruiter" replace />} />

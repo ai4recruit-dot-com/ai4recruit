@@ -18,6 +18,7 @@
     "db:prune": "node scripts/dbPruneTestData.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.6.0",
     "@google/generative-ai": "^0.21.0",
     "@upstash/redis": "^1.38.0",
     "bcryptjs": "^2.4.3",

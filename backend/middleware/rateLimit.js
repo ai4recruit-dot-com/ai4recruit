@@ -191,3 +191,16 @@ export const jdDraftLimiter = rateLimit({
   windowSeconds: 60 * 60,
   keyFn: (req) => req.user?.email || clientIp(req),
 });
+
+/**
+ * Swapping single questions in the review step. Each one is a small model
+ * call; generous enough to fix every question on a long paper, tight enough
+ * that a loop cannot run up the AI bill. Whole-paper generation and
+ * regeneration use generateLimiter above.
+ */
+export const questionRegenLimiter = rateLimit({
+  name: 'question-regen',
+  max: 80,
+  windowSeconds: 60 * 60,
+  keyFn: (req) => req.user?.email || clientIp(req),
+});

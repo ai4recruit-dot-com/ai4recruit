@@ -156,6 +156,35 @@ export const recruiterAPI = {
    */
   draftFromJd: (jobDescription, position) =>
     api.post('/recruiter/assessments/draft-from-jd', { jobDescription, position }).then(r => r.data),
+  // Generate → review → publish. Generation can take a few minutes with a
+  // slower model, so these calls get a longer timeout than the default.
+  aiProviders: () => api.get('/recruiter/assessments/ai-providers').then(r => r.data),
+  createDraft: (data) =>
+    api.post('/recruiter/assessments/drafts', data, { timeout: 300_000 }).then(r => r.data),
+  getDraft: (draftId) => api.get(`/recruiter/assessments/drafts/${draftId}`).then(r => r.data),
+  regenerateDraft: (draftId, { topicIndex, aiProvider } = {}) =>
+    api.post(`/recruiter/assessments/drafts/${draftId}/regenerate`, { topicIndex, aiProvider }, { timeout: 300_000 }).then(r => r.data),
+  regenerateQuestion: (draftId, topicIndex, questionIndex, aiProvider) =>
+    api.post(
+      `/recruiter/assessments/drafts/${draftId}/topics/${topicIndex}/questions/${questionIndex}/regenerate`,
+      { aiProvider },
+      { timeout: 180_000 },
+    ).then(r => r.data),
+  // "These are too easy, make them tougher" - the AI rewrites to the instruction.
+  refineDraft: (draftId, { instruction, topicIndex, aiProvider }) =>
+    api.post(
+      `/recruiter/assessments/drafts/${draftId}/refine`,
+      { instruction, topicIndex, aiProvider },
+      { timeout: 300_000 },
+    ).then(r => r.data),
+  refineQuestion: (draftId, topicIndex, questionIndex, instruction, aiProvider) =>
+    api.post(
+      `/recruiter/assessments/drafts/${draftId}/topics/${topicIndex}/questions/${questionIndex}/refine`,
+      { instruction, aiProvider },
+      { timeout: 180_000 },
+    ).then(r => r.data),
+  publishDraft: (draftId) => api.post(`/recruiter/assessments/drafts/${draftId}/publish`).then(r => r.data),
+  discardDraft: (draftId) => api.delete(`/recruiter/assessments/drafts/${draftId}`).then(r => r.data),
   getAssessment: (id) => api.get(`/recruiter/assessments/${id}`).then(r => r.data),
   deleteAssessment: (id) => api.delete(`/recruiter/assessments/${id}`).then(r => r.data),
   addTopics: (id, topics) => api.post(`/recruiter/assessments/${id}/topics`, { topics }).then(r => r.data),
@@ -208,6 +237,17 @@ export const offerAPI = {
   get: (id) => api.get(`/recruiter/offers/${id}`).then(r => r.data),
 };
 
+// ── Company branding (recruiter) ────────────────────────────────────────
+// The logo goes up as the image bytes themselves, not JSON, so the server's
+// size cap applies to the real file. See backend/routes/branding.js.
+export const brandingAPI = {
+  get: () => api.get('/recruiter/branding').then(r => r.data),
+  /** `blob` is the resized PNG or JPEG from lib/logoImage.js. */
+  uploadLogo: (blob) =>
+    api.put('/recruiter/branding/logo', blob, { headers: { 'Content-Type': blob.type } }).then(r => r.data),
+  removeLogo: () => api.delete('/recruiter/branding/logo').then(r => r.data),
+};
+
 // ── Offers (public candidate side) ──────────────────────────────────────
 export const candidateOfferAPI = {
   get: (id) => api.get(`/offers/${id}`).then(r => r.data),
@@ -229,6 +269,8 @@ export const candidateOfferAPI = {
   download: (id, candidateName) =>
     downloadFile(`/offers/${id}/document.pdf`, `offer-${String(candidateName || 'offer').replace(/\s+/g, '_')}.pdf`),
   pdfUrl: (id) => `${BASE}/api/offers/${id}/document.pdf`,
+  /** The company logo. The version makes the URL change whenever the logo does. */
+  logoUrl: (id, version) => `${BASE}/api/offers/${id}/logo?v=${encodeURIComponent(version || '')}`,
 };
 
 // ── Billing ─────────────────────────────────────────────────────────────
@@ -240,6 +282,10 @@ export const billingAPI = {
   getUsage: () => api.get('/billing/usage').then(r => r.data),
   createOrder: (plan) => api.post('/billing/razorpay/order', { plan }).then(r => r.data),
   verifyPayment: (payload) => api.post('/billing/razorpay/verify', payload).then(r => r.data),
+  // Autopay (Razorpay Subscriptions): monthly debit until cancelled.
+  createSubscription: (plan) => api.post('/billing/razorpay/subscription', { plan }).then(r => r.data),
+  verifySubscription: (payload) => api.post('/billing/razorpay/subscription/verify', payload).then(r => r.data),
+  cancelAutopay: () => api.post('/billing/autopay/cancel').then(r => r.data),
   /** Downgrade. Refused server-side if the free allowance is already spent. */
   changePlan: (plan) => api.post('/billing/plan/change', { plan }).then(r => r.data),
   /** Legacy Stripe checkout, kept for existing subscriptions. */
@@ -312,8 +358,14 @@ export const adminAPI = {
   login: (data) => api.post('/admin/login', data, { _admin: true }).then(r => r.data),
   me: () => api.get('/admin/me', adminConfig()).then(r => r.data),
   stats: () => api.get('/admin/stats', adminConfig()).then(r => r.data),
+  /** Day-by-day collected money and sign-ups; from/to are YYYY-MM-DD (IST days). */
+  dailyStats: (from, to) =>
+    api.get('/admin/stats/daily', { ...adminConfig(), params: { from, to } }).then(r => r.data),
   /** Deployment health: settings whose failure is otherwise invisible. */
   configCheck: () => api.get('/admin/config-check', adminConfig()).then(r => r.data),
+  /** AI providers: usage, estimated balance left, enable/disable, default. */
+  aiUsage: () => api.get('/admin/ai', adminConfig()).then(r => r.data),
+  updateAi: (change) => api.patch('/admin/ai', change, adminConfig()).then(r => r.data),
   admins: () => api.get('/admin/admins', adminConfig()).then(r => r.data),
 
   /** Paginated, filtered and sorted server-side - see routes/admin.js. */

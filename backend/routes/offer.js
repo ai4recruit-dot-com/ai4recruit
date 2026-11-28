@@ -12,11 +12,36 @@ import {
   offerScope, hashOtp, generateOtp, hashesMatch, deliverableAddress, isOfferVerified,
   OTP_TTL_SECONDS, VERIFIED_TTL_SECONDS, MAX_OTP_ATTEMPTS,
 } from '../domain/identity/offerIdentity.js';
-import { primaryFrontendUrl } from '../config/env.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
 import { smartLink } from '../config/appLinks.js';
+import { currentLogo, currentLogoMarker } from '../domain/branding/currentLogo.js';
+import { inspectLogo, fitWithin } from '../domain/branding/logo.js';
 
 const router = Router();
 const FRONTEND_URL = primaryFrontendUrl;
+
+// Served when an offer's logo has since been removed. An old email pointing
+// at the logo URL then shows nothing, rather than a broken-image icon.
+const BLANK_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+
+/**
+ * The company logo for the top of the offer email, or '' when there is none.
+ *
+ * Gmail and most webmail strip data: images, so the email points at the public
+ * logo URL (GET /api/offers/:id/logo), which needs an absolute API origin.
+ * Without PUBLIC_API_URL no mail client could reach it, so the email goes out
+ * exactly as it did before logos existed.
+ */
+function emailLogoHtml(offer, marker) {
+  const origin = (env.publicApiUrl || '').replace(/\/$/, '');
+  if (!marker || !origin) return '';
+  const src = `${origin}/api/offers/${encodeURIComponent(offer.id)}/logo?v=${encodeURIComponent(marker.version || '')}`;
+  // Height is an attribute too, for Outlook, which ignores CSS sizing. Width is
+  // left to the image, so a later replacement of another shape is not stretched.
+  return `
+    <img src="${escapeHtml(src)}" alt="${escapeHtml(offer.companyName || '')}" height="40"
+         style="display:block;height:auto;width:auto;max-height:40px;max-width:200px;margin:0 0 20px;border:0;outline:none;text-decoration:none">`;
+}
 
 // ── Recruiter: list offers ──
 router.get('/', requireAuth, async (req, res) => {
@@ -67,6 +92,7 @@ router.post('/', requireAuth, async (req, res) => {
     // they have it; identical to the plain URL when deep links are switched off.
     const webLink = `${FRONTEND_URL}/offer/${offer.id}`;
     const link = smartLink(`/offer/${offer.id}`);
+    const logoMarker = await currentLogoMarker(req.user.email);
     const emailResult = await sendEmail({
       to: offer.candidateEmail,
       subject: `Your job offer - ${offer.position}`,
@@ -76,7 +102,7 @@ router.post('/', requireAuth, async (req, res) => {
       // injection path into an inbox, the second silently mangles the layout.
       // escapeHtml is used for exactly this everywhere else in the codebase;
       // these three routes were the ones that missed it.
-      html: emailShell(`
+      html: emailShell(`${emailLogoHtml(offer, logoMarker)}
         <h2 style="margin-top:0">🎉 You've received a job offer!</h2>
         <p>Hi ${escapeHtml(offer.candidateName)},</p>
         <p>Congratulations! <strong>${escapeHtml(offer.recruiterName)}</strong> has extended you an offer for the <strong>${escapeHtml(offer.position)}</strong> role.</p>
@@ -142,10 +168,47 @@ publicOfferRouter.get('/:id', async (req, res) => {
   try {
     const offer = await store.getOffer(req.params.id);
     if (!offer) return res.status(404).json({ error: 'Offer not found' });
-    res.json(sanitizeForCandidate(offer));
+    // Only the version, never the image: the page loads it from /:id/logo,
+    // and the version in that URL is what lets the browser cache it for good.
+    const marker = await currentLogoMarker(offer.recruiterId);
+    res.json({ ...sanitizeForCandidate(offer), logo: marker ? { version: marker.version } : null });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch offer' });
+  }
+});
+
+// Candidate (and their mail client): the company logo for this offer.
+//
+// Public on the same terms as the offer itself - the id is the credential.
+// Always the recruiter's current logo; see domain/branding/currentLogo.js.
+publicOfferRouter.get('/:id/logo', async (req, res) => {
+  try {
+    const offer = await store.getOffer(req.params.id);
+    if (!offer) return res.status(404).json({ error: 'Offer not found' });
+
+    const logo = await currentLogo(offer.recruiterId);
+    if (!logo) {
+      res.setHeader('Content-Type', 'image/gif');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.send(BLANK_GIF);
+    }
+
+    // A URL naming the current version can be cached for good, since a new
+    // logo gets a new version and so a new URL. Any other URL - an old email's
+    // - is rechecked every few minutes so it picks up a replacement.
+    const etag = `"${logo.version}"`;
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', req.query.v === logo.version
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=300');
+    if (req.headers['if-none-match'] === etag) return res.status(304).end();
+
+    res.setHeader('Content-Type', logo.mime);
+    res.send(Buffer.from(logo.data, 'base64'));
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) res.status(500).json({ error: 'Failed to fetch logo' });
   }
 });
 
@@ -414,6 +477,12 @@ publicOfferRouter.get('/:id/document.pdf', async (req, res) => {
     const offer = await store.getOffer(req.params.id);
     if (!offer) return res.status(404).json({ error: 'Offer not found' });
 
+    // Checked again here, not only at upload: PDFKit fails on bad PNG data
+    // outside any try/catch, so nothing unverified reaches it.
+    const storedLogo = await currentLogo(offer.recruiterId);
+    const logoBytes = storedLogo ? Buffer.from(storedLogo.data, 'base64') : null;
+    const logo = logoBytes && !inspectLogo(logoBytes, storedLogo.mime).error ? logoBytes : null;
+
     /*
      * Laid out with an explicit cursor.
      *
@@ -444,7 +513,23 @@ publicOfferRouter.get('/:id/document.pdf', async (req, res) => {
 
     let y = M;
 
-    /* ── Masthead ── */
+    /* ── Masthead ──
+       The recruiter's logo, when there is one, sits above the company name
+       rather than beside it, where a long name would run into it. Both sides
+       come from one scale factor, so it is never distorted, and it is never
+       enlarged past its own pixel size, so a small logo does not blur. */
+    if (logo) {
+      try {
+        const image = doc.openImage(logo);
+        const { width, height } = fitWithin(image.width, image.height, 180, 60);
+        doc.image(image, M, y, { width, height });
+        y += height + 14;
+      } catch (err) {
+        // A logo that will not draw must not cost the candidate their letter.
+        console.error('[offer] logo not drawn:', err.message);
+      }
+    }
+
     doc.fontSize(22).font('Helvetica-Bold').fillColor('#111827')
       .text(pdfSafe(offer.companyName || 'AI4RECRUIT'), M, y, { width: WIDTH, lineBreak: false });
     y += 28;

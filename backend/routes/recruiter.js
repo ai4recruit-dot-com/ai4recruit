@@ -1,20 +1,24 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { store } from '../data/store.js';
-import { generateQuestions } from '../services/questionGenerator.js';
+import { store, redis } from '../data/store.js';
+import {
+  generateQuestions, generateQuestionSet, regenerateOneQuestion, refineQuestions, MAX_INSTRUCTION_CHARS,
+} from '../services/questionGenerator.js';
+import { availableProviders, resolveProvider, providerLabel } from '../services/llm.js';
 import { selectChallenges, getChallengesForTopic } from '../domain/assessment/questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures, requireFeature,
 } from '../middleware/plan.js';
 import { singleFlight } from '../middleware/singleFlight.js';
-import { jdDraftLimiter } from '../middleware/rateLimit.js';
+import { jdDraftLimiter, generateLimiter, questionRegenLimiter } from '../middleware/rateLimit.js';
+import { trialExpiredError } from '../domain/billing/trial.js';
 import { draftFromJobDescription } from '../domain/assessment/jdAutofill.js';
 import { LlmNotConfiguredError } from '../services/llm.js';
 import { normalizeWindow, windowState } from '../domain/assessment/assessmentWindow.js';
 import {
-  hasFeature, featureUpgradeError, candidateAllowance, allowancePeriod,
+  hasFeature, featureUpgradeError, candidateAllowance, allowancePeriod, assessmentAllowance,
 } from '../domain/billing/plans.js';
 import { reviewCandidateRows, summarise, MAX_ROWS } from '../domain/assessment/candidateRows.js';
 import { solutionsFor } from '../domain/assessment/challengeSolutions.js';
@@ -134,7 +138,7 @@ function buildChallengeSets(topicName, perSet, numSets) {
  * invitation for something to serve one of the hidden nine by accident. One
  * paper means one set on disk.
  */
-export async function buildTopics(topics, position, defaults, { varyQuestions = false } = {}) {
+export async function buildTopics(topics, position, defaults, { varyQuestions = false, provider } = {}) {
   const sets = varyQuestions ? NUM_SETS : SINGLE_SET;
 
   return Promise.all(
@@ -177,6 +181,7 @@ export async function buildTopics(topics, position, defaults, { varyQuestions = 
         difficulty: poolDifficulty,
         jobDescription: defaults.jobDescription,
         fromJobDescription: !!t.fromJobDescription,
+        provider,
       });
 
       return {
@@ -193,9 +198,150 @@ export async function buildTopics(topics, position, defaults, { varyQuestions = 
   );
 }
 
+/**
+ * Validates the create-assessment form. Shared by the one-step create and by
+ * the review flow's first step, so both refuse exactly the same input.
+ *
+ * Returns { input } or { refusal: { status, body } }.
+ */
+function parseAssessmentInput(body, account) {
+  const {
+    position,
+    topics,
+    expiresAt,
+    yearsOfExperience,
+    instructions,
+    passingScore,
+    jobDescription,
+    cameraEnabled,
+    varyQuestions,
+    aiProvider,
+    window: windowInput,
+  } = body || {};
+  const refuse = (status, error, extra = {}) => ({ refusal: { status, body: { error, ...extra } } });
+
+  if (!position || !Array.isArray(topics) || topics.length === 0) {
+    return refuse(400, 'position and topics are required');
+  }
+  for (const t of topics) {
+    if (!t.name) return refuse(400, 'Each skill needs a name');
+    if (t.type === 'code') continue;
+    if (!t.timePerQuestion) return refuse(400, `Skill "${t.name}" needs a time per question`);
+    if (!normalizeDifficulty(t.difficulty)) {
+      return refuse(400, `Skill "${t.name}" needs at least one question (easy, medium or hard)`);
+    }
+  }
+
+  let years = null;
+  if (yearsOfExperience !== undefined && yearsOfExperience !== null && yearsOfExperience !== '') {
+    years = Number(yearsOfExperience);
+    if (!Number.isFinite(years) || years < 0 || years > MAX_YEARS) {
+      return refuse(400, `yearsOfExperience must be between 0 and ${MAX_YEARS}`);
+    }
+    years = Math.round(years);
+  }
+
+  const jd = typeof jobDescription === 'string' ? jobDescription.trim().slice(0, JD_MAX_CHARS) : '';
+
+  // A schedule is a paid feature, but sending no schedule is not - so this
+  // refuses only an account that actually asked for one.
+  let schedule = null;
+  try {
+    schedule = normalizeWindow(windowInput);
+  } catch (err) {
+    return refuse(err.status || 400, err.message);
+  }
+  if (schedule && !hasFeature(account, 'timed-window')) {
+    // Built from the catalogue like every other gate, so the plans it names
+    // stay right if timed-window ever moves between them.
+    const { error, ...rest } = featureUpgradeError(account, 'timed-window');
+    return refuse(403, `${error} Create the assessment without a window, or upgrade.`, rest);
+  }
+
+  return {
+    input: {
+      position,
+      topics,
+      years,
+      bucket: bucketForYears(years),
+      jd,
+      schedule,
+      instructions: (typeof instructions === 'string' && instructions.trim()) || null,
+      passingScore:
+        passingScore === undefined || passingScore === null || passingScore === ''
+          ? null
+          : Math.min(100, Math.max(0, Number(passingScore))),
+      cameraEnabled: cameraEnabled !== false,
+      varied: varyQuestions === true,
+      expiresAt: expiresAt || null,
+      aiProvider: typeof aiProvider === 'string' ? aiProvider : '',
+    },
+  };
+}
+
+/** The stored assessment document, from validated input and built topics. */
+function assessmentFromInput(input, topicsWithQuestions, recruiterEmail, aiProvider) {
+  return {
+    id: uuidv4(),
+    position: input.position,
+    recruiterId: recruiterEmail,
+    yearsOfExperience: input.years,
+    experienceLevel: input.bucket || null,
+    difficulty: null,
+    instructions: input.instructions,
+    passingScore: input.passingScore,
+    cameraEnabled: input.cameraEnabled,
+    topics: topicsWithQuestions,
+    setCount: input.varied ? NUM_SETS : SINGLE_SET,
+    // Everyone sits the same paper unless the recruiter deliberately asks
+    // otherwise. With variation on, a candidate is handed one of the sets at
+    // random; with it off only set 0 exists, which is what makes a single
+    // answer key meaningful.
+    varyQuestions: input.varied,
+    // Which AI wrote the questions, for the AI disclosure document.
+    aiProvider: aiProvider || null,
+    window: input.schedule,
+    sessions: [],
+    createdAt: new Date().toISOString(),
+    expiresAt: input.expiresAt,
+  };
+}
+
+const hasMcq = (topics) => topics.some(t => t.type !== 'code');
+
+function generationErrorResponse(res, err) {
+  if (err instanceof LlmNotConfiguredError) {
+    return res.status(503).json({ error: err.message, code: 'LLM_NOT_CONFIGURED' });
+  }
+  if (err.outOfCredit) {
+    return res.status(402).json({
+      error: `${err.message} Pick another AI model, or ask your administrator to top up this one.`,
+      code: 'AI_OUT_OF_CREDIT',
+    });
+  }
+  console.error('Question generation error:', err);
+  return res.status(err.status && err.status < 500 ? err.status : 500).json({
+    error: `Failed to generate questions: ${err.message}`,
+  });
+}
+
+/** Which AI models this recruiter may pick, for the form's selector. */
+router.get('/ai-providers', async (req, res) => {
+  try {
+    const { providers, defaultProvider: def } = await availableProviders();
+    res.json({ providers, defaultProvider: def });
+  } catch (err) {
+    console.error('[ai-providers]', err);
+    res.status(500).json({ error: 'Could not load the AI models.' });
+  }
+});
+
 // Quota is checked and reserved before the route body runs. Generation makes
 // several AI calls and takes tens of seconds, so counting afterwards would
 // leave the whole window open for a second request to slip through.
+//
+// This is the one-step create, kept for API clients. The web form uses the
+// draft → review → publish routes below.
 router.post(
   '/',
   // One generation at a time per account, ahead of the quota check so a
@@ -211,107 +357,521 @@ router.post(
   requireTopicFeatures,
   enforceAssessmentQuota,
   async (req, res) => {
-  const {
-    position,
-    topics,
-    expiresAt,
-    yearsOfExperience,
-    instructions,
-    passingScore,
-    jobDescription,
-    cameraEnabled,
-    varyQuestions,
-    window: windowInput,
-  } = req.body;
-
-  if (!position || !Array.isArray(topics) || topics.length === 0) {
-    return res.status(400).json({ error: 'position and topics are required' });
-  }
-  for (const t of topics) {
-    if (!t.name) {
-      return res.status(400).json({ error: 'Each skill needs a name' });
-    }
-    if (t.type === 'code') continue;
-    if (!t.timePerQuestion) {
-      return res.status(400).json({ error: `Skill "${t.name}" needs a time per question` });
-    }
-    if (!normalizeDifficulty(t.difficulty)) {
-      return res.status(400).json({ error: `Skill "${t.name}" needs at least one question (easy, medium or hard)` });
-    }
-  }
-
-  let years = null;
-  if (yearsOfExperience !== undefined && yearsOfExperience !== null && yearsOfExperience !== '') {
-    years = Number(yearsOfExperience);
-    if (!Number.isFinite(years) || years < 0 || years > MAX_YEARS) {
-      return res.status(400).json({ error: `yearsOfExperience must be between 0 and ${MAX_YEARS}` });
-    }
-    years = Math.round(years);
-  }
-  const bucket = bucketForYears(years);
-
-  const jd = typeof jobDescription === 'string' ? jobDescription.trim().slice(0, JD_MAX_CHARS) : '';
-
-  // A schedule is a paid feature, but sending no schedule is not - so this
-  // refuses only an account that actually asked for one.
-  let schedule = null;
-  try {
-    schedule = normalizeWindow(windowInput);
-  } catch (err) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-  if (schedule && !hasFeature(req.account, 'timed-window')) {
-    // Built from the catalogue like every other gate, so the plans it names
-    // stay right if timed-window ever moves between them.
-    const refusal = featureUpgradeError(req.account, 'timed-window');
-    return res.status(403).json({
-      ...refusal,
-      error: `${refusal.error} Create the assessment without a window, or upgrade.`,
-    });
-  }
-
-  const defaults = {
-    experienceLevel: bucket,
-    yearsOfExperience: years,
-    jobDescription: jd || undefined,
-  };
+  const parsed = parseAssessmentInput(req.body, req.account);
+  if (parsed.refusal) return res.status(parsed.refusal.status).json(parsed.refusal.body);
+  const { input } = parsed;
 
   try {
-    const varied = varyQuestions === true;
-    const topicsWithQuestions = await buildTopics(topics, position, defaults, { varyQuestions: varied });
+    const provider = hasMcq(input.topics) ? await resolveProvider(input.aiProvider) : null;
+    const topicsWithQuestions = await buildTopics(input.topics, input.position, {
+      experienceLevel: input.bucket,
+      yearsOfExperience: input.years,
+      jobDescription: input.jd || undefined,
+    }, { varyQuestions: input.varied, provider });
 
-    const assessment = {
-      id: uuidv4(),
-      position,
-      recruiterId: req.user.email,
-      yearsOfExperience: years,
-      experienceLevel: bucket || null,
-      difficulty: null,
-      instructions: (instructions && instructions.trim()) || null,
-      passingScore:
-        passingScore === undefined || passingScore === null || passingScore === ''
-          ? null
-          : Math.min(100, Math.max(0, Number(passingScore))),
-      cameraEnabled: cameraEnabled !== false,
-      topics: topicsWithQuestions,
-      setCount: varied ? NUM_SETS : SINGLE_SET,
-      // Everyone sits the same paper unless the recruiter deliberately asks
-      // otherwise. The sets are still generated and stored, so switching this
-      // on later costs nothing and an assessment already in flight keeps the
-      // sets it was built with - but only set 0 is served while this is false,
-      // which is what makes a single answer key meaningful.
-      varyQuestions: varied,
-      window: schedule,
-      sessions: [],
-      createdAt: new Date().toISOString(),
-      expiresAt: expiresAt || null,
-    };
-
+    const assessment = assessmentFromInput(input, topicsWithQuestions, req.user.email, provider);
     await store.saveAssessment(assessment);
     res.status(201).json({ id: assessment.id, message: 'Assessment created successfully' });
   } catch (err) {
-    console.error('Question generation error:', err);
-    res.status(500).json({ error: `Failed to generate questions: ${err.message}` });
+    generationErrorResponse(res, err);
+  }
+});
+
+/* ── Draft → review → publish ─────────────────────────────────────────────
+ *
+ * The web form generates a draft first and shows every question before
+ * anything is saved as an assessment. The recruiter can regenerate the whole
+ * paper, one skill, or a single question - with the same AI or another - and
+ * only publishing turns it into an assessment and spends a quota slot.
+ *
+ * Drafts live in Redis for a day and belong to the account that made them.
+ */
+
+const DRAFT_TTL_SECONDS = 24 * 3600;
+const draftKey = (id) => `assessment-draft:${id}`;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function loadDraft(id, email) {
+  if (!UUID_RE.test(String(id || ''))) return null;
+  const raw = await redis.get(draftKey(id));
+  const draft = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!draft || draft.recruiterId !== email) return null;
+  return draft;
+}
+
+async function saveDraft(draft) {
+  draft.updatedAt = new Date().toISOString();
+  await redis.set(draftKey(draft.id), JSON.stringify(draft), { ex: DRAFT_TTL_SECONDS });
+}
+
+const draftDefaults = (draft) => ({
+  experienceLevel: draft.input.bucket,
+  yearsOfExperience: draft.input.years,
+  jobDescription: draft.input.jd || undefined,
+});
+
+/**
+ * One skill's reviewable content.
+ *
+ * With one paper, exactly the questions candidates will see are generated -
+ * no hidden extras. With variation on, the pool the sets are drawn from is
+ * generated instead, and the recruiter reviews all of it, because any of
+ * those questions can reach a candidate.
+ */
+async function buildDraftTopic(t, position, defaults, { varied, provider, avoid = [] }) {
+  if (t.type === 'code') {
+    const perSet = Math.max(1, Number(t.challengeCount) || 3);
+    const bank = getChallengesForTopic(t.name) || [];
+    const challenges = bank.length
+      ? shuffle(bank).slice(0, Math.min(perSet, bank.length))
+      : selectChallenges(t.name, perSet);
+    return {
+      name: t.name,
+      type: 'code',
+      timeLimit: t.timeLimit || 45 * 60,
+      challengeCount: perSet,
+      challenges,
+    };
+  }
+
+  const difficulty = normalizeDifficulty(t.difficulty);
+  const count = difficulty.easy + difficulty.medium + difficulty.hard;
+  const target = varied ? Math.min(count * POOL_MULTIPLIER, POOL_CAP) : count;
+  const factor = target / count;
+  const genDifficulty = factor === 1 ? difficulty : {
+    easy: Math.max(0, Math.round(difficulty.easy * factor)),
+    medium: Math.max(0, Math.round(difficulty.medium * factor)),
+    hard: Math.max(0, Math.round(difficulty.hard * factor)),
+  };
+  const focusArea =
+    typeof t.focusArea === 'string' && t.focusArea.trim() ? t.focusArea.trim().slice(0, 500) : undefined;
+
+  const { questions } = await generateQuestionSet(t.name, position, {
+    experienceLevel: defaults.experienceLevel,
+    yearsOfExperience: defaults.yearsOfExperience,
+    focusArea,
+    difficulty: genDifficulty,
+    jobDescription: defaults.jobDescription,
+    fromJobDescription: !!t.fromJobDescription,
+    provider,
+    avoid,
+  });
+
+  return {
+    name: t.name,
+    type: 'mcq',
+    timePerQuestion: Number(t.timePerQuestion),
+    focusArea: focusArea || null,
+    difficulty,
+    fromJobDescription: t.fromJobDescription || undefined,
+    count,
+    questions,
+  };
+}
+
+/** What the review screen gets: answers included, internals (test cases) not. */
+function draftView(draft) {
+  return {
+    id: draft.id,
+    position: draft.input.position,
+    varied: draft.input.varied,
+    aiProvider: draft.aiProvider,
+    aiProviderLabel: draft.aiProvider ? providerLabel(draft.aiProvider) : null,
+    // The instructions already applied, newest last, so the review can show them.
+    refinements: (draft.refinements || []).map(r => ({
+      instruction: r.instruction,
+      scope: r.scope,
+      providerLabel: providerLabel(r.provider),
+      at: r.at,
+    })),
+    expiresAt: new Date(new Date(draft.updatedAt || draft.createdAt).getTime() + DRAFT_TTL_SECONDS * 1000).toISOString(),
+    topics: draft.topics.map((t, index) => (t.type === 'code'
+      ? {
+          index,
+          name: t.name,
+          type: 'code',
+          timeLimit: t.timeLimit,
+          challengeCount: t.challengeCount,
+          // With variation on, each candidate gets a different random draw,
+          // so there is no fixed list to show.
+          challenges: draft.input.varied ? [] : (t.challenges || []).map(c => ({
+            title: c.title,
+            difficulty: c.difficulty || null,
+            description: typeof c.description === 'string' ? c.description.slice(0, 600) : '',
+          })),
+        }
+      : {
+          index,
+          name: t.name,
+          type: 'mcq',
+          timePerQuestion: t.timePerQuestion,
+          count: t.count,
+          difficulty: t.difficulty,
+          focusArea: t.focusArea,
+          questions: t.questions.map(q => ({
+            id: q.id,
+            question: q.question,
+            options: q.options,
+            correct: q.correct,
+            explanation: q.explanation || '',
+            difficulty: q.difficulty || null,
+          })),
+        })),
+  };
+}
+
+/** The stored assessment topics, built from a reviewed draft. */
+function topicsFromDraft(draft) {
+  const varied = draft.input.varied;
+  const sets = varied ? NUM_SETS : SINGLE_SET;
+  return draft.topics.map((t) => {
+    if (t.type === 'code') {
+      return {
+        name: t.name,
+        type: 'code',
+        timeLimit: t.timeLimit,
+        challengeSets: varied
+          ? buildChallengeSets(t.name, t.challengeCount, sets)
+          : [t.challenges],
+        setCount: sets,
+      };
+    }
+    const questions = t.questions.map(({ id, ...q }) => q);
+    return {
+      name: t.name,
+      type: 'mcq',
+      timePerQuestion: t.timePerQuestion,
+      focusArea: t.focusArea || null,
+      difficulty: t.difficulty || null,
+      fromJobDescription: t.fromJobDescription || undefined,
+      // One paper keeps the order the recruiter reviewed.
+      questionSets: varied
+        ? buildQuestionSets(questions, t.count, sets)
+        : [questions.slice(0, t.count).map((q, i) => ({ ...q, id: i + 1 }))],
+      setCount: sets,
+    };
+  });
+}
+
+// Generating a draft spends AI, not quota - but there is no point letting an
+// account that cannot publish spend a minute generating, so the same refusals
+// as publishing are given up front, without reserving anything.
+async function draftQuotaRefusal(user) {
+  const ended = trialExpiredError(user);
+  if (ended) {
+    const { status, ...body } = ended;
+    return { status, body };
+  }
+  const allowance = assessmentAllowance(user);
+  if (!allowance.allowed) {
+    return {
+      status: 403,
+      body: {
+        error: `The free plan includes ${allowance.limit} assessments and you have used all of them. `
+          + 'Upgrade to Growth or Scale to create more.',
+        code: 'ASSESSMENT_QUOTA_EXCEEDED',
+        usage: { used: allowance.used, limit: allowance.limit, remaining: 0 },
+        upgradeUrl: '/pricing',
+      },
+    };
+  }
+  return null;
+}
+
+const regenLock = singleFlight('assessment-draft', {
+  ttlSeconds: 150,
+  message: 'Questions are already being regenerated on this account. Wait for that to finish.',
+});
+
+/** Step 1: generate a draft for review. Nothing is saved as an assessment yet. */
+router.post(
+  '/drafts',
+  generateLimiter,
+  singleFlight('assessment-create', {
+    ttlSeconds: 180,
+    message: 'An assessment is already being generated on this account. '
+      + 'It takes up to a minute - wait for it to finish before starting another.',
+  }),
+  requireTopicFeatures,
+  async (req, res) => {
+    try {
+      const account = req.account || await store.getUser(req.user.email);
+      if (!account) return res.status(401).json({ error: 'This account no longer exists.' });
+
+      const refusal = await draftQuotaRefusal(account);
+      if (refusal) return res.status(refusal.status).json(refusal.body);
+
+      const parsed = parseAssessmentInput(req.body, account);
+      if (parsed.refusal) return res.status(parsed.refusal.status).json(parsed.refusal.body);
+      const { input } = parsed;
+
+      const provider = hasMcq(input.topics) ? await resolveProvider(input.aiProvider) : null;
+      const draft = {
+        id: uuidv4(),
+        recruiterId: req.user.email,
+        input,
+        aiProvider: provider,
+        createdAt: new Date().toISOString(),
+      };
+      const defaults = draftDefaults(draft);
+      draft.topics = await Promise.all(
+        input.topics.map(t => buildDraftTopic(t, input.position, defaults, { varied: input.varied, provider }))
+      );
+      // The raw form topics are no longer needed once built; keep the draft lean.
+      draft.input = { ...input, topics: undefined };
+
+      await saveDraft(draft);
+      res.status(201).json({ draft: draftView(draft) });
+    } catch (err) {
+      generationErrorResponse(res, err);
+    }
+  }
+);
+
+router.get('/drafts/:draftId', async (req, res) => {
+  try {
+    const draft = await loadDraft(req.params.draftId, req.user.email);
+    if (!draft) return res.status(404).json({ error: 'This draft has expired or does not exist. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+    res.json({ draft: draftView(draft) });
+  } catch (err) {
+    console.error('[draft]', err);
+    res.status(500).json({ error: 'Could not load the draft.' });
+  }
+});
+
+/**
+ * Regenerate every multiple-choice skill, or one of them (body.topicIndex).
+ * body.aiProvider switches the AI for this and later regenerations.
+ */
+router.post('/drafts/:draftId/regenerate', generateLimiter, regenLock, async (req, res) => {
+  try {
+    const draft = await loadDraft(req.params.draftId, req.user.email);
+    if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+
+    const only = req.body?.topicIndex;
+    if (only !== undefined && only !== null) {
+      if (!Number.isInteger(only) || !draft.topics[only] || draft.topics[only].type === 'code') {
+        return res.status(400).json({ error: 'That skill cannot be regenerated.' });
+      }
+    }
+
+    const provider = await resolveProvider(req.body?.aiProvider || draft.aiProvider);
+    const defaults = draftDefaults(draft);
+    const position = draft.input.position;
+
+    const rebuilt = await Promise.all(draft.topics.map((t, i) => {
+      if (t.type === 'code') return t;
+      if (only !== undefined && only !== null && i !== only) return t;
+      return buildDraftTopic(
+        { ...t, type: 'mcq' },
+        position,
+        defaults,
+        // The old questions are passed as ones to avoid, so a regenerated
+        // skill really is new rather than the same paper reshuffled.
+        { varied: draft.input.varied, provider, avoid: t.questions.map(q => q.question) },
+      );
+    }));
+
+    draft.topics = rebuilt;
+    draft.aiProvider = provider;
+    await saveDraft(draft);
+    res.json({ draft: draftView(draft) });
+  } catch (err) {
+    generationErrorResponse(res, err);
+  }
+});
+
+/** Replace one question with a fresh one of the same difficulty. */
+router.post(
+  '/drafts/:draftId/topics/:topicIndex/questions/:questionIndex/regenerate',
+  questionRegenLimiter,
+  regenLock,
+  async (req, res) => {
+    try {
+      const draft = await loadDraft(req.params.draftId, req.user.email);
+      if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+
+      const ti = Number(req.params.topicIndex);
+      const qi = Number(req.params.questionIndex);
+      const topic = draft.topics[ti];
+      if (!topic || topic.type === 'code' || !Number.isInteger(qi) || !topic.questions[qi]) {
+        return res.status(400).json({ error: 'That question does not exist.' });
+      }
+
+      const provider = await resolveProvider(req.body?.aiProvider || draft.aiProvider);
+      const old = topic.questions[qi];
+      const { question } = await regenerateOneQuestion(topic.name, draft.input.position, {
+        ...draftDefaults(draft),
+        focusArea: topic.focusArea || undefined,
+        fromJobDescription: !!topic.fromJobDescription,
+        difficulty: old.difficulty,
+        // Every question on this skill, so the replacement is genuinely new.
+        avoid: topic.questions.map(q => q.question),
+        provider,
+      });
+
+      topic.questions[qi] = { ...question, id: old.id };
+      await saveDraft(draft);
+      res.json({
+        topicIndex: ti,
+        questionIndex: qi,
+        question: draftView(draft).topics[ti].questions[qi],
+      });
+    } catch (err) {
+      generationErrorResponse(res, err);
+    }
+  }
+);
+
+/**
+ * The recruiter tells the AI, in their own words, what to change - "these are
+ * too easy, make them tougher" - and the questions come back rewritten.
+ *
+ * Returns { instruction } or { refusal }.
+ */
+function readInstruction(body) {
+  const instruction = typeof body?.instruction === 'string' ? body.instruction.trim() : '';
+  if (instruction.length < 3) return { refusal: 'Tell the AI what to change, e.g. "Make these tougher".' };
+  if (instruction.length > MAX_INSTRUCTION_CHARS) {
+    return { refusal: `Keep the instruction under ${MAX_INSTRUCTION_CHARS} characters.` };
+  }
+  return { instruction };
+}
+
+function rememberRefinement(draft, entry) {
+  draft.refinements = [...(draft.refinements || []), { ...entry, at: new Date().toISOString() }].slice(-10);
+}
+
+/** Apply an instruction to one skill (body.topicIndex) or every MCQ skill. */
+router.post('/drafts/:draftId/refine', generateLimiter, regenLock, async (req, res) => {
+  try {
+    const { instruction, refusal } = readInstruction(req.body);
+    if (refusal) return res.status(400).json({ error: refusal });
+
+    const draft = await loadDraft(req.params.draftId, req.user.email);
+    if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+
+    const only = req.body?.topicIndex;
+    const scoped = only !== undefined && only !== null;
+    if (scoped && (!Number.isInteger(only) || !draft.topics[only] || draft.topics[only].type === 'code')) {
+      return res.status(400).json({ error: 'That skill cannot be changed by the AI.' });
+    }
+
+    const provider = await resolveProvider(req.body?.aiProvider || draft.aiProvider);
+    let unchanged = 0;
+    draft.topics = await Promise.all(draft.topics.map(async (t, i) => {
+      if (t.type === 'code' || (scoped && i !== only)) return t;
+      const result = await refineQuestions(t.name, draft.input.position, t.questions, instruction, {
+        ...draftDefaults(draft),
+        provider,
+      });
+      unchanged += result.unchanged;
+      return { ...t, questions: result.questions };
+    }));
+
+    rememberRefinement(draft, { instruction, scope: scoped ? draft.topics[only].name : 'all', provider });
+    await saveDraft(draft);
+    res.json({ draft: draftView(draft), unchanged });
+  } catch (err) {
+    generationErrorResponse(res, err);
+  }
+});
+
+/** Apply an instruction to a single question. */
+router.post(
+  '/drafts/:draftId/topics/:topicIndex/questions/:questionIndex/refine',
+  questionRegenLimiter,
+  regenLock,
+  async (req, res) => {
+    try {
+      const { instruction, refusal } = readInstruction(req.body);
+      if (refusal) return res.status(400).json({ error: refusal });
+
+      const draft = await loadDraft(req.params.draftId, req.user.email);
+      if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+
+      const ti = Number(req.params.topicIndex);
+      const qi = Number(req.params.questionIndex);
+      const topic = draft.topics[ti];
+      if (!topic || topic.type === 'code' || !Number.isInteger(qi) || !topic.questions[qi]) {
+        return res.status(400).json({ error: 'That question does not exist.' });
+      }
+
+      const provider = await resolveProvider(req.body?.aiProvider || draft.aiProvider);
+      const result = await refineQuestions(topic.name, draft.input.position, [topic.questions[qi]], instruction, {
+        ...draftDefaults(draft),
+        provider,
+      });
+      if (result.unchanged) {
+        return res.status(502).json({ error: 'The AI did not return a usable question. Try rephrasing the instruction.' });
+      }
+
+      topic.questions[qi] = result.questions[0];
+      rememberRefinement(draft, { instruction, scope: `${topic.name} · Q${qi + 1}`, provider });
+      await saveDraft(draft);
+      res.json({
+        topicIndex: ti,
+        questionIndex: qi,
+        question: draftView(draft).topics[ti].questions[qi],
+      });
+    } catch (err) {
+      generationErrorResponse(res, err);
+    }
+  }
+);
+
+/**
+ * Step 2: publish the reviewed draft as an assessment. This is where the
+ * quota slot is reserved, exactly as the one-step create does.
+ */
+router.post(
+  '/drafts/:draftId/publish',
+  singleFlight('assessment-create', {
+    ttlSeconds: 60,
+    message: 'This assessment is already being saved.',
+  }),
+  async (req, res, next) => {
+    try {
+      const draft = await loadDraft(req.params.draftId, req.user.email);
+      if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+      req.draft = draft;
+      // The plan gates read the topic types from the body; the plan may have
+      // changed since the draft was made, so they run again here.
+      req.body = { topics: draft.topics.map(t => ({ name: t.name, type: t.type })) };
+      next();
+    } catch (err) {
+      next(err);
+    }
+  },
+  requireTopicFeatures,
+  enforceAssessmentQuota,
+  async (req, res) => {
+    try {
+      const draft = req.draft;
+      if (draft.input.schedule && !hasFeature(req.account, 'timed-window')) {
+        const refusal = featureUpgradeError(req.account, 'timed-window');
+        return res.status(403).json({ ...refusal, error: `${refusal.error} Remove the window, or upgrade.` });
+      }
+
+      const assessment = assessmentFromInput(draft.input, topicsFromDraft(draft), req.user.email, draft.aiProvider);
+      await store.saveAssessment(assessment);
+      await redis.del(draftKey(draft.id)).catch(() => {});
+      res.status(201).json({ id: assessment.id, message: 'Assessment created successfully' });
+    } catch (err) {
+      console.error('[draft publish]', err);
+      res.status(500).json({ error: `Could not save the assessment: ${err.message}` });
+    }
+  }
+);
+
+router.delete('/drafts/:draftId', async (req, res) => {
+  try {
+    const draft = await loadDraft(req.params.draftId, req.user.email);
+    if (draft) await redis.del(draftKey(draft.id));
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[draft delete]', err);
+    res.status(500).json({ error: 'Could not discard the draft.' });
   }
 });
 
@@ -453,6 +1013,8 @@ router.post('/:id/topics', async (req, res) => {
 
     const newTopics = await buildTopics(topics, assessment.position, defaults, {
       varyQuestions: assessment.varyQuestions === true,
+      // Same AI as the rest of the paper unless the caller asks for another.
+      provider: hasMcq(topics) ? await resolveProvider(req.body.aiProvider || assessment.aiProvider) : null,
     });
 
     assessment.topics.push(...newTopics);

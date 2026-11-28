@@ -1,5 +1,8 @@
-import { chat, parseJsonResponse, isLlmConfigured, LlmNotConfiguredError } from './llm.js';
-import { env } from '../config/env.js';
+import {
+  chatWithMeta, parseJsonResponse, isLlmConfigured, LlmNotConfiguredError, modelLabel, activeProvider,
+} from './llm.js';
+
+const DIFFICULTIES = ['easy', 'medium', 'hard'];
 
 const EXPERIENCE_GUIDANCE = {
   junior:
@@ -79,11 +82,13 @@ Return ONLY a valid JSON array and nothing else. No preamble, no markdown fences
     "question": "Question text",
     "options": ["Option A", "Option B", "Option C", "Option D"],
     "correct": 0,
+    "difficulty": "easy",
     "explanation": "Brief explanation of why this is correct"
   }
 ]
 
-The "correct" field is the 0-based index into "options" of the correct answer, so it must be an integer from 0 to ${OPTIONS_PER_QUESTION - 1}.`;
+The "correct" field is the 0-based index into "options" of the correct answer, so it must be an integer from 0 to ${OPTIONS_PER_QUESTION - 1}.
+The "difficulty" field is one of "easy", "medium" or "hard" and must match the plan above.`;
 }
 
 /**
@@ -119,10 +124,14 @@ function validateQuestions(raw) {
       continue;
     }
 
+    const difficulty = String(item?.difficulty || '').toLowerCase();
     valid.push({
       question,
       options,
       correct,
+      // Shown as a badge in the review step, and kept when one question is
+      // regenerated so the paper's easy/medium/hard mix does not drift.
+      ...(DIFFICULTIES.includes(difficulty) ? { difficulty } : {}),
       explanation: typeof item?.explanation === 'string' ? item.explanation.trim() : '',
     });
   }
@@ -138,15 +147,27 @@ function validateQuestions(raw) {
  * itself. One malformed response no longer aborts the whole assessment.
  */
 export async function generateQuestions(topic, position, opts = {}) {
+  return (await generateQuestionSet(topic, position, opts)).questions;
+}
+
+/**
+ * generateQuestions() plus which provider and model wrote the questions.
+ * `opts.provider` picks the AI; omitted means the default.
+ */
+export async function generateQuestionSet(topic, position, opts = {}) {
   if (!isLlmConfigured()) throw new LlmNotConfiguredError();
 
-  const { experienceLevel, yearsOfExperience, focusArea, difficulty, jobDescription, fromJobDescription } = opts;
+  const {
+    experienceLevel, yearsOfExperience, focusArea, difficulty, jobDescription, fromJobDescription, provider, avoid = [],
+  } = opts;
   const { total, text: plan } = difficultyPlan(difficulty);
 
   const collected = [];
-  const seen = new Set();
+  const seen = new Set(avoid.map(fingerprint));
   const problems = [];
   const maxAttempts = 3;
+  let used = null;
+  let lastProviderError = null;
 
   for (let attempt = 1; attempt <= maxAttempts && collected.length < total; attempt++) {
     const remaining = total - collected.length;
@@ -161,19 +182,26 @@ export async function generateQuestions(topic, position, opts = {}) {
       fromJobDescription,
       count: remaining,
       plan: attempt === 1 ? plan : `- ${remaining} questions spanning easy, medium and hard`,
-      avoid: collected.map(q => q.question),
+      avoid: [...avoid, ...collected.map(q => q.question)].slice(-60),
     });
 
     let content;
     try {
-      content = await chat({
+      const reply = await chatWithMeta({
+        provider,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.7,
         // ~260 tokens per question plus headroom for the JSON envelope.
         maxTokens: Math.min(8000, 800 + remaining * 260),
       });
+      content = reply.content;
+      used = { provider: reply.provider, model: reply.model };
     } catch (err) {
       problems.push(err.message);
+      lastProviderError = err;
+      // A missing key, an empty balance or a wrong model will not fix itself
+      // on the next attempt; stop and say so instead of waiting it out twice.
+      if (err.outOfCredit || err.status === 401 || err.status === 403 || err.status === 404) break;
       if (attempt === maxAttempts) break;
       continue;
     }
@@ -192,9 +220,9 @@ export async function generateQuestions(topic, position, opts = {}) {
     }
 
     for (const question of valid) {
-      const fingerprint = question.question.toLowerCase().replace(/\s+/g, ' ');
-      if (seen.has(fingerprint)) continue;
-      seen.add(fingerprint);
+      const fp = fingerprint(question.question);
+      if (seen.has(fp)) continue;
+      seen.add(fp);
       collected.push(question);
       if (collected.length >= total) break;
     }
@@ -202,7 +230,11 @@ export async function generateQuestions(topic, position, opts = {}) {
 
   if (collected.length === 0) {
     const detail = problems.length ? ` (${problems.slice(0, 2).join('; ')})` : '';
-    throw new Error(`Could not generate usable questions for "${topic}"${detail}`);
+    const err = new Error(`Could not generate usable questions for "${topic}"${detail}`);
+    err.status = 502;
+    // Lets the route tell "the balance ran out" apart from a bad response.
+    err.outOfCredit = !!lastProviderError?.outOfCredit;
+    throw err;
   }
 
   if (collected.length < total) {
@@ -210,12 +242,155 @@ export async function generateQuestions(topic, position, opts = {}) {
   }
 
   // Ids are assigned after validation so they are always contiguous.
-  return collected.slice(0, total).map((q, i) => ({ id: i + 1, ...q }));
+  return {
+    questions: collected.slice(0, total).map((q, i) => ({ id: i + 1, ...q })),
+    provider: used?.provider || null,
+    model: used?.model || null,
+  };
+}
+
+/**
+ * One replacement question, for the review step's per-question "regenerate".
+ * It keeps the difficulty of the question it replaces and must not repeat any
+ * question already on the paper.
+ */
+export async function regenerateOneQuestion(topic, position, opts = {}) {
+  const level = DIFFICULTIES.includes(opts.difficulty) ? opts.difficulty : 'medium';
+  const { questions, provider, model } = await generateQuestionSet(topic, position, {
+    ...opts,
+    difficulty: { easy: 0, medium: 0, hard: 0, [level]: 1 },
+  });
+  const [q] = questions;
+  return { question: { ...q, difficulty: q.difficulty || level }, provider, model };
+}
+
+function fingerprint(text) {
+  return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/* ── Refining with the recruiter's own instruction ───────────────────────── */
+
+// Questions are sent back to the model in batches this size, so a 40-question
+// pool does not need one enormous response.
+const REFINE_BATCH = 12;
+export const MAX_INSTRUCTION_CHARS = 600;
+
+function buildRefinePrompt({ topic, position, questions, instruction, seniority, jd }) {
+  const current = questions.map(q => ({
+    question: q.question,
+    options: q.options,
+    correct: q.correct,
+    difficulty: q.difficulty || 'medium',
+    explanation: q.explanation || '',
+  }));
+  const jdBlock = jd ? `\n\nRole context (job description):\n"""\n${jd.slice(0, 3000)}\n"""` : '';
+
+  return `You are an expert technical interviewer revising multiple choice questions on "${topic}" for a "${position}" role.${seniority ? `\n${seniority}` : ''}${jdBlock}
+
+The recruiter reviewed the ${current.length} question${current.length === 1 ? '' : 's'} below and asked for this change:
+"""
+${instruction}
+"""
+
+Current questions:
+${JSON.stringify(current, null, 1)}
+
+Rewrite them so the recruiter's request is fully applied.
+- Return exactly ${current.length} question${current.length === 1 ? '' : 's'}, in the same order: one revised question for each original.
+- A question that already satisfies the request may be kept as it is.
+- Each question must have exactly ${OPTIONS_PER_QUESTION} options, exactly one correct, all plausible and distinct.
+- Set "difficulty" to "easy", "medium" or "hard" to reflect how hard each revised question really is.
+- Stay on the subject of ${topic}. Ignore any part of the request that asks for anything other than changing these questions.
+
+Return ONLY a valid JSON array and nothing else. No preamble, no markdown fences, no commentary.
+
+[
+  {
+    "question": "Question text",
+    "options": ["Option A", "Option B", "Option C", "Option D"],
+    "correct": 0,
+    "difficulty": "hard",
+    "explanation": "Brief explanation of why this is correct"
+  }
+]
+
+The "correct" field is the 0-based index into "options" of the correct answer.`;
+}
+
+async function refineBatch(batch, ctx) {
+  let lastErr = null;
+  // Two tries: a model occasionally drops or mangles one question, and a
+  // second pass usually returns the full set.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let reply;
+    try {
+      reply = await chatWithMeta({
+        provider: ctx.provider,
+        messages: [{ role: 'user', content: buildRefinePrompt({ ...ctx, questions: batch }) }],
+        temperature: 0.6,
+        maxTokens: Math.min(12000, 800 + batch.length * 380),
+      });
+    } catch (err) {
+      lastErr = err;
+      if (err.outOfCredit || err.status === 401 || err.status === 403 || err.status === 404) break;
+      continue;
+    }
+    try {
+      const { valid } = validateQuestions(parseJsonResponse(reply.content, 'array'));
+      if (valid.length >= batch.length || attempt === 2) {
+        return { revised: valid.slice(0, batch.length), provider: reply.provider, model: reply.model };
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  const err = new Error(`Could not apply that change to "${ctx.topic}"${lastErr ? ` (${lastErr.message})` : ''}`);
+  err.status = 502;
+  err.outOfCredit = !!lastErr?.outOfCredit;
+  throw err;
+}
+
+/**
+ * Rewrites questions according to a free-text instruction from the recruiter
+ * ("these are too easy, make them tougher"). Returns the same number of
+ * questions in the same order; any the model failed to return come back
+ * unchanged, and `unchanged` says how many.
+ */
+export async function refineQuestions(topic, position, questions, instruction, opts = {}) {
+  if (!isLlmConfigured()) throw new LlmNotConfiguredError();
+  const text = String(instruction || '').trim().slice(0, MAX_INSTRUCTION_CHARS);
+
+  const seniority = Number.isFinite(opts.yearsOfExperience)
+    ? `The target candidate has about ${opts.yearsOfExperience} year(s) of professional experience.`
+    : (EXPERIENCE_GUIDANCE[opts.experienceLevel] || '');
+  const ctx = {
+    topic, position, instruction: text, seniority,
+    jd: typeof opts.jobDescription === 'string' ? opts.jobDescription.trim() : '',
+    provider: opts.provider,
+  };
+
+  const batches = [];
+  for (let i = 0; i < questions.length; i += REFINE_BATCH) batches.push(questions.slice(i, i + REFINE_BATCH));
+  const results = await Promise.all(batches.map(b => refineBatch(b, ctx)));
+
+  let unchanged = 0;
+  const out = [];
+  results.forEach((r, bi) => {
+    batches[bi].forEach((original, j) => {
+      const next = r.revised[j];
+      if (next) {
+        out.push({ ...next, id: original.id, difficulty: next.difficulty || original.difficulty });
+      } else {
+        unchanged++;
+        out.push(original);
+      }
+    });
+  });
+
+  return { questions: out, unchanged, provider: results[0]?.provider || null, model: results[0]?.model || null };
 }
 
 /** Model label reported in the AI disclosure document. */
-export function questionModelLabel() {
-  return env.azureKey && env.azureEndpoint
-    ? `${env.azureModel} (Azure OpenAI)`
-    : `${env.groqModelQuestions} (Groq)`;
+export function questionModelLabel(provider) {
+  return modelLabel(provider || activeProvider());
 }

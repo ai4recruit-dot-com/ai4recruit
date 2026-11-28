@@ -111,6 +111,8 @@ export default function CandidateOffer() {
   // product's own dialog rather than window.confirm(), which on a phone is an
   // unlabelled system sheet that does not say who is asking.
   const [confirmingDecline, setConfirmingDecline] = useState(false);
+  // A logo that fails to load falls back to the initials badge shown before logos existed.
+  const [logoFailed, setLogoFailed] = useState(false);
 
   function load() {
     candidateOfferAPI.get(id)
@@ -223,9 +225,18 @@ export default function CandidateOffer() {
       <div className="max-w-2xl mx-auto space-y-6">
         {/* Header */}
         <div className="card text-center">
-          <div className="w-14 h-14 bg-cobalt-600 rounded-xl flex items-center justify-center text-white font-bold text-xl mx-auto mb-4">
-            {(offer.companyName || 'H').slice(0, 2).toUpperCase()}
-          </div>
+          {offer.logo && !logoFailed ? (
+            <img
+              src={candidateOfferAPI.logoUrl(id, offer.logo.version)}
+              alt={offer.companyName ? `${offer.companyName} logo` : 'Company logo'}
+              onError={() => setLogoFailed(true)}
+              className="block mx-auto mb-4 max-h-16 max-w-[240px] object-contain"
+            />
+          ) : (
+            <div className="w-14 h-14 bg-cobalt-600 rounded-xl flex items-center justify-center text-white font-bold text-xl mx-auto mb-4">
+              {(offer.companyName || 'H').slice(0, 2).toUpperCase()}
+            </div>
+          )}
           <h1 className="text-2xl font-bold text-ink-900">Offer of Employment</h1>
           <p className="text-ink-500 text-sm">{offer.companyName}</p>
         </div>

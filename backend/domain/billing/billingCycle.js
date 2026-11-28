@@ -31,6 +31,19 @@ function toTime(value) {
 
 const iso = (ms) => new Date(ms).toISOString();
 
+/**
+ * Razorpay autopay (a Subscription with a mandate) states we store on
+ * `user.autopay.status`. Only `active` and `pending` mean money is still
+ * expected to arrive by itself: `pending` is Razorpay retrying a failed debit.
+ * `halted` (retries exhausted), `cancelled` and `completed` mean it will not,
+ * so the account then runs out at the end of the period it has paid for.
+ */
+export const AUTOPAY_LIVE = new Set(['active', 'authenticated', 'pending']);
+
+export function autopayLive(user) {
+  return AUTOPAY_LIVE.has(user?.autopay?.status);
+}
+
 /** One billing cycle after `from` - the date the next payment is due. */
 export function cycleEndFrom(from = new Date(), cycleDays = env.planCycleDays) {
   const start = toTime(from) ?? Date.now();
@@ -76,7 +89,11 @@ export function subscriptionState(user, now = new Date()) {
 
   if (expiresMs === null) return base;
 
-  const graceMs = expiresMs + Math.max(0, env.planGraceDays) * DAY_MS;
+  // A live autopay mandate earns a few extra days: the charge happens at the
+  // boundary, may be retried, and its webhook can arrive late. A cancelled one
+  // does not - the customer keeps exactly the period they paid for.
+  const autopayDays = autopayLive(user) ? env.autopayGraceDays : 0;
+  const graceMs = expiresMs + (Math.max(0, env.planGraceDays) + autopayDays) * DAY_MS;
   const expired = nowMs >= expiresMs;
   const overdue = nowMs >= graceMs;
 
@@ -211,5 +228,20 @@ export function subscriptionSnapshot(user, now = new Date()) {
     // rather than showing a plan that is quietly about to change.
     pendingPlan: user?.pendingPlanChange?.plan || null,
     pendingPlanAt: user?.pendingPlanChange?.effectiveAt || null,
+    // Razorpay autopay. `live` means the next period will be charged by
+    // itself; after a cancel it is false and `accessUntil` is the last day of
+    // the period already paid for.
+    autopay: user?.autopay?.subscriptionId ? {
+      status: user.autopay.status,
+      live: autopayLive(user),
+      plan: user.autopay.plan || null,
+      startedAt: user.autopay.startedAt || null,
+      cancelledAt: user.autopay.cancelledAt || null,
+      cancelledBy: user.autopay.cancelledBy || null,
+      lastChargedAt: user.autopay.lastChargedAt || null,
+      failedAt: user.autopay.failedAt || null,
+      nextChargeAt: autopayLive(user) ? state.subscription.expiresAt : null,
+      accessUntil: state.subscription.expiresAt,
+    } : null,
   };
 }

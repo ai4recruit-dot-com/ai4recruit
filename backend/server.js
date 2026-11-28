@@ -4,7 +4,7 @@ import { Server as SocketIO } from 'socket.io';
 import { env, allowedOrigins, assertEnv, envWarnings, isProd } from './config/env.js';
 import app from './app.js';
 import { registerInterviewSockets } from './sockets/interview.js';
-import { activeProvider } from './services/llm.js';
+import { activeProvider, allProviders } from './services/llm.js';
 import { startDunningScheduler, stopDunningScheduler } from './jobs/dunning.js';
 import { startWorker, stopWorker } from './jobs/queue.js';
 // Registers the handlers on import. Nothing else uses it, which is why the
@@ -44,11 +44,11 @@ registerInterviewSockets(io);
 
 httpServer.listen(env.port, () => {
   console.log(`[boot] AI4RECRUIT API listening on port ${env.port} (${env.nodeEnv})`);
-  const provider = activeProvider();
-  console.log(`[boot] AI provider: ${
-    provider === 'azure' ? `Azure OpenAI (${env.azureModel || 'no deployment set'})`
-    : provider === 'groq' ? `Groq (${env.groqModelQuestions})`
-    : 'none configured'
+  const configured = allProviders().filter(p => p.configured);
+  console.log(`[boot] AI providers: ${
+    configured.length
+      ? configured.map(p => `${p.label} (${p.model || 'no model set'})${p.id === activeProvider() ? ' [default]' : ''}`).join(', ')
+      : 'none configured'
   }`);
   console.log(`[boot] Allowed origins: ${allowedOrigins.join(', ')}`);
 

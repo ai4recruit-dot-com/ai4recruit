@@ -203,8 +203,8 @@ export function buildInstructions(assessment) {
       ? {
           id: 'proctoring',
           icon: 'camera',
-          title: 'Webcam proctoring is on',
-          body: 'Your camera stays on for the whole assessment. It captures periodic snapshots and checks that one person - you - stays in frame and facing the screen. Tab-switching, copying and pasting are recorded too. Nothing blocks you; everything is shared with the recruiter.',
+          title: 'Camera and microphone proctoring is on',
+          body: 'Your camera and microphone stay on for the whole assessment. We capture periodic snapshots, check that one person - you - stays in frame and facing the screen, and listen for talking or other voices. Audio is never recorded; only sound levels are checked. Tab-switching, copying and pasting are recorded too, and every flag is shared with the recruiter.',
         }
       : {
           id: 'proctoring',
@@ -219,7 +219,7 @@ export function buildInstructions(assessment) {
     icon: 'wifi',
     title: 'Before you start',
     body: s.cameraOn
-      ? 'Find a quiet, well-lit place with a stable internet connection, and sit so your face is clearly visible to the camera.'
+      ? 'Sit alone in a completely quiet, well-lit room with a stable internet connection, with your face clearly visible to the camera. Nobody else may be in the room or in view, and you should not speak during the assessment.'
       : 'Find a quiet place with a stable internet connection.',
   });
 

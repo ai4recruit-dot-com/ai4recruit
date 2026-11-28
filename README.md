@@ -31,11 +31,13 @@ candidate - plus live interviews, offer letters, billing and an operator console
 | For recruiters | For candidates | For the business (operator) |
 |---|---|---|
 | Generate an assessment from a job description (JD autofill) | One link, email-verified with a one-time code | Admin panel: customers, MRR, collected revenue, plan mix |
-| MCQ topics + real code challenges (executed against tests) | Proctored in the browser - camera + tab checks, nothing to install | Activate / deactivate accounts, grace periods, dunning |
-| Bulk-invite from `.xlsx` / `.csv` (up to 500 rows) | Timed questions, in-browser code editor | Invoice ledger with GST-ready PDF invoices |
-| Pipeline, per-candidate report, fairness / bias audit | Score + explanation at the end | Support inbox fed by the public help assistant |
-| Live interview rooms (video + shared code editor) | Opens in the mobile app when installed | Razorpay subscriptions with webhook-safe upgrades |
-| Offer letters, signed online | | |
+| Pick the AI that writes the questions - Claude, Gemini, Azure OpenAI, OpenAI, GitHub Models or Groq | Proctored in the browser - camera, microphone, face and tab checks, nothing to install | AI usage per provider, with an estimated balance left |
+| Review every question before publishing: regenerate one, a skill or all, or tell the AI what to change ("make these tougher") | Environment check before starting: alone, quiet room, face visible | Activate / deactivate accounts, grace periods, dunning |
+| MCQ topics + real code challenges (executed against tests) | Timed questions, in-browser code editor | Invoice ledger with GST-ready PDF invoices |
+| Bulk-invite from `.xlsx` / `.csv` (up to 500 rows) | Score + explanation at the end | Support inbox fed by the public help assistant |
+| Pipeline, per-candidate report, fairness / bias audit | Opens in the mobile app when installed | Razorpay subscriptions and autopay with webhook-safe upgrades |
+| Live interview rooms (video + shared code editor) | | |
+| Offer letters, signed online, with an optional company logo | | |
 
 ### Screenshots
 
@@ -113,7 +115,8 @@ cp frontend/.env.example frontend/.env
 #      JWT_SECRET                 (32+ chars)
 #      UPSTASH_REDIS_REST_URL
 #      UPSTASH_REDIS_REST_TOKEN
-#      AZURE_OPENAI_* or GROQ_API_KEY   (for AI question generation)
+#      at least one AI key: ANTHROPIC_API_KEY, GEMINI_API_KEY, AZURE_OPENAI_*,
+#      OPENAI_API_KEY, GITHUB_MODELS_TOKEN or GROQ_API_KEY   (for AI question generation)
 
 # 4. Run backend + frontend together
 npm run dev
@@ -156,8 +159,13 @@ Integrations - each one missing disables only its own feature:
 
 | Variable | Enables |
 |---|---|
-| `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_MODEL` | AI question generation, scoring, support bot (Azure wins if both are set) |
-| `GROQ_API_KEY` | Alternative AI provider |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Claude as a question-writing AI (default model `claude-opus-5-5`) |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini |
+| `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_MODEL` | Azure OpenAI |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI directly |
+| `GITHUB_MODELS_TOKEN`, `GITHUB_MODELS_MODEL` | GitHub Models (what Copilot runs on; there is no public Copilot API) |
+| `GROQ_API_KEY` | Groq |
+| `AI_DEFAULT_PROVIDER` | Which configured AI is used when nobody picks one (JD reading, code review, support bot). Admin → AI usage can override it |
 | `JUDGE0_API_KEY` | Running candidate code in code challenges |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Verification codes, invitations, invoices, offer letters |
 | `RAZORPAY_API_KEY`, `RAZORPAY_API_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Paid plans |
@@ -257,11 +265,13 @@ See [`DEPLOY-SETTINGS.md`](DEPLOY-SETTINGS.md) for the exact dashboard values.
 ## 🔄 How it works
 
 **Recruiter.** Sign up, create an assessment (role, seniority, focus area, difficulty mix,
-topics - or paste a JD and let it fill itself in), share the link or invite by email / spreadsheet,
-then read results per candidate with a fairness report and an exportable AI disclosure document.
+topics - or paste a JD and let it fill itself in), pick the AI model, review the generated
+questions, publish, share the link or invite by email / spreadsheet, then read results per
+candidate with a fairness report and an exportable AI disclosure document.
 
-**Candidate.** Open the link, verify email with a one-time code, grant camera access, answer
-timed questions or write code in the browser, then see the score and explanations.
+**Candidate.** Open the link, verify email with a one-time code, pass the environment check
+(camera, microphone, alone in a quiet room), answer timed questions or write code in the
+browser, then see the score and explanations.
 
 Topics are either **MCQ** (generated per assessment) or **code challenges** (drawn from a curated
 bank and executed against test cases).
@@ -274,6 +284,53 @@ will be invited, cannot be invited (with the reason per row), and already invite
 refused for a blank name, an invalid address, or a reserved test domain such as `example.com`
 that can never receive mail - so the downloadable template's sample rows must be replaced with
 real people.
+
+### Choosing the AI and reviewing the questions
+
+Every provider with a key in `backend/.env` appears in the **AI model** picker on the create form
+(Claude, Gemini, Azure OpenAI, OpenAI, GitHub Models, Groq). Nothing is saved until the recruiter
+has seen the questions:
+
+```
+Generate & review ──► draft (Redis, 24 h, no quota spent)
+                        │  regenerate all · one skill · one question (same difficulty)
+                        │  "Ask AI": free-text change for a skill, all skills, or one question
+                        │  switch the AI model for any of the above
+                        ▼
+                     Publish ──► assessment saved, one quota slot reserved
+```
+
+- With one paper for everyone, exactly the questions candidates will see are generated and
+  reviewed, in that order. With different questions per candidate, the whole pool the sets are
+  drawn from is shown, because any of it can reach a candidate.
+- Coding challenges come from the curated bank and are listed read-only.
+- Endpoints (all under `/api/recruiter/assessments`): `GET /ai-providers`, `POST /drafts`,
+  `GET /drafts/:id`, `POST /drafts/:id/regenerate`, `POST /drafts/:id/refine`,
+  `POST /drafts/:id/topics/:t/questions/:q/regenerate`, `POST /drafts/:id/topics/:t/questions/:q/refine`,
+  `POST /drafts/:id/publish`, `DELETE /drafts/:id`. The one-step `POST /` still works for API clients.
+- The AI used is stored on the assessment (`aiProvider`) and named in the AI disclosure document.
+- Claude is called through the official `@anthropic-ai/sdk`; the others use their OpenAI-compatible
+  chat endpoints.
+
+### AI usage and balance (admin)
+
+**Admin → AI usage** shows each provider's calls, tokens and estimated cost (this month and all
+time), its last success and last error, and lets the admin hide a provider from recruiters or make
+it the default.
+
+No provider reports its remaining credit to an API key, so the **balance is an estimate**: the
+admin enters what they loaded on the provider's account, and every call's tokens are priced
+(list prices, or the admin's own) and subtracted. When a provider actually refuses a call for lack
+of credit, the card turns to **Out of credit** and recruiters get a clear message. The provider's
+own dashboard remains the real bill. Metering lives in Redis under `ai:usage:*`, `ai:status:*`
+and `ai:settings`.
+
+### Company logo on offer letters
+
+A recruiter can upload a PNG or JPEG logo in **Settings → Company branding**. It appears on the
+candidate's offer page, the offer PDF and (when `PUBLIC_API_URL` is set) the offer email. Removing
+it returns letters to the plain layout. The image is stored under `logo:<email>`, not on the user
+record, and is capped at 300 KB.
 
 ---
 
@@ -410,6 +467,35 @@ An invoice never recomputes a price. Amount, plan name and period are copied fro
 reported and stored flat, so re-downloading a two-year-old invoice shows what was actually charged
 rather than today's catalogue. `INVOICE_TAX_PERCENT` splits that same total into an **inclusive**
 net + tax breakdown - switching it on changes how a charge is described, never what it was.
+
+### Autopay (Razorpay Subscriptions)
+
+Paid plans are sold as **monthly autopay**. The customer approves a mandate once in Razorpay Checkout
+(card, UPI AutoPay or netbanking), the first month is charged straight away, and Razorpay debits the
+same amount every month after that until it is cancelled.
+
+```
+subscribe ──► month 1 charged ──► subscription.charged (each month) ──► period extended + invoice emailed
+                                    │
+     cancel (Billing page, bank or UPI app) ──► no more debits; plan works until the paid period ends
+     every retry of a debit fails (halted)   ──► "payment failed" email; same as cancel
+                                    │
+                         period ends ──► account read-only + "payment overdue" email
+```
+
+- Cancelling never shortens what was paid for: cancel on day 20 of 30 and the plan works to day 30.
+- While a mandate is live, `AUTOPAY_GRACE_DAYS` (default 3) extra days cover Razorpay's retries and a
+  late webhook. A cancelled or halted mandate gets none.
+- **Required setup:**
+  1. Enable **Subscriptions** on the Razorpay account.
+  2. In Razorpay → Settings → Webhooks, add `https://<api-host>/api/billing/razorpay/webhook` with the
+     events `payment.captured`, `order.paid` and every `subscription.*` event.
+  3. Set the same secret as `RAZORPAY_WEBHOOK_SECRET` on the API.
+
+  Without the webhook secret, autopay is refused and checkout falls back to a one-time monthly
+  payment. This is on purpose: renewals arrive only by webhook.
+- Razorpay Plans (`AI4RECRUIT Growth`, `AI4RECRUIT Enterprise`) are created automatically on first
+  use, one per price, and cached in Redis under `rzp:plan:*`.
 
 ### Subscription expiry and account deactivation
 

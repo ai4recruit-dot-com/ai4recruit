@@ -1,30 +1,146 @@
 import { env } from '../config/env.js';
+import { anthropicChat } from './providers/anthropic.js';
+import { getAiSettings, recordUsage, recordFailure } from './aiUsage.js';
 
 /**
  * One place that talks to a language model, so the rest of the codebase does
- * not care which vendor is configured. Previously the Groq URL, model name and
- * API key were hardcoded inline in questionGenerator.js and codeScorer.js,
- * which meant switching provider required editing call sites.
+ * not care which vendor is configured.
  *
- * Supports Azure OpenAI / Azure AI Foundry and Groq. Whichever is configured
- * wins; Azure takes precedence if both are present.
+ * Several providers can be configured at once. A recruiter picks one when
+ * generating questions; everything else (JD reading, code review, the support
+ * bot) uses the default. Every call is metered in aiUsage.js so the admin can
+ * see what each provider has used.
  */
 
+/* ── Provider registry ──────────────────────────────────────────────────── */
+
+// Order is the fallback order for the default when nothing else decides it.
+// Azure stays first so existing deployments keep behaving as before.
+const PROVIDERS = {
+  azure: {
+    label: 'Azure OpenAI',
+    configured: () => !!(env.azureKey && env.azureEndpoint),
+    model: () => env.azureModel,
+  },
+  anthropic: {
+    label: 'Claude (Anthropic)',
+    configured: () => !!env.anthropicKey,
+    model: () => env.anthropicModel,
+  },
+  gemini: {
+    label: 'Google Gemini',
+    configured: () => !!env.geminiKey,
+    model: () => env.geminiModel,
+    // Google's OpenAI-compatible surface, so it shares the fetch path below.
+    url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    key: () => env.geminiKey,
+  },
+  openai: {
+    label: 'OpenAI',
+    configured: () => !!env.openaiKey,
+    model: () => env.openaiModel,
+    url: 'https://api.openai.com/v1/chat/completions',
+    key: () => env.openaiKey,
+  },
+  github: {
+    label: 'GitHub Models (Copilot)',
+    configured: () => !!env.githubModelsToken,
+    model: () => env.githubModelsModel,
+    url: 'https://models.github.ai/inference/chat/completions',
+    key: () => env.githubModelsToken,
+  },
+  groq: {
+    label: 'Groq',
+    configured: () => !!env.groqApiKey,
+    model: () => env.groqModelQuestions,
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    key: () => env.groqApiKey,
+  },
+};
+
+export const PROVIDER_IDS = Object.keys(PROVIDERS);
+
+export function providerLabel(id) {
+  return PROVIDERS[id]?.label || id;
+}
+
+/** Every known provider, configured or not, for the admin page. */
+export function allProviders() {
+  return PROVIDER_IDS.map(id => ({
+    id,
+    label: PROVIDERS[id].label,
+    configured: PROVIDERS[id].configured(),
+    model: PROVIDERS[id].model() || '',
+  }));
+}
+
+/**
+ * The default chosen from the environment alone. Synchronous, for the boot log
+ * and for the "is any AI configured at all" checks.
+ */
 export function activeProvider() {
-  if (env.azureKey && env.azureEndpoint) return 'azure';
-  if (env.groqApiKey) return 'groq';
-  return null;
+  const preferred = env.aiDefaultProvider;
+  if (preferred && PROVIDERS[preferred]?.configured()) return preferred;
+  return PROVIDER_IDS.find(id => PROVIDERS[id].configured()) || null;
 }
 
 export function isLlmConfigured() {
   return activeProvider() !== null;
 }
 
+/**
+ * Providers a recruiter may choose from: configured, and not switched off by
+ * the admin. The default comes first.
+ */
+export async function availableProviders() {
+  const settings = await getAiSettings();
+  const list = PROVIDER_IDS
+    .filter(id => PROVIDERS[id].configured() && !settings.disabled.includes(id))
+    .map(id => ({ id, label: PROVIDERS[id].label, model: PROVIDERS[id].model() || '' }));
+  const def = await defaultProvider();
+  return {
+    providers: list.sort((a, b) => (a.id === def ? -1 : b.id === def ? 1 : 0)),
+    defaultProvider: def,
+  };
+}
+
+/** Admin choice, then AI_DEFAULT_PROVIDER, then the registry order. */
+export async function defaultProvider() {
+  const settings = await getAiSettings();
+  const usable = (id) => id && PROVIDERS[id]?.configured() && !settings.disabled.includes(id);
+  if (usable(settings.defaultProvider)) return settings.defaultProvider;
+  if (usable(env.aiDefaultProvider)) return env.aiDefaultProvider;
+  return PROVIDER_IDS.find(usable) || activeProvider();
+}
+
+/**
+ * Turns a requested provider into the one that will actually run. An unknown,
+ * unconfigured or disabled request falls back to the default rather than
+ * failing, because the recruiter's form may be older than an admin change.
+ */
+export async function resolveProvider(requested) {
+  const settings = await getAiSettings();
+  if (requested && PROVIDERS[requested]?.configured() && !settings.disabled.includes(requested)) {
+    return requested;
+  }
+  const def = await defaultProvider();
+  if (!def) throw new LlmNotConfiguredError();
+  return def;
+}
+
+/** "claude-opus-5-5 (Claude (Anthropic))" - for the AI disclosure document. */
+export function modelLabel(id) {
+  const p = PROVIDERS[id];
+  if (!p) return 'an AI model';
+  return p.model() ? `${p.model()} (${p.label})` : p.label;
+}
+
 export class LlmNotConfiguredError extends Error {
   constructor() {
     super(
-      'No AI provider is configured. Set AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, ' +
-      'or GROQ_API_KEY, in backend/.env and restart the server.'
+      'No AI provider is configured. Set one of ANTHROPIC_API_KEY, GEMINI_API_KEY, ' +
+      'AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT, OPENAI_API_KEY, GITHUB_MODELS_TOKEN ' +
+      'or GROQ_API_KEY in backend/.env and restart the server.'
     );
     this.status = 503;
   }
@@ -201,28 +317,80 @@ async function callOnce({ url, headers, body, timeoutMs }) {
 }
 
 /**
- * Sends a chat completion to whichever provider is configured and returns the
- * assistant's message content as a string.
+ * Sends a chat completion and returns the assistant's text.
+ *
+ * `provider` is optional: omitted, unknown or disabled means the default.
+ * `model` is only honoured when the call lands on the provider the environment
+ * configures as primary, because that is the provider those model names (e.g.
+ * SUPPORT_BOT_MODEL) were written for. `modelFor` names a model per provider
+ * and always applies to its own provider.
  */
-export async function chat({
+export async function chat(opts = {}) {
+  return (await chatWithMeta(opts)).content;
+}
+
+/** Same as chat(), plus which provider and model actually answered. */
+export async function chatWithMeta({
   messages,
   model,
+  modelFor,
+  provider: requested,
   temperature = 0.7,
   maxTokens = 4000,
   jsonMode = false,
   timeoutMs = 90_000,
   retries = 2,
 } = {}) {
-  const provider = activeProvider();
-  if (!provider) throw new LlmNotConfiguredError();
+  const provider = await resolveProvider(requested);
+  const resolvedModelName = modelFor?.[provider]
+    || (model && provider === activeProvider() ? model : PROVIDERS[provider].model());
 
+  try {
+    let result;
+    if (provider === 'anthropic') {
+      result = await withRetries(
+        () => anthropicChat({ messages, maxTokens, timeoutMs: Math.max(timeoutMs, 120_000), model: resolvedModelName }),
+        retries,
+      );
+    } else {
+      result = await openAiCompatibleChat({
+        provider, messages, model: resolvedModelName, temperature, maxTokens, jsonMode, timeoutMs, retries,
+      });
+    }
+    recordUsage(provider, result.model || resolvedModelName, result.usage);
+    return { content: result.content, provider, model: result.model || resolvedModelName };
+  } catch (err) {
+    recordFailure(provider, err);
+    throw err;
+  }
+}
+
+async function withRetries(fn, retries) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (!err?.retryable || attempt === retries) throw err;
+      await backoff(attempt, err.status === 429 ? 2000 : 600);
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Azure, OpenAI, Gemini, GitHub Models and Groq all accept the OpenAI
+ * chat-completions request, so they share one path that differs only in URL,
+ * auth header and a few model quirks.
+ */
+async function openAiCompatibleChat({ provider, messages, model, temperature, maxTokens, jsonMode, timeoutMs, retries }) {
   let url;
   let headers;
-  let resolvedModel;
+  let bodyModel;
 
   if (provider === 'azure') {
-    const deployment = model || env.azureModel;
-    const target = azureRequest(deployment);
+    const target = azureRequest(model);
     url = target.url;
     headers = {
       'Content-Type': 'application/json',
@@ -233,17 +401,13 @@ export async function chat({
     };
     // On the classic surface the deployment is already in the URL and must not
     // also appear in the body.
-    resolvedModel = target.includeModelInBody ? deployment : undefined;
+    bodyModel = target.includeModelInBody ? model : undefined;
   } else {
-    resolvedModel = model || env.groqModelQuestions;
-    url = 'https://api.groq.com/openai/v1/chat/completions';
-    headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.groqApiKey}`,
-    };
+    const p = PROVIDERS[provider];
+    url = p.url;
+    headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${p.key()}` };
+    bodyModel = model;
   }
-
-  const modelForQuirks = model || (provider === 'azure' ? env.azureModel : env.groqModelQuestions);
 
   let useCompletionTokenParam = false;
   let allowJsonMode = jsonMode;
@@ -251,21 +415,21 @@ export async function chat({
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     const body = buildBody({
-      model: modelForQuirks,
+      model,
       messages,
       temperature,
       maxTokens,
       jsonMode: allowJsonMode,
       useCompletionTokenParam,
     });
-    if (resolvedModel) body.model = resolvedModel;
+    if (bodyModel) body.model = bodyModel;
 
     let result;
     try {
       result = await callOnce({ url, headers, body, timeoutMs });
     } catch (err) {
       lastError = err.name === 'AbortError'
-        ? new Error(`The AI provider did not respond within ${Math.round(timeoutMs / 1000)}s.`)
+        ? new Error(`${providerLabel(provider)} did not respond within ${Math.round(timeoutMs / 1000)}s.`)
         : err;
       if (attempt < retries) { await backoff(attempt); continue; }
       throw lastError;
@@ -275,7 +439,16 @@ export async function chat({
       const data = safeJson(result.text);
       const content = data?.choices?.[0]?.message?.content;
 
-      if (typeof content === 'string' && content.trim()) return content;
+      if (typeof content === 'string' && content.trim()) {
+        return {
+          content,
+          model: data?.model || model,
+          usage: {
+            inputTokens: data?.usage?.prompt_tokens || 0,
+            outputTokens: data?.usage?.completion_tokens || 0,
+          },
+        };
+      }
 
       // A reasoning model that spends its whole budget thinking returns an
       // empty message with finish_reason "length" - say so plainly rather than
@@ -303,14 +476,15 @@ export async function chat({
     }
     if (/temperature/i.test(detail) && /unsupported|not supported|does not support/i.test(detail)) {
       // Force the reasoning path, which omits temperature entirely.
-      REASONING_OVERRIDES.add(modelForQuirks);
+      REASONING_OVERRIDES.add(model);
       continue;
     }
 
-    lastError = new Error(describeProviderError(provider, result.status, detail));
+    lastError = describeProviderError(provider, result.status, detail);
 
     // 429 and 5xx are worth waiting out; 4xx configuration errors are not.
-    const retryable = result.status === 429 || result.status >= 500;
+    // Neither is a 429 that means the balance is gone.
+    const retryable = (result.status === 429 && !lastError.outOfCredit) || result.status >= 500;
     if (retryable && attempt < retries) { await backoff(attempt, result.status === 429 ? 2000 : 600); continue; }
     throw lastError;
   }
@@ -326,22 +500,30 @@ function safeJson(text) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
-/** Turns a provider error body into something a recruiter can act on. */
+/** Turns a provider error body into an Error a recruiter or admin can act on. */
 function describeProviderError(provider, status, detail) {
   const parsed = safeJson(detail);
-  const message = parsed?.error?.message || parsed?.message || String(detail).slice(0, 400);
-  const label = provider === 'azure' ? 'Azure OpenAI' : 'Groq';
+  const body = Array.isArray(parsed) ? parsed[0] : parsed; // Gemini can wrap errors in an array
+  const message = body?.error?.message || body?.message || String(detail).slice(0, 400);
+  const code = body?.error?.code || body?.error?.status || '';
+  const label = providerLabel(provider);
+  const fail = (text, extra = {}) => Object.assign(new Error(text), { status, ...extra });
 
-  if (status === 401 || status === 403) {
-    return `${label} rejected the credentials (${status}). Check your API key${provider === 'azure' ? ' and endpoint' : ''} in backend/.env.`;
+  // OpenAI says insufficient_quota; others word it as billing or credit.
+  if (/insufficient_quota|exceeded your current quota|credit balance|billing|payment required/i.test(`${code} ${message}`) || status === 402) {
+    return fail(`${label} has run out of credit or quota. Top up the account, or pick another AI model. (${message.slice(0, 160)})`, { outOfCredit: true });
+  }
+  // Gemini answers a bad key with a 400 rather than a 401.
+  if (status === 401 || status === 403 || (status === 400 && /api key/i.test(message))) {
+    return fail(`${label} rejected the credentials (${status}). Check the API key${provider === 'azure' ? ' and endpoint' : ''} in backend/.env.`);
   }
   if (status === 404) {
     return provider === 'azure'
-      ? `Azure OpenAI returned 404. The deployment name in AZURE_OPENAI_MODEL must match a deployment that exists on this resource, and AZURE_OPENAI_ENDPOINT must be the resource endpoint. Details: ${message}`
-      : `Groq returned 404 - the model name may be wrong. Details: ${message}`;
+      ? fail(`Azure OpenAI returned 404. The deployment name in AZURE_OPENAI_MODEL must match a deployment that exists on this resource, and AZURE_OPENAI_ENDPOINT must be the resource endpoint. Details: ${message}`)
+      : fail(`${label} returned 404 - the model name may be wrong. Details: ${message}`);
   }
   if (status === 429) {
-    return `${label} rate limit reached. Wait a moment and try again.`;
+    return fail(`${label} rate limit reached. Wait a moment and try again.`);
   }
-  return `${label} error ${status}: ${message}`;
+  return fail(`${label} error ${status}: ${message}`);
 }

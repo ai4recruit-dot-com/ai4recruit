@@ -44,7 +44,7 @@ export function assessmentBrief(assessment) {
       ? `about ${Math.floor(seconds / 3600)} hr ${Math.round((seconds % 3600) / 60)} min`
       : `about ${Math.max(1, Math.ceil(seconds / 60))} min`],
     ['Proctoring', assessment.cameraEnabled !== false
-      ? 'Webcam required - snapshots and tab-switching are recorded'
+      ? 'Webcam and microphone required - take it alone in a quiet room. Snapshots, talking and tab-switching are flagged'
       : 'No webcam needed - tab-switching and copy/paste are recorded'],
     ['Attempts', 'One only - you cannot restart once you begin'],
   ];

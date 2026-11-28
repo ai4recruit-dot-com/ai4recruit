@@ -331,25 +331,46 @@ export default function Pricing() {
         return;
       }
 
-      // The server decides the amount and records the plan against the order.
-      // Nothing about the price is taken from this page.
-      const order = await billingAPI.createOrder(planId);
+      // Autopay first: the customer approves a mandate once (card, UPI AutoPay
+      // or netbanking), the first month is charged now and every month after
+      // is debited by Razorpay until they cancel. If Subscriptions is not
+      // available on the Razorpay account the server says so, and this falls
+      // back to a one-time payment for a single month.
+      //
+      // Either way the server decides the amount and records the plan - nothing
+      // about the price is taken from this page.
+      let order;
+      let paymentWindow;
+      let verify;
+      try {
+        order = await billingAPI.createSubscription(planId);
+        order.autopay = true;
+        paymentWindow = { subscription_id: order.subscriptionId, description: `${order.planName} plan - monthly autopay` };
+        verify = billingAPI.verifySubscription;
+      } catch (err) {
+        if (err?.response?.data?.code !== 'AUTOPAY_UNAVAILABLE') throw err;
+        order = await billingAPI.createOrder(planId);
+        paymentWindow = {
+          order_id: order.orderId,
+          amount: order.amount,
+          currency: order.currency,
+          description: `${order.planName} plan`,
+        };
+        verify = billingAPI.verifyPayment;
+      }
 
       await new Promise((resolve) => {
         const checkout = new window.Razorpay({
           key: order.keyId,
-          order_id: order.orderId,
-          amount: order.amount,
-          currency: order.currency,
+          ...paymentWindow,
           name: 'AI4RECRUIT',
-          description: `${order.planName} plan`,
           prefill: { name: order.customer?.name || '', email: order.customer?.email || '' },
           theme: { color: '#1F3AE0' },
           // Verified server-side. The handler payload is only a claim until the
           // signature, the order and the captured amount all check out.
           handler: async (response) => {
             try {
-              const result = await billingAPI.verifyPayment(response);
+              const result = await verify(response);
               setAccount(prev => ({ ...(prev || {}), ...result }));
               await refreshAccount();
               if (result.alreadyApplied) {
@@ -365,7 +386,10 @@ export default function Pricing() {
                       }.`
                 );
               } else {
-                toast.success(`Payment confirmed. You are now on the ${order.planName} plan.`);
+                toast.success(
+                  `Payment confirmed. You are now on the ${order.planName} plan${
+                    order.autopay ? ' - autopay is on, it renews every month until you cancel it in Billing.' : '.'}`
+                );
               }
             } catch (err) {
               toast.error(errorMessage(err, 'Payment went through but we could not confirm it. Contact support with your payment id.'));
@@ -891,7 +915,8 @@ export default function Pricing() {
           <div>
             <p className="font-semibold text-ink-900">Risk-free. Cancel anytime.</p>
             <p className="mt-0.5 text-sm text-ink-600">
-              Upgrade, downgrade or cancel your plan at any time. No lock-in contracts.
+              Paid plans renew every month by Razorpay autopay. Cancel autopay any time from Billing and you
+              keep the plan until the end of the month you have paid for. No lock-in contracts.
             </p>
           </div>
         </div>

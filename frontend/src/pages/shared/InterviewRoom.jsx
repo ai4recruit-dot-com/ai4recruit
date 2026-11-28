@@ -6,6 +6,7 @@ import { interviewRoomAPI, errorMessage } from '../../api.js';
 import { getToken } from '../../lib/auth.js';
 import { getInterviewSocket, disconnectInterviewSocket } from '../../lib/socket.js';
 import { LogoMark } from '../../components/ui/index.jsx';
+import InterviewLobby from '../../components/candidate/InterviewLobby.jsx';
 
 /*
  * Live interview room.
@@ -94,6 +95,9 @@ export default function InterviewRoom() {
   const [pcState, setPcState] = useState('new');
   const [needsUnmute, setNeedsUnmute] = useState(false);
   const [relayWarning, setRelayWarning] = useState(false);
+  // The candidate's ready check. UI only: the room has already joined and
+  // started media underneath it, exactly as before.
+  const [lobbyDone, setLobbyDone] = useState(false);
 
   const socketRef = useRef(null);
   const pcRef = useRef(null);
@@ -628,6 +632,19 @@ export default function InterviewRoom() {
 
   return (
     <div className="h-screen flex flex-col bg-ink-900 overflow-hidden text-white">
+      {role !== 'interviewer' && !lobbyDone && (
+        <InterviewLobby
+          stream={localStreamRef.current}
+          mediaState={mediaState}
+          mediaError={mediaError}
+          onRetryMedia={startMedia}
+          micOn={micOn}
+          camOn={camOn}
+          connected={connected}
+          counterpartName={counterpartName}
+          onJoin={() => setLobbyDone(true)}
+        />
+      )}
       {/* Header */}
       <header className="bg-ink-800 border-b border-ink-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0">

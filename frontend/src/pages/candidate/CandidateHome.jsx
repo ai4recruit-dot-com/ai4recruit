@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSeo } from '../../lib/seo.js';
-import { requestCameraStream, cameraFailure } from '../../lib/camera.js';
 import { candidateAPI } from '../../api.js';
+import EnvironmentCheck from '../../components/candidate/EnvironmentCheck.jsx';
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -133,20 +133,9 @@ export default function CandidateHome() {
   const [otpMsg, setOtpMsg] = useState('');
   const [otpError, setOtpError] = useState('');
   const [devMode, setDevMode] = useState(false);
-  const [camReady, setCamReady] = useState(false);
-  const [camError, setCamError] = useState('');
-  // The structured version of the same failure: a title, what to do about it,
-  // and whether trying again could possibly help.
-  const [camFailure, setCamFailure] = useState(null);
   // Set when this email has already used its single attempt; drives a dedicated
   // "already completed / already attempted" screen instead of the start form.
   const [attempted, setAttempted] = useState(null); // { completed: boolean } | null
-
-  // The consent step shows a live preview so the candidate can check framing
-  // and lighting before the clock starts. The stream is released the moment we
-  // leave this page - TakeAssessment acquires its own.
-  const previewRef = useRef(null);
-  const previewStreamRef = useRef(null);
 
   useEffect(() => {
     candidateAPI.getAssessment(id)
@@ -156,14 +145,6 @@ export default function CandidateHome() {
       )
       .finally(() => setLoading(false));
   }, [id]);
-
-  function stopPreview() {
-    if (previewStreamRef.current) {
-      previewStreamRef.current.getTracks().forEach(t => t.stop());
-      previewStreamRef.current = null;
-    }
-  }
-  useEffect(() => stopPreview, []);
 
   function handleAgreeContinue() {
     if (!agreed) {
@@ -217,34 +198,6 @@ export default function CandidateHome() {
     }
   }
 
-  async function enableCamera() {
-    setCamError('');
-    setCamFailure(null);
-    try {
-      // facingMode 'user' via the shared helper: `{ video: true }` let Android
-      // hand over the rear camera, which is no use for proctoring.
-      const stream = await requestCameraStream();
-      previewStreamRef.current = stream;
-      setCamReady(true);
-      // The <video> only exists once camReady flips, so attach on the next frame.
-      requestAnimationFrame(() => {
-        if (previewRef.current) {
-          previewRef.current.srcObject = stream;
-          previewRef.current.play().catch(() => {});
-        }
-      });
-    } catch (err) {
-      // The old code discarded the error and always said "allow access in your
-      // browser, then try again". On a phone the usual causes are an insecure
-      // origin or an email app's in-app browser - and in both of those no
-      // prompt ever appears, so that advice describes a dialog that does not
-      // exist. Which is precisely how it gets reported as "it never asks".
-      const failure = cameraFailure(err);
-      setCamFailure(failure);
-      setCamError(`${failure.title}. ${failure.detail}`);
-    }
-  }
-
   async function handleStart(e) {
     e.preventDefault();
     setSubmitting(true);
@@ -252,8 +205,8 @@ export default function CandidateHome() {
       const data = await candidateAPI.startSession(id, email.trim());
       sessionStorage.setItem(`session_${id}`, data.sessionId);
       sessionStorage.setItem(`assessment_${id}`, JSON.stringify(assessment));
-      // Release the preview camera before the assessment claims its own.
-      stopPreview();
+      // The environment check's camera and mic are released when it unmounts
+      // on navigation, before the assessment page claims its own.
       const firstTopic = assessment.topics[0];
       const route = firstTopic?.type === 'code' ? `/assess/${id}/code` : `/assess/${id}/take`;
       navigate(route, {
@@ -320,7 +273,7 @@ export default function CandidateHome() {
     { id: 'instructions', label: 'Instructions' },
     { id: 'details', label: 'Your email' },
     { id: 'otp', label: 'Verify' },
-    ...(s.cameraOn ? [{ id: 'consent', label: 'Camera' }] : [{ id: 'consent', label: 'Start' }]),
+    ...(s.cameraOn ? [{ id: 'consent', label: 'Environment check' }] : [{ id: 'consent', label: 'Start' }]),
   ];
   const tiles = [
     { icon: FileTextIcon, value: s.topicCount, label: pluralize(s.topicCount, 'Topic') },
@@ -356,10 +309,10 @@ export default function CandidateHome() {
             </div>
             <span
               className={`badge ${s.cameraOn ? 'badge-blue' : 'badge-neutral'} whitespace-nowrap`}
-              title={s.cameraOn ? 'Your webcam is used for proctoring' : 'No webcam is used'}
+              title={s.cameraOn ? 'Your webcam and microphone are used for proctoring' : 'No webcam is used'}
             >
               {s.cameraOn ? <CameraIcon className="h-3.5 w-3.5" /> : <CameraOffIcon className="h-3.5 w-3.5" />}
-              {s.cameraOn ? 'Camera on' : 'Camera off'}
+              {s.cameraOn ? 'Camera & mic on' : 'Camera off'}
             </span>
           </div>
 
@@ -643,7 +596,8 @@ export default function CandidateHome() {
             </form>
           )}
 
-          {/* Step 3: camera consent (skipped entirely when the recruiter has camera proctoring off) */}
+          {/* Step 3: environment check - camera, microphone, room (skipped
+              entirely when the recruiter has camera proctoring off) */}
           {step === 'consent' && (
             <div className="space-y-4">
               <div className="alert alert-success">
@@ -669,68 +623,11 @@ export default function CandidateHome() {
                     {submitting ? <><Spinner size="xs" tone="white" /> Starting…</> : <>Start assessment <ArrowRightIcon /></>}
                   </button>
                 </>
-              ) : !camReady ? (
-                <>
-                  <div>
-                    <h2 className="font-display text-base font-semibold text-ink-900">One last step: your camera</h2>
-                    <p className="mt-0.5 text-sm text-ink-500">
-                      This assessment is webcam-proctored. Allow camera access to check your framing
-                      before the timer starts.
-                    </p>
-                  </div>
-                  <button type="button" onClick={enableCamera} className="btn-primary btn-lg w-full">
-                    <CameraIcon /> Enable camera
-                  </button>
-                  {camFailure ? (
-                    <div className="alert alert-error" role="alert">
-                      <AlertIcon className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                      <div className="min-w-0">
-                        <p className="font-medium">{camFailure.title}</p>
-                        <p className="mt-1 text-sm leading-relaxed opacity-90 text-pretty">
-                          {camFailure.detail}
-                        </p>
-                        {camFailure.canRetry && (
-                          <button
-                            type="button"
-                            onClick={enableCamera}
-                            className="btn-secondary btn-sm mt-2.5"
-                          >
-                            Try again
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ) : camError ? (
-                    <div className="alert alert-error" role="alert">
-                      <AlertIcon className="mt-0.5 h-4 w-4" />
-                      <span>{camError}</span>
-                    </div>
-                  ) : null}
-                </>
               ) : (
-                <>
-                  <div className="overflow-hidden rounded-lg border border-ink-200 bg-ink-900">
-                    <video
-                      ref={previewRef}
-                      muted
-                      playsInline
-                      className="h-44 w-full object-cover"
-                      aria-label="Camera preview"
-                    />
-                  </div>
-                  <p className="text-sm text-ink-600">
-                    Camera ready. Check that your face is centred and well lit - snapshots are captured
-                    throughout the assessment.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleStart}
-                    disabled={submitting}
-                    className="btn-primary btn-lg w-full"
-                  >
-                    {submitting ? <><Spinner size="xs" tone="white" /> Starting…</> : <>Start assessment <ArrowRightIcon /></>}
-                  </button>
-                </>
+                // Camera, face, lighting and a working microphone, plus the
+                // quiet-room rules. Start lives inside it because it is gated
+                // on those checks.
+                <EnvironmentCheck onStart={handleStart} submitting={submitting} />
               )}
             </div>
           )}

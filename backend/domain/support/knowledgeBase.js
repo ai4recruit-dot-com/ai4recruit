@@ -78,8 +78,9 @@ SIGN-IN PROBLEMS
 CANDIDATES
 - Candidates get one link per assessment, verify their email with a one-time
   code, and can attempt an assessment once only.
-- Proctoring is webcam snapshots plus tab-switch counting, in the browser. No
-  plugin, no install.
+- Proctoring is webcam snapshots and face checks, microphone sound-level checks
+  that flag talking (audio is never recorded), plus tab-switch counting, in the
+  browser. No plugin, no install.
 
 INTERVIEWS
 - Live interviews run in the browser over WebRTC. Both sides join from a link in
@@ -169,10 +170,11 @@ const SCRIPTED = [
   },
   {
     id: 'proctoring',
-    pattern: /(proctor|webcam|camera|cheat|tab switch|monitor)/i,
+    pattern: /(proctor|webcam|camera|microphone|cheat|tab switch|monitor)/i,
     reply:
       'Proctoring runs entirely in the browser: email verification before the attempt, periodic webcam snapshots '
-      + 'during it, and a count of tab switches and copy/paste events.\n\n'
+      + 'and face checks during it, a microphone check that flags talking (sound levels only - audio is never '
+      + 'recorded), and a count of tab switches and copy/paste events.\n\n'
       + 'Nothing is installed and no verdict is produced - the report shows the counts and the snapshots, and a human '
       + 'decides what they mean.',
     suggestions: ['What plans are available?', 'Leave a query for support'],

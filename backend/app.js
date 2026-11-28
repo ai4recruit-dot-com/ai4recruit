@@ -16,6 +16,7 @@ import interviewRoutes, { publicInterviewRouter } from './routes/interview.js';
 import billingRoutes from './routes/billing.js';
 import complianceRoutes from './routes/compliance.js';
 import offerRoutes, { publicOfferRouter } from './routes/offer.js';
+import brandingRoutes from './routes/branding.js';
 import adminRoutes from './routes/admin.js';
 import supportRoutes, { adminSupportRouter } from './routes/support.js';
 import appLinkRoutes, { wellKnownRouter } from './routes/appLinks.js';
@@ -128,6 +129,9 @@ app.use('/api/recruiter/assessments', reportRoutes);
 app.use('/api/recruiter/assessments', complianceRoutes);
 app.use('/api/recruiter/interviews', interviewRoutes);
 app.use('/api/recruiter/offers', offerRoutes);
+// The logo upload reads its own raw image body, so it needs no change to the
+// JSON limit above. See routes/branding.js.
+app.use('/api/recruiter/branding', brandingRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/assess', candidateRoutes);
 app.use('/api/offers', publicOfferRouter);

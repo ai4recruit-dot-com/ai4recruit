@@ -4,9 +4,10 @@ import AppShell from '../../components/recruiter/AppShell.jsx';
 import { billingAPI, errorMessage } from '../../api.js';
 import { useSeo } from '../../lib/seo.js';
 import {
-  Card, CardHeader, Button, Badge, Alert, EmptyState, Skeleton,
-  FileTextIcon, ArrowRightIcon, ClockIcon, AlertIcon, CheckIcon,
+  Card, CardHeader, Button, Badge, Alert, EmptyState, Skeleton, Modal,
+  FileTextIcon, ArrowRightIcon, ClockIcon, AlertIcon, CheckIcon, CardIcon,
 } from '../../components/ui/index.jsx';
+import { useToast } from '../../lib/toast.jsx';
 
 /*
  * Billing.
@@ -64,6 +65,16 @@ function RenewalNotice({ subscription }) {
     );
   }
 
+  if (daysRemaining !== null && daysRemaining <= 7 && subscription.autopay?.live) {
+    return (
+      <Alert tone="info" title={daysRemaining <= 1 ? 'Autopay renews tomorrow' : `Autopay renews in ${daysRemaining} days`}>
+        <p className="text-pretty">
+          Your plan renews by itself on <strong>{longDate(renewsAt)}</strong> - nothing to do.
+        </p>
+      </Alert>
+    );
+  }
+
   if (daysRemaining !== null && daysRemaining <= 7) {
     return (
       <Alert tone="warn" title={daysRemaining <= 1 ? 'Renews tomorrow' : `Renews in ${daysRemaining} days`}>
@@ -76,6 +87,97 @@ function RenewalNotice({ subscription }) {
   }
 
   return null;
+}
+
+const AUTOPAY_LABEL = {
+  active: ['green', 'On'],
+  authenticated: ['green', 'On'],
+  pending: ['yellow', 'Retrying payment'],
+  halted: ['red', 'Payment failed'],
+  cancelled: ['neutral', 'Cancelled'],
+  completed: ['neutral', 'Ended'],
+};
+
+/**
+ * Autopay: whether the next month is charged by itself, and the way to stop
+ * it. Cancelling never shortens what was paid for - the confirm says so,
+ * because that is the question everyone has before pressing it.
+ */
+function AutopayCard({ subscription, onChanged }) {
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const autopay = subscription?.autopay;
+  if (!autopay) return null;
+
+  const [tone, label] = AUTOPAY_LABEL[autopay.status] || ['neutral', autopay.status];
+
+  async function cancel() {
+    setBusy(true);
+    try {
+      const result = await billingAPI.cancelAutopay();
+      toast.success(result.message || 'Autopay cancelled.');
+      setConfirming(false);
+      onChanged?.(result.subscription);
+    } catch (err) {
+      toast.error(errorMessage(err, 'Autopay could not be cancelled. Try again or contact support.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader
+        title="Autopay"
+        description="Your plan is charged automatically every month through Razorpay."
+        action={<Badge tone={tone}>{label}</Badge>}
+      />
+
+      <p className="mt-4 flex items-start gap-2 text-sm text-ink-700">
+        <CardIcon className="mt-0.5 flex-shrink-0 text-ink-400" />
+        <span>
+          {autopay.live ? (
+            <>Next charge on <strong>{longDate(autopay.nextChargeAt)}</strong>. Cancel any time - you keep the plan until the end of the month you have paid for.</>
+          ) : autopay.status === 'halted' ? (
+            <>The last automatic payment failed and autopay has stopped. Your plan is paid up until <strong>{longDate(autopay.accessUntil)}</strong> - pay before then to keep it running.</>
+          ) : (
+            <>Autopay was cancelled{autopay.cancelledAt ? ` on ${longDate(autopay.cancelledAt)}` : ''}. Nothing more will be charged. Your plan works until <strong>{longDate(autopay.accessUntil)}</strong>; after that the account becomes read-only unless you pay again.</>
+          )}
+        </span>
+      </p>
+
+      {autopay.live ? (
+        <div className="mt-4 border-t border-ink-100 pt-4">
+          <Button variant="secondary" size="sm" onClick={() => setConfirming(true)}>Cancel autopay</Button>
+        </div>
+      ) : (
+        <div className="mt-4 border-t border-ink-100 pt-4">
+          <Link to="/pricing" className="btn-primary btn-sm">Turn autopay back on <ArrowRightIcon /></Link>
+        </div>
+      )}
+
+      {confirming && (
+        <Modal
+          title="Cancel autopay?"
+          onClose={() => !busy && setConfirming(false)}
+          footer={
+            <>
+              <button type="button" className="btn-ghost btn-sm" onClick={() => setConfirming(false)} disabled={busy}>Keep autopay</button>
+              <Button variant="danger" size="sm" loading={busy} onClick={cancel}>Cancel autopay</Button>
+            </>
+          }
+        >
+          <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink-700">
+            <li>Nothing more will be charged.</li>
+            <li>Your plan keeps working until <strong>{longDate(autopay.accessUntil)}</strong> - the period already paid for.</li>
+            <li>After that date the account becomes <strong>read-only</strong> until you pay again: you can still sign in and read everything, but cannot create assessments or invite candidates.</li>
+            <li>We will email you a confirmation.</li>
+          </ul>
+        </Modal>
+      )}
+    </Card>
+  );
 }
 
 export default function Billing() {
@@ -196,6 +298,7 @@ export default function Billing() {
               <p className="mt-5 flex items-start gap-2 border-t border-ink-100 pt-4 text-xs leading-relaxed text-ink-500">
                 <AlertIcon className="mt-0.5 flex-shrink-0 text-ink-400" />
                 <span>
+                  {subscription.autopay?.live && 'Autopay renews this plan by itself. '}
                   If a renewal is not paid, the plan expires and a {subscription.graceDays}-day grace period
                   begins. After it the account becomes read-only: you can still sign in, read everything and
                   pay, but creating assessments, invitations and interview links stops until an administrator
@@ -204,6 +307,11 @@ export default function Billing() {
               </p>
             )}
           </Card>
+
+          <AutopayCard
+            subscription={subscription}
+            onChanged={(next) => setPlan(prev => ({ ...(prev || {}), subscription: next || prev?.subscription }))}
+          />
 
           {/* Invoices */}
           <Card padded={false}>

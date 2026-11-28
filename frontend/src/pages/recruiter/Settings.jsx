@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../../components/recruiter/AppShell.jsx';
+import CompanyBranding from '../../components/recruiter/CompanyBranding.jsx';
 import { authAPI, billingAPI, errorMessage } from '../../api.js';
 import { getUser, saveAuth, saveUser, clearAuth } from '../../lib/auth.js';
 import { brand } from '../../config/brand.js';
@@ -288,6 +289,9 @@ export default function Settings() {
             </div>
           </form>
         </Card>
+
+        {/* Company branding - the logo on offer letters. Saves on its own. */}
+        <CompanyBranding />
 
         {/* Billing details - what an invoice is addressed to */}
         <Card>

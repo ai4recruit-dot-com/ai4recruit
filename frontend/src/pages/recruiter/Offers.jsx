@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../../components/recruiter/AppShell.jsx';
+import OfferLogoNote from '../../components/recruiter/OfferLogoNote.jsx';
 import { offerAPI, candidateOfferAPI, errorMessage } from '../../api.js';
 import { useToast } from '../../lib/toast.jsx';
 import {
@@ -112,6 +113,7 @@ export default function Offers() {
         />
       ) : (
         <>
+          <OfferLogoNote className="mb-5" />
           <Tabs
             className="mb-5"
             value={tab}

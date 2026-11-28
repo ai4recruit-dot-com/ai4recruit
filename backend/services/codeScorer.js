@@ -1,4 +1,4 @@
-import { chat, parseJsonResponse, isLlmConfigured } from './llm.js';
+import { chat, parseJsonResponse, isLlmConfigured, activeProvider, modelLabel } from './llm.js';
 import { env } from '../config/env.js';
 
 const DIMENSIONS = ['correctness', 'codeQuality', 'efficiency'];
@@ -84,7 +84,8 @@ Return ONLY valid JSON and nothing else. No preamble, no markdown fences.
       // Low temperature: the same submission should score the same way twice.
       temperature: 0.2,
       maxTokens: 1500,
-      model: env.azureKey && env.azureEndpoint ? undefined : env.groqModelScoring,
+      // Groq has a separate scoring model; every other provider uses its own.
+      modelFor: { groq: env.groqModelScoring },
     });
     parsed = parseJsonResponse(content, 'object');
   } catch (err) {
@@ -114,7 +115,6 @@ Return ONLY valid JSON and nothing else. No preamble, no markdown fences.
 
 /** Model label reported in the AI disclosure document. */
 export function scoringModelLabel() {
-  return env.azureKey && env.azureEndpoint
-    ? `${env.azureModel} (Azure OpenAI)`
-    : `${env.groqModelScoring} (Groq)`;
+  const provider = activeProvider();
+  return provider === 'groq' ? `${env.groqModelScoring} (Groq)` : modelLabel(provider);
 }

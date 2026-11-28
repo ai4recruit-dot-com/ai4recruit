@@ -12,6 +12,7 @@ import {
 } from '../../components/ui/index.jsx';
 import AnswerKey from '../../components/recruiter/AnswerKey.jsx';
 import SendReports from '../../components/recruiter/SendReports.jsx';
+import OfferLogoNote from '../../components/recruiter/OfferLogoNote.jsx';
 
 // Rendered inside AppShell like every other recruiter screen. The kanban is
 // wide, so the shell is given `wide` - the sidebar stays, the content is not
@@ -51,6 +52,12 @@ const EVENT_LABELS = {
   'multiple-faces': 'Multiple people',
   'camera-dark': 'Camera dark / covered',
   'head-deviation': 'Looked away from camera',
+  'camera-denied': 'Camera blocked',
+  'camera-lost': 'Camera stopped mid-test',
+  // Sound: levels only, never a recording.
+  'voice-detected': 'Speaking / voices detected',
+  'mic-off': 'Microphone muted or off',
+  'time-overrun': 'Submitted after time limit',
   'tab-blur': 'Tab switch / blur', // legacy
 };
 
@@ -322,6 +329,7 @@ function OfferModal({ session, assessmentId, position, onClose }) {
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-ink-600">Send a signable offer letter to {session.candidateName} for the {position} role.</p>
+          <OfferLogoNote newTab />
           <div>
             <label className="label">Company name</label>
             <input value={form.companyName} onChange={e => set('companyName', e.target.value)} className="input" placeholder="Your company" />

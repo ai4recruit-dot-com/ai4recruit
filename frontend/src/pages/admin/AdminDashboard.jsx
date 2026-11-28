@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
+import DailyTrends from '../../components/admin/DailyTrends.jsx';
 import { adminAPI, billingAPI, errorMessage } from '../../api.js';
 
 /** One headline number. `tone` is reserved for figures that need attention. */
@@ -167,6 +168,9 @@ export default function AdminDashboard() {
               sub={`${c.newThisMonth} in the last 30 days`}
             />
           </div>
+
+          {/* Day by day, for a chosen range: the tiles above are all-time. */}
+          <DailyTrends />
 
           <div className="grid lg:grid-cols-3 gap-6">
             {/* Plan mix */}

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { recruiterAPI } from '../../api.js';
+import QuestionReview from '../../components/recruiter/QuestionReview.jsx';
 import { useAccountStatus } from '../../lib/accountStatus.js';
 import { usePlanFeatures } from '../../lib/planFeatures.js';
 import { ReadOnlyNotice } from '../../components/recruiter/AccountStatusBanner.jsx';
@@ -276,6 +277,24 @@ export default function CreateAssessment() {
   // A plan limit is not the same kind of failure as a validation slip - it has
   // a fix the recruiter can act on, so the message carries a link to it.
   const [upgradeUrl, setUpgradeUrl] = useState(null);
+  // Which AI writes the questions. Only providers the server has a key for are
+  // offered; the list comes back with the default first.
+  const [aiProviders, setAiProviders] = useState([]);
+  const [aiProvider, setAiProvider] = useState('');
+  // The generated draft under review. Set means the review screen is open.
+  const [reviewDraft, setReviewDraft] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    recruiterAPI.aiProviders()
+      .then(({ providers, defaultProvider }) => {
+        if (!alive) return;
+        setAiProviders(providers || []);
+        setAiProvider(defaultProvider || providers?.[0]?.id || '');
+      })
+      .catch(() => { /* the server falls back to its default if none is sent */ });
+    return () => { alive = false; };
+  }, []);
 
   const { lacks, planName } = usePlanFeatures();
   const lacksWindow = lacks('timed-window');
@@ -527,7 +546,10 @@ export default function CreateAssessment() {
               }
         )
       );
-      const data = await recruiterAPI.createAssessment({
+      // Step 1 of 2: generate a draft. Nothing is saved as an assessment and
+      // no quota is spent until the recruiter publishes it from the review.
+      const { draft: generated } = await recruiterAPI.createDraft({
+        aiProvider: aiProvider || undefined,
         position: position.trim(),
         yearsOfExperience: Number(yearsOfExperience),
         instructions: instructions.trim() || undefined,
@@ -548,39 +570,66 @@ export default function CreateAssessment() {
             }
           : null,
       });
-      // Invitations go out only now, because until this line there was nothing
-      // to invite anyone to. A failure here is reported on the assessment page
-      // rather than thrown: the assessment exists and is not lost, and the
-      // recruiter can retry the upload there against a saved list.
-      let invited = 0;
-      let inviteFailed = null;
-
-      if (candidateRows.length) {
-        try {
-          // Just the two fields the API wants. The rows also carry the
-          // spreadsheet line number, which exists so the preview can point at
-          // a row and means nothing to the server.
-          const result = await recruiterAPI.inviteBulk(
-            data.id,
-            candidateRows.map(r => ({ name: r.name, email: r.email })),
-          );
-          invited = result.sent || 0;
-        } catch (err) {
-          inviteFailed = err.response?.data?.error
-            || 'The assessment was created, but the invitations could not be sent.';
-        }
-      }
-
-      const params = new URLSearchParams({ created: '1' });
-      if (invited) params.set('invited', String(invited));
-      if (inviteFailed) params.set('inviteError', inviteFailed);
-      navigate(`/recruiter/assessments/${data.id}?${params}`);
+      setReviewDraft(generated);
+      setLoading(false);
     } catch (err) {
       const data = err.response?.data;
-      setError(data?.error || 'Failed to create assessment. Check your API key.');
+      setError(data?.error || 'Failed to generate the questions. Try again, or pick another AI model.');
       setUpgradeUrl(data?.upgradeUrl || null);
       setLoading(false);
     }
+  }
+
+  /** Step 2 of 2: the reviewed draft becomes the assessment. Throws to the review on failure. */
+  async function publishReviewed() {
+    let data;
+    try {
+      data = await recruiterAPI.publishDraft(reviewDraft.id);
+    } catch (err) {
+      // A plan limit reached between generating and publishing has a fix the
+      // recruiter can act on; show it on the form with its link.
+      if (err.response?.data?.upgradeUrl) {
+        setReviewDraft(null);
+        setError(err.response.data.error);
+        setUpgradeUrl(err.response.data.upgradeUrl);
+        return;
+      }
+      throw err;
+    }
+
+    // Invitations go out only now, because until this line there was nothing
+    // to invite anyone to. A failure here is reported on the assessment page
+    // rather than thrown: the assessment exists and is not lost, and the
+    // recruiter can retry the upload there against a saved list.
+    let invited = 0;
+    let inviteFailed = null;
+
+    if (candidateRows.length) {
+      try {
+        // Just the two fields the API wants. The rows also carry the
+        // spreadsheet line number, which exists so the preview can point at
+        // a row and means nothing to the server.
+        const result = await recruiterAPI.inviteBulk(
+          data.id,
+          candidateRows.map(r => ({ name: r.name, email: r.email })),
+        );
+        invited = result.sent || 0;
+      } catch (err) {
+        inviteFailed = err.response?.data?.error
+          || 'The assessment was created, but the invitations could not be sent.';
+      }
+    }
+
+    const params = new URLSearchParams({ created: '1' });
+    if (invited) params.set('invited', String(invited));
+    if (inviteFailed) params.set('inviteError', inviteFailed);
+    navigate(`/recruiter/assessments/${data.id}?${params}`);
+  }
+
+  /** Leaving the review throws the draft away; the form keeps everything typed. */
+  function closeReview() {
+    if (reviewDraft) recruiterAPI.discardDraft(reviewDraft.id).catch(() => {});
+    setReviewDraft(null);
   }
 
   const summary = [
@@ -1017,13 +1066,43 @@ export default function CreateAssessment() {
             )}
           </div>
 
+          {/* AI model. Shown only when the server has at least one provider;
+              with a single one there is nothing to choose, but naming it still
+              tells the recruiter who is writing their questions. */}
+          {aiProviders.length > 0 && (
+            <div className="card border-violet-100 ring-1 ring-violet-50">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-semibold text-ink-900 mb-1">AI model for the questions</h2>
+                  <p className="text-xs text-ink-500">
+                    The questions are written by the model you pick. You review every one before the
+                    assessment is created, and can regenerate any of them - with this model or another.
+                  </p>
+                </div>
+                <select
+                  value={aiProvider}
+                  onChange={e => setAiProvider(e.target.value)}
+                  disabled={loading || aiProviders.length < 2}
+                  aria-label="AI model"
+                  className="input max-w-xs disabled:opacity-70"
+                >
+                  {aiProviders.map(p => (
+                    <option key={p.id} value={p.id}>{p.label}{p.model ? ` · ${p.model}` : ''}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           {loading && (
             <div className="card text-center py-8">
               <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full mx-auto mb-4" />
-              <p className="font-medium text-ink-700">Generating questions with AI…</p>
+              <p className="font-medium text-ink-700">
+                Generating questions with {aiProviders.find(p => p.id === aiProvider)?.label || 'AI'}…
+              </p>
               <p className="text-sm text-ink-500 mt-1">
                 Creating {mcqTotal} question{mcqTotal !== 1 ? 's' : ''}
-                {hasJd ? ' (including from the job description)' : ''}. This may take a moment.
+                {hasJd ? ' (including from the job description)' : ''}. You will review them next.
               </p>
             </div>
           )}
@@ -1073,7 +1152,7 @@ export default function CreateAssessment() {
                 >
                   {loading
                     ? 'Generating…'
-                    : `Generate assessment (${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}${
+                    : `Generate & review (${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}${
                         codeTotal ? ` + ${codeTotal} challenge${codeTotal !== 1 ? 's' : ''}` : ''
                       })`}
                 </button>
@@ -1082,6 +1161,16 @@ export default function CreateAssessment() {
           </div>
         </form>
       </div>
+
+      {reviewDraft && (
+        <QuestionReview
+          draft={reviewDraft}
+          providers={aiProviders}
+          onDraftChange={setReviewDraft}
+          onPublish={publishReviewed}
+          onBack={closeReview}
+        />
+      )}
     </AppShell>
   );
 }

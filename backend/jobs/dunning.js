@@ -18,7 +18,7 @@ import { PLANS } from '../domain/billing/plans.js';
 import { dueTrialReminder } from '../domain/billing/trial.js';
 import { trialEmail } from '../email/trialEmail.js';
 import {
-  subscriptionState, accountState, dueReminder,
+  subscriptionState, accountState, dueReminder, autopayLive,
   ACCOUNT_INACTIVE, DEACTIVATION_REASONS,
 } from '../domain/billing/billingCycle.js';
 
@@ -31,6 +31,24 @@ function renewalReminderEmail(user, subscription, days) {
   const when = new Date(subscription.expiresAt).toLocaleDateString('en-IN', {
     day: 'numeric', month: 'long', year: 'numeric',
   });
+  // On autopay there is nothing to do, so the message is a heads-up about the
+  // debit rather than a request to pay.
+  if (autopayLive(user)) {
+    const amount = PLANS[subscription.plan]?.amount;
+    return {
+      subject: `Your ${subscription.planName} plan renews automatically on ${when}`,
+      html: emailShell(`
+        <h2 style="margin-top:0">Autopay renewal on ${escapeHtml(when)}</h2>
+        <p>Hi ${escapeHtml(user.name || 'there')},</p>
+        <p>Your <strong>${escapeHtml(subscription.planName)}</strong> plan renews by itself on
+           <strong>${escapeHtml(when)}</strong>${amount ? ` - <strong>₹${(amount / 100).toLocaleString('en-IN')}</strong> will be charged through your Razorpay autopay` : ''}.
+           You do not need to do anything.</p>
+        <p>To stop it, cancel autopay from your billing page before that date. The plan then keeps working
+           until ${escapeHtml(when)}, after which the account becomes read-only.</p>
+        ${button(BILLING_URL, 'Manage autopay →')}
+      `),
+    };
+  }
   return {
     subject: days === 1
       ? `Your ${subscription.planName} plan renews tomorrow`
@@ -218,8 +236,9 @@ export async function runDunningSweep({ now = new Date() } = {}) {
           note: `Grace period ended ${subscription.graceEndsAt} with no renewal payment.`,
         });
         const mail = suspendedEmail(user, subscription);
-        await sendEmail({ to: user.email, ...mail })
-          .catch(e => console.error(`[dunning] suspension email to ${user.email} failed:`, e.message));
+        const result = await sendEmail({ to: user.email, ...mail })
+          .catch(e => ({ sent: false, reason: e.message }));
+        console.log(`[dunning] suspension email to ${user.email}: ${result?.sent ? 'sent' : `NOT SENT (${result?.reason})`}`);
         await store.markDunningSent(user.email, 'suspended');
         summary.suspended += 1;
         console.log(`[dunning] suspended ${user.email} - payment overdue`);
@@ -229,7 +248,9 @@ export async function runDunningSweep({ now = new Date() } = {}) {
       if (alreadyInactive) continue;
 
       // 2. The plan has lapsed and the grace window has started.
-      if (subscription.expired && !sent.grace) {
+      // Not while autopay is still live: the debit is due or being retried,
+      // and "your plan has expired" would be wrong if it lands an hour later.
+      if (subscription.expired && !sent.grace && !autopayLive(user)) {
         const mail = graceStartedEmail(user, subscription);
         await sendEmail({ to: user.email, ...mail })
           .catch(e => console.error(`[dunning] grace email to ${user.email} failed:`, e.message));
@@ -243,11 +264,16 @@ export async function runDunningSweep({ now = new Date() } = {}) {
       if (reminder) {
         const key = `remind_${reminder.days}`;
         if (!sent[key]) {
-          const mail = renewalReminderEmail(user, reminder.subscription, reminder.days);
-          await sendEmail({ to: user.email, ...mail })
-            .catch(e => console.error(`[dunning] reminder to ${user.email} failed:`, e.message));
+          // Autopay customers get one heads-up (the earliest milestone), not
+          // three reminders to pay for something that pays itself.
+          const quiet = autopayLive(user) && reminder.days !== Math.max(...env.dunningReminderDays);
+          if (!quiet) {
+            const mail = renewalReminderEmail(user, reminder.subscription, reminder.days);
+            await sendEmail({ to: user.email, ...mail })
+              .catch(e => console.error(`[dunning] reminder to ${user.email} failed:`, e.message));
+            summary.reminded += 1;
+          }
           await store.markDunningSent(user.email, key);
-          summary.reminded += 1;
         }
       }
     } catch (err) {

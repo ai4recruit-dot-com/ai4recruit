@@ -841,6 +841,26 @@ export const store = {
     return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   },
 
+  // ── Company logos ──────────────────────────────────────────────────────
+  // Under their own key, not on the user record: the user record is read on
+  // nearly every request, and a logo is up to 300 KB that only offer letters
+  // need. The user keeps a small `branding` marker instead - see
+  // routes/branding.js.
+
+  async getLogo(email) {
+    if (!email) return null;
+    return redis.get(`logo:${norm(email)}`);
+  },
+
+  async saveLogo(email, logo) {
+    await redis.set(`logo:${norm(email)}`, logo);
+    return logo;
+  },
+
+  async deleteLogo(email) {
+    await redis.del(`logo:${norm(email)}`);
+  },
+
   // ── Invoices and the payment ledger ────────────────────────────────────
   //
   // An invoice is written in two places on purpose: onto the user document, so

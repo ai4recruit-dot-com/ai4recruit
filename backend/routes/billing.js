@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import Stripe from 'stripe';
 import Razorpay from 'razorpay';
-import { store } from '../data/store.js';
+import { store, redis } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { usageSnapshot } from '../middleware/plan.js';
 import { rateLimit } from '../middleware/rateLimit.js';
@@ -16,7 +16,10 @@ import { sendEmail, emailShell } from '../services/mailer.js';
 import { buildInvoice, invoiceEmailHtml } from '../domain/billing/invoice.js';
 import { renderInvoicePdfBuffer, streamInvoicePdf } from '../pdf/invoicePdf.js';
 import { notifyAdminOfPayment } from '../email/adminNotify.js';
-import { cycleEndFrom, subscriptionSnapshot, subscriptionState } from '../domain/billing/billingCycle.js';
+import {
+  cycleEndFrom, subscriptionSnapshot, subscriptionState, autopayLive,
+} from '../domain/billing/billingCycle.js';
+import { autopayCancelledEmail, autopayFailedEmail } from '../email/autopayEmail.js';
 
 const router = Router();
 
@@ -111,9 +114,16 @@ function publicInvoice(invoice) {
  * arrives first is the one that has to send the invoice - and the single-use
  * payment claim upstream guarantees only one of them gets here per payment.
  */
-async function finalisePayment({ email, plan, amount, currency, paymentId, orderId, provider = 'razorpay' }) {
+async function finalisePayment({
+  email, plan, amount, currency, paymentId, orderId, provider = 'razorpay', periodEnd = null,
+}) {
   const paidAt = new Date();
-  const expiresAt = cycleEndFrom(paidAt);
+  // An autopay charge carries Razorpay's own period end, so our clock and the
+  // date of the next debit stay the same date. A one-time payment buys one
+  // cycle from today.
+  const expiresAt = periodEnd && new Date(periodEnd) > paidAt
+    ? new Date(periodEnd).toISOString()
+    : cycleEndFrom(paidAt);
 
   // Read after the plan change so the invoice records the plan actually held.
   const user = await store.getUser(email);
@@ -317,50 +327,9 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
   const user = await store.getUser(req.user.email);
   if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
 
-  const check = planChangeCheck(user, plan);
-
-  // "You are already on the Growth plan" is the right answer to an upgrade and
-  // the wrong one to a renewal. Plans are sold monthly, so the same plan has to
-  // be buyable again once its period has ended - otherwise the only account
-  // that cannot pay is the one that owes money, and a lapsed customer is stuck
-  // behind a 409 with no way to settle it.
-  //
-  // Only that one case is let through. `expired` is false for a plan still
-  // running and false for the free tier, so an ordinary duplicate upgrade is
-  // still refused, and a live subscription still cannot be paid for twice.
-  const state = subscriptionState(user);
-  const renewing = check.samePlan && state.expired;
-
-  if (!check.allowed && !renewing) {
-    return res.status(409).json({
-      error: check.reason,
-      code: check.samePlan ? 'ALREADY_ON_PLAN' : 'PLAN_CHANGE_REFUSED',
-    });
-  }
-
-  // Swapping one paid plan for another cannot be bought mid-cycle either.
-  //
-  // Blocking it in /plan/change and leaving it purchasable here would be no
-  // block at all - the customer would simply pay and land on the new plan on
-  // day 20 with the month's candidate allowance already half spent, which is
-  // exactly the state the boundary rule exists to prevent. Both doors have to
-  // agree, so this one points at the other.
-  //
-  // A lapsed plan is not affected: there is no allowance in flight, so paying
-  // for a different plan is just a renewal onto it.
-  if (check.timing === 'next-cycle' && state.paid && !state.expired) {
-    const when = state.expiresAt
-      ? new Date(state.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-      : 'the end of your current period';
-    return res.status(409).json({
-      error: `You are on ${PLANS[planOf(user).id].name} until ${when}. `
-        + `A switch to ${PLANS[plan].name} takes effect from your next billing cycle - `
-        + 'schedule it and your next payment will be for that plan.',
-      code: 'PLAN_CHANGE_NEXT_CYCLE',
-      effectiveAt: state.expiresAt || null,
-      scheduleEndpoint: '/api/billing/plan/change',
-    });
-  }
+  const verdict = purchaseCheck(user, plan);
+  if (verdict.refusal) return res.status(verdict.refusal.status).json(verdict.refusal.body);
+  const { renewing } = verdict;
 
   const definition = PLANS[plan];
   const receipt = `a4r_${crypto.randomBytes(8).toString('hex')}`;  // Razorpay caps this at 40 chars
@@ -399,6 +368,406 @@ router.post('/razorpay/order', requireAuth, orderLimiter, asyncRoute(async (req,
     renewal: renewing,
     // Prefills Checkout so the payer does not retype what we already know.
     customer: { name: user.name, email: user.email },
+  });
+}));
+
+/**
+ * May this account buy `plan` right now? Shared by the one-time order and the
+ * autopay subscription, so the two doors into a paid plan cannot disagree.
+ *
+ * Returns `{ renewing }` when it may, or `{ refusal: { status, body } }`.
+ */
+function purchaseCheck(user, plan) {
+  const check = planChangeCheck(user, plan);
+
+  // "You are already on the Growth plan" is the right answer to an upgrade and
+  // the wrong one to a renewal. Plans are sold monthly, so the same plan has to
+  // be buyable again once its period has ended - otherwise the only account
+  // that cannot pay is the one that owes money, and a lapsed customer is stuck
+  // behind a 409 with no way to settle it.
+  //
+  // Only that one case is let through. `expired` is false for a plan still
+  // running and false for the free tier, so an ordinary duplicate upgrade is
+  // still refused, and a live subscription still cannot be paid for twice.
+  const state = subscriptionState(user);
+  const renewing = check.samePlan && state.expired;
+
+  if (!check.allowed && !renewing) {
+    return {
+      refusal: {
+        status: 409,
+        body: { error: check.reason, code: check.samePlan ? 'ALREADY_ON_PLAN' : 'PLAN_CHANGE_REFUSED' },
+      },
+    };
+  }
+
+  // Swapping one paid plan for another cannot be bought mid-cycle either.
+  //
+  // Blocking it in /plan/change and leaving it purchasable here would be no
+  // block at all - the customer would simply pay and land on the new plan on
+  // day 20 with the month's candidate allowance already half spent, which is
+  // exactly the state the boundary rule exists to prevent. Both doors have to
+  // agree, so this one points at the other.
+  //
+  // A lapsed plan is not affected: there is no allowance in flight, so paying
+  // for a different plan is just a renewal onto it.
+  if (check.timing === 'next-cycle' && state.paid && !state.expired) {
+    const when = state.expiresAt
+      ? new Date(state.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+      : 'the end of your current period';
+    return {
+      refusal: {
+        status: 409,
+        body: {
+          error: `You are on ${PLANS[planOf(user).id].name} until ${when}. `
+            + `A switch to ${PLANS[plan].name} takes effect from your next billing cycle - `
+            + 'schedule it and your next payment will be for that plan.',
+          code: 'PLAN_CHANGE_NEXT_CYCLE',
+          effectiveAt: state.expiresAt || null,
+          scheduleEndpoint: '/api/billing/plan/change',
+        },
+      },
+    };
+  }
+
+  return { renewing };
+}
+
+// ── Razorpay autopay (Subscriptions) ─────────────────────────────────────
+//
+// How it runs:
+//   1. The customer picks a plan; we create a Razorpay Subscription on a
+//      monthly Razorpay Plan and open Checkout with its id. Approving the
+//      mandate (card / UPI AutoPay / e-NACH) also takes the first month.
+//   2. Razorpay debits the same amount every month by itself and tells us with
+//      `subscription.charged` - each one extends the paid period to
+//      Razorpay's `current_end` and issues an invoice, like any payment.
+//   3. Cancelling (here, or from the customer's bank / UPI app) stops future
+//      debits only. The plan keeps working until the end of the period
+//      already paid for; then the normal sweep makes the account read-only and
+//      emails the customer.
+//   4. If every retry of a debit fails Razorpay sends `subscription.halted`:
+//      the same thing happens, with an email asking them to pay by hand.
+
+/** Razorpay Plan ids are created on first use and cached per price. */
+async function razorpayPlanId(plan) {
+  const def = PLANS[plan];
+  const cacheKey = `rzp:plan:${plan}:${def.amount}:${def.currency}`;
+  const cached = await redis.get(cacheKey);
+  if (cached) return String(cached);
+
+  const created = await razorpayCall('plans.create', () => razorpay.plans.create({
+    period: 'monthly',
+    interval: 1,
+    item: {
+      name: `AI4RECRUIT ${def.name}`,
+      amount: def.amount,
+      currency: def.currency,
+      description: `${def.name} plan - billed monthly`,
+    },
+    notes: { plan },
+  }));
+  await redis.set(cacheKey, created.id);
+  // The reverse lookup: a renewal names only the Razorpay plan it charged.
+  await redis.set(`rzp:planid:${created.id}`, plan);
+  return created.id;
+}
+
+async function planForRazorpayPlanId(id) {
+  if (!id) return null;
+  const plan = await redis.get(`rzp:planid:${id}`);
+  return isPlanId(plan) ? plan : null;
+}
+
+const subscriptionKey = (id) => `rzpsub:${id}`;
+
+/**
+ * Applies one successful autopay debit: plan, paid period, invoice, and the
+ * autopay record on the account. Called by the browser's verify (first month)
+ * and by the `subscription.charged` webhook (every month); the single-use
+ * payment claim means whichever arrives second does nothing.
+ */
+async function applySubscriptionCharge({ email, plan, payment, sub }) {
+  if (!(await store.claimPaymentOnce(payment.id))) return { alreadyApplied: true };
+
+  await store.applyPlanChange(email, {
+    plan,
+    provider: 'razorpay',
+    reference: payment.id,
+    amount: payment.amount,
+    currency: payment.currency,
+  });
+
+  const now = new Date().toISOString();
+  await store.updateUser(email, (u) => {
+    const same = u.autopay?.subscriptionId === sub.id;
+    u.razorpaySubscriptionId = sub.id;
+    u.autopay = {
+      ...(same ? u.autopay : {}),
+      subscriptionId: sub.id,
+      plan,
+      // A debit that lands after a cancel (Razorpay had already started it)
+      // pays for the period, but does not switch autopay back on.
+      status: same && ['cancelled', 'completed'].includes(u.autopay.status) ? u.autopay.status : 'active',
+      startedAt: same ? (u.autopay.startedAt || now) : now,
+      lastChargedAt: now,
+      failedAt: null,
+    };
+  });
+
+  const invoice = await finalisePayment({
+    email,
+    plan,
+    amount: Number(payment.amount) || PLANS[plan].amount,
+    currency: payment.currency || PLANS[plan].currency,
+    paymentId: payment.id,
+    orderId: payment.order_id || null,
+    periodEnd: sub.current_end ? new Date(sub.current_end * 1000) : null,
+  });
+  return { invoice };
+}
+
+/**
+ * Marks autopay as cancelled and tells the customer how long they still have.
+ * Idempotent: our own cancel call is followed by Razorpay's webhook for it,
+ * and only the first of the two sends the email.
+ */
+async function markAutopayCancelled(email, subscriptionId, by) {
+  let changed = false;
+  const user = await store.updateUser(email, (u) => {
+    if (u.autopay?.subscriptionId !== subscriptionId || u.autopay.status === 'cancelled') return;
+    u.autopay = { ...u.autopay, status: 'cancelled', cancelledAt: new Date().toISOString(), cancelledBy: by };
+    changed = true;
+  });
+
+  if (changed && user) {
+    const mail = autopayCancelledEmail(user, {
+      plan: user.autopay.plan || user.plan,
+      accessUntil: subscriptionState(user).expiresAt,
+    });
+    sendEmail({ to: email, ...mail })
+      .then(r => console.log(`[billing] autopay-cancelled email to ${email}: ${r.sent ? 'sent' : `NOT SENT (${r.reason})`}`))
+      .catch(err => console.error('[billing] autopay-cancelled email failed:', err.message));
+    console.log(`[billing] autopay cancelled for ${email} (${subscriptionId}) by ${by}`);
+  }
+  return { user, changed };
+}
+
+/** Everything Razorpay tells us about a subscription after it is created. */
+async function handleSubscriptionEvent(name, sub, payment) {
+  const record = await redis.get(subscriptionKey(sub.id));
+  const email = String(record?.recruiterEmail || sub.notes?.recruiterEmail || '').toLowerCase();
+  if (!email) return;
+
+  const user = await store.getUser(email);
+  if (!user) return;
+  const plan = (await planForRazorpayPlanId(sub.plan_id)) || record?.plan || sub.notes?.plan;
+  const ours = user.autopay?.subscriptionId === sub.id;
+
+  if (name === 'subscription.charged' && payment && isPlanId(plan)) {
+    if (Number(payment.amount) < PLANS[plan].amount) {
+      console.error(`[billing] autopay charge ${payment.id} for ${email} is below the ${plan} price - ignored`);
+      return;
+    }
+    const result = await applySubscriptionCharge({ email, plan, payment, sub });
+    if (!result.alreadyApplied) console.log(`[billing] autopay charged ${email} for ${plan} (${payment.id})`);
+    return;
+  }
+
+  // Status changes only ever apply to the subscription the account is on, so
+  // a late event for an older, replaced subscription cannot touch it.
+  if (!ours) return;
+
+  if (name === 'subscription.cancelled') {
+    await markAutopayCancelled(email, sub.id, 'razorpay');
+  } else if (name === 'subscription.pending') {
+    // A debit failed and Razorpay is retrying. The extra autopay days keep the
+    // account on meanwhile.
+    await store.updateUser(email, (u) => { u.autopay = { ...u.autopay, status: 'pending', failedAt: new Date().toISOString() }; });
+  } else if (name === 'subscription.halted') {
+    let changed = false;
+    const updated = await store.updateUser(email, (u) => {
+      if (u.autopay.status === 'halted') return;
+      u.autopay = { ...u.autopay, status: 'halted', failedAt: new Date().toISOString() };
+      changed = true;
+    });
+    if (changed) {
+      const mail = autopayFailedEmail(updated, {
+        plan: updated.autopay.plan || updated.plan,
+        accessUntil: subscriptionState(updated).expiresAt,
+      });
+      sendEmail({ to: email, ...mail })
+        .then(r => console.log(`[billing] autopay-failed email to ${email}: ${r.sent ? 'sent' : `NOT SENT (${r.reason})`}`))
+        .catch(err => console.error('[billing] autopay-failed email failed:', err.message));
+    }
+  } else if (name === 'subscription.completed') {
+    await store.updateUser(email, (u) => { u.autopay = { ...u.autopay, status: 'completed' }; });
+  } else if (name === 'subscription.activated' || name === 'subscription.resumed') {
+    await store.updateUser(email, (u) => {
+      if (u.autopay.status !== 'cancelled') u.autopay = { ...u.autopay, status: 'active' };
+    });
+  }
+}
+
+// Start autopay. The first month is charged when the customer approves the
+// mandate in Checkout.
+router.post('/razorpay/subscription', requireAuth, orderLimiter, asyncRoute(async (req, res) => {
+  if (!razorpay) return razorpayUnavailable(res);
+
+  const plan = requireOneOf(req.body.plan, 'plan', PAID_PLANS);
+  const user = await store.getUser(req.user.email);
+  if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
+
+  // Every month after the first is reported ONLY by webhook. Without the
+  // secret those events are rejected, so Razorpay would keep debiting the
+  // customer while this side never extended their plan - and the sweep would
+  // then switch a paying account off. Refuse autopay until it is configured;
+  // the page falls back to a one-time payment.
+  if (!env.razorpayWebhookSecret) {
+    console.warn('[billing] autopay refused: RAZORPAY_WEBHOOK_SECRET is not set');
+    return res.status(409).json({
+      error: 'Autopay is not available right now, so this payment will be a one-time monthly payment.',
+      code: 'AUTOPAY_UNAVAILABLE',
+    });
+  }
+
+  if (autopayLive(user)) {
+    return res.status(409).json({
+      error: 'Autopay is already on for this account. Cancel it from Billing before starting a new one.',
+      code: 'AUTOPAY_ALREADY_ACTIVE',
+    });
+  }
+
+  const verdict = purchaseCheck(user, plan);
+  if (verdict.refusal) return res.status(verdict.refusal.status).json(verdict.refusal.body);
+
+  const definition = PLANS[plan];
+  let sub;
+  try {
+    const planId = await razorpayPlanId(plan);
+    sub = await razorpayCall('subscriptions.create', () => razorpay.subscriptions.create({
+      plan_id: planId,
+      // Monthly for ten years; the customer stops it whenever they like.
+      total_count: 120,
+      quantity: 1,
+      customer_notify: 1,
+      notes: { recruiterEmail: user.email, plan },
+    }));
+  } catch (err) {
+    // A Razorpay account without Subscriptions switched on refuses both calls.
+    // The page then falls back to a one-time payment instead of a dead button.
+    if (err instanceof HttpError && err.status === 400) {
+      throw new HttpError(409,
+        'Autopay is not available right now, so this payment will be a one-time monthly payment.',
+        { code: 'AUTOPAY_UNAVAILABLE' });
+    }
+    throw err;
+  }
+
+  // Who it belongs to and what it buys, so the verify call and the first
+  // webhook can be checked against something the browser cannot edit.
+  await redis.set(subscriptionKey(sub.id), {
+    id: sub.id,
+    plan,
+    recruiterEmail: user.email,
+    createdAt: new Date().toISOString(),
+  }, { ex: 60 * 60 * 24 * 45 });
+
+  res.status(201).json({
+    subscriptionId: sub.id,
+    keyId: env.razorpayKeyId,
+    amount: definition.amount,
+    currency: definition.currency,
+    plan,
+    planName: definition.name,
+    renewal: verdict.renewing,
+    customer: { name: user.name, email: user.email },
+  });
+}));
+
+// The browser's half of the first autopay payment.
+router.post('/razorpay/subscription/verify', requireAuth, orderLimiter, asyncRoute(async (req, res) => {
+  if (!razorpay) return razorpayUnavailable(res);
+
+  const {
+    razorpay_payment_id: paymentId,
+    razorpay_subscription_id: subscriptionId,
+    razorpay_signature: signature,
+  } = req.body;
+  if (!paymentId || !subscriptionId || !signature) {
+    throw badRequest('razorpay_payment_id, razorpay_subscription_id and razorpay_signature are all required.');
+  }
+
+  // Razorpay signs payment_id|subscription_id for subscriptions - the reverse
+  // order of the one-time flow.
+  if (!signatureMatches(`${paymentId}|${subscriptionId}`, signature, env.razorpayKeySecret)) {
+    return res.status(400).json({ error: 'Payment signature is not valid.', code: 'BAD_SIGNATURE' });
+  }
+
+  const record = await redis.get(subscriptionKey(subscriptionId));
+  if (!record) {
+    return res.status(404).json({ error: 'That subscription has expired or does not exist. Start again.' });
+  }
+  if (record.recruiterEmail !== req.user.email) {
+    return res.status(403).json({ error: 'That subscription belongs to a different account.' });
+  }
+
+  const [payment, sub] = await Promise.all([
+    razorpayCall('payments.fetch', () => razorpay.payments.fetch(paymentId)),
+    razorpayCall('subscriptions.fetch', () => razorpay.subscriptions.fetch(subscriptionId)),
+  ]);
+  if (!['captured', 'authorized'].includes(payment.status)) {
+    return res.status(402).json({ error: `Payment is ${payment.status}, not complete.`, code: 'PAYMENT_INCOMPLETE' });
+  }
+  if (Number(payment.amount) < PLANS[record.plan].amount) {
+    return res.status(400).json({ error: 'Payment amount does not match the plan.', code: 'AMOUNT_MISMATCH' });
+  }
+
+  const result = await applySubscriptionCharge({ email: req.user.email, plan: record.plan, payment, sub });
+
+  const fresh = await store.getUser(req.user.email);
+  res.json({
+    ok: true,
+    alreadyApplied: !!result.alreadyApplied,
+    plan: planOf(fresh).id,
+    invoice: result.invoice ? { id: result.invoice.id, amount: result.invoice.amount, currency: result.invoice.currency } : null,
+    subscription: subscriptionSnapshot(fresh),
+    ...usageSnapshot(fresh),
+  });
+}));
+
+// Stop autopay. Future debits stop at once; the period already paid for runs
+// to its end.
+router.post('/autopay/cancel', requireAuth, planChangeLimiter, asyncRoute(async (req, res) => {
+  if (!razorpay) return razorpayUnavailable(res);
+
+  const user = await store.getUser(req.user.email);
+  if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
+
+  const subscriptionId = user.autopay?.subscriptionId;
+  if (!subscriptionId || !autopayLive(user)) {
+    return res.status(409).json({ error: 'Autopay is not on for this account.', code: 'NO_AUTOPAY' });
+  }
+
+  try {
+    await razorpayCall('subscriptions.cancel', () => razorpay.subscriptions.cancel(subscriptionId, false));
+  } catch (err) {
+    // Already cancelled at Razorpay (from the bank or UPI app) - record it.
+    const sub = await razorpay.subscriptions.fetch(subscriptionId).catch(() => null);
+    if (!sub || !['cancelled', 'completed', 'expired'].includes(sub.status)) throw err;
+  }
+
+  const { user: updated } = await markAutopayCancelled(req.user.email, subscriptionId, 'customer');
+  const fresh = updated || await store.getUser(req.user.email);
+  const until = subscriptionState(fresh).expiresAt;
+
+  res.json({
+    ok: true,
+    message: until
+      ? `Autopay cancelled. Nothing more will be charged, and your plan stays active until ${
+        new Date(until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.`
+      : 'Autopay cancelled. Nothing more will be charged.',
+    subscription: subscriptionSnapshot(fresh),
   });
 }));
 
@@ -510,7 +879,11 @@ router.post('/razorpay/webhook', asyncRoute(async (req, res) => {
 
   const payment = event?.payload?.payment?.entity;
 
-  if ((event.event === 'payment.captured' || event.event === 'order.paid') && payment) {
+  // An autopay debit also raises payment.captured, carrying the Razorpay
+  // invoice it paid. Those are applied by subscription.charged below, which
+  // knows the period they pay for - handling them here as well would race it
+  // and record the wrong renewal date.
+  if ((event.event === 'payment.captured' || event.event === 'order.paid') && payment && !payment.invoice_id) {
     const order = await store.getOrder(payment.order_id);
     const email = order?.recruiterEmail || payment.notes?.recruiterEmail;
     const plan = order?.plan || payment.notes?.plan;
@@ -546,14 +919,12 @@ router.post('/razorpay/webhook', asyncRoute(async (req, res) => {
     }
   }
 
-  if (event.event === 'subscription.cancelled' || event.event === 'subscription.halted') {
-    const sub = event?.payload?.subscription?.entity;
-    const user = await store.getUserByRazorpayId(sub?.id || sub?.customer_id);
-    if (user) {
-      await store.applyPlanChange(user.email, {
-        plan: 'free', provider: 'razorpay', reference: sub?.id || null,
-      });
-    }
+  // Autopay. A cancel or a halt no longer drops the plan on the spot: the
+  // customer keeps the period they paid for, and the sweep switches the
+  // account to read-only when it ends.
+  const sub = event?.payload?.subscription?.entity;
+  if (sub?.id && String(event.event || '').startsWith('subscription.')) {
+    await handleSubscriptionEvent(event.event, sub, payment);
   }
 
   res.json({ received: true });
@@ -631,6 +1002,26 @@ router.post('/plan/change', requireAuth, planChangeLimiter, asyncRoute(async (re
     });
   }
 
+  // With autopay on, Razorpay is the one that will charge the next period, so
+  // it has to be told too - otherwise the old plan's price is debited and the
+  // switch lands on an account that paid for something else.
+  if (autopayLive(user) && razorpay) {
+    try {
+      const planId = await razorpayPlanId(target);
+      await razorpayCall('subscriptions.update', () => razorpay.subscriptions.update(
+        user.autopay.subscriptionId,
+        { plan_id: planId, schedule_change_at: 'cycle_end' },
+      ));
+    } catch (err) {
+      console.error(`[billing] autopay plan switch for ${user.email} refused:`, err.message);
+      return res.status(409).json({
+        error: 'Your autopay cannot be moved to another plan automatically - some bank and UPI mandates are '
+          + 'fixed to one amount. Cancel autopay in Billing, and choose the new plan when the current period ends.',
+        code: 'AUTOPAY_PLAN_CHANGE_UNSUPPORTED',
+      });
+    }
+  }
+
   const updated = await store.updateUser(req.user.email, (u) => {
     u.pendingPlanChange = {
       plan: target,
@@ -669,6 +1060,15 @@ router.post('/plan/change/cancel', requireAuth, planChangeLimiter, asyncRoute(as
       error: 'There is no scheduled plan change to cancel.',
       code: 'NO_PENDING_CHANGE',
     });
+  }
+
+  // Undo the matching change queued on the autopay subscription, if any.
+  if (autopayLive(user) && razorpay) {
+    await razorpay.subscriptions.cancelScheduledChanges(user.autopay.subscriptionId)
+      .catch(err => console.error(
+        `[billing] could not cancel the scheduled autopay change for ${user.email}:`,
+        err?.error?.description || err.message,
+      ));
   }
 
   const updated = await store.updateUser(req.user.email, (u) => { u.pendingPlanChange = null; });

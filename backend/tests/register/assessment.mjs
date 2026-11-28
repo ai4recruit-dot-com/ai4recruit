@@ -165,8 +165,9 @@ export function assessmentCases({ store, db }) {
         );
         const has = (re) => re.test(cam);
         return {
+          // Acquisition is requestProctorStream since the microphone joined the camera.
           pass: has(/drawFaceBox/) && has(/head-deviation/) && has(/multiple-faces/)
-            && has(/camera-dark/) && has(/requestCameraStream/),
+            && has(/camera-dark/) && has(/request(Camera|Proctor)Stream/),
           detail: 'face box, head-pose, multiple-faces, darkness and acquisition all present',
         };
       },

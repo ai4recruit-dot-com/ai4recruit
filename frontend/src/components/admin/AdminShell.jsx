@@ -4,7 +4,7 @@ import { getAdmin, getAdminToken, clearAdminAuth, isAdminSignedIn } from '../../
 import { adminAPI } from '../../api.js';
 import {
   LoadingScreen, LogoMark, ListIcon, UsersIcon, CardIcon, MailIcon,
-  LogOutIcon, MenuIcon, XIcon,
+  LogOutIcon, MenuIcon, XIcon, SparkIcon,
 } from '../ui/index.jsx';
 import { brand } from '../../config/brand.js';
 import { useSeo } from '../../lib/seo.js';
@@ -34,6 +34,7 @@ const NAV = [
   { to: '/admin/customers', label: 'Customers', Icon: UsersIcon },
   { to: '/admin/payments', label: 'Payments', Icon: CardIcon },
   { to: '/admin/support', label: 'Support', Icon: MailIcon },
+  { to: '/admin/ai', label: 'AI usage', Icon: SparkIcon },
 ];
 
 let verification = null;
