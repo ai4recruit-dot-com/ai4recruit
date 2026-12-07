@@ -12,10 +12,9 @@ import {
   enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures, requireFeature,
 } from '../middleware/plan.js';
 import { singleFlight } from '../middleware/singleFlight.js';
-import { jdDraftLimiter, generateLimiter, questionRegenLimiter, skillCheckLimiter } from '../middleware/rateLimit.js';
+import { jdDraftLimiter, generateLimiter, questionRegenLimiter } from '../middleware/rateLimit.js';
 import { trialExpiredError } from '../domain/billing/trial.js';
 import { draftFromJobDescription } from '../domain/assessment/jdAutofill.js';
-import { classifySkills, normaliseSkill, MAX_SKILLS_PER_CHECK } from '../domain/assessment/skillCodeability.js';
 import { LlmNotConfiguredError } from '../services/llm.js';
 import { normalizeWindow, windowState } from '../domain/assessment/assessmentWindow.js';
 import {
@@ -36,55 +35,6 @@ const FRONTEND_URL = primaryFrontendUrl;
 
 const router = Router();
 router.use(requireAuth);
-
-/**
- * Refuses a code challenge on a skill that is not about writing code.
- *
- * The form only offers the option where it fits; this is the same rule for
- * anything that calls the API directly. Runs after the plan check, so a plan
- * without code challenges still gets the upgrade message first.
- */
-function requireCodeableSkills(req, res, next) {
-  (async () => {
-    const topics = Array.isArray(req.body?.topics) ? req.body.topics : [];
-    const codeNames = topics
-      .filter(t => t?.type === 'code' && typeof t.name === 'string' && t.name.trim())
-      .map(t => t.name.trim());
-    if (!codeNames.length) return next();
-
-    const verdicts = await classifySkills(codeNames);
-    const refused = codeNames.filter(n => verdicts[normaliseSkill(n)] !== true);
-    if (!refused.length) return next();
-
-    res.status(400).json({
-      error: `${refused.map(n => `"${n}"`).join(', ')} ${refused.length === 1 ? 'is not a programming skill' : 'are not programming skills'}, `
-        + 'so a code challenge does not fit. Make it multiple-choice instead.',
-      code: 'SKILL_NOT_CODEABLE',
-      skills: refused,
-    });
-  })().catch(next);
-}
-
-/**
- * Which of these skills can have a code challenge, so the form shows the
- * option only for those. { skills: string[] } -> { codeable: { [name]: bool } }
- * keyed by the names as sent.
- */
-router.post('/skills/codeable', skillCheckLimiter, async (req, res) => {
-  const names = (Array.isArray(req.body?.skills) ? req.body.skills : [])
-    .filter(n => typeof n === 'string' && n.trim())
-    .map(n => n.trim().slice(0, 60))
-    .slice(0, MAX_SKILLS_PER_CHECK);
-  if (!names.length) return res.json({ codeable: {} });
-
-  try {
-    const verdicts = await classifySkills(names);
-    res.json({ codeable: Object.fromEntries(names.map(n => [n, verdicts[normaliseSkill(n)] === true])) });
-  } catch (err) {
-    console.error('[skills/codeable]', err);
-    res.status(502).json({ error: 'Could not check those skills right now.' });
-  }
-});
 
 router.get('/', async (req, res) => {
   try {
@@ -405,7 +355,6 @@ router.post(
       + 'It takes up to a minute - wait for it to finish before starting another.',
   }),
   requireTopicFeatures,
-  requireCodeableSkills,
   enforceAssessmentQuota,
   async (req, res) => {
   const parsed = parseAssessmentInput(req.body, req.account);
@@ -644,7 +593,6 @@ router.post(
       + 'It takes up to a minute - wait for it to finish before starting another.',
   }),
   requireTopicFeatures,
-  requireCodeableSkills,
   async (req, res) => {
     try {
       const account = req.account || await store.getUser(req.user.email);
@@ -896,7 +844,6 @@ router.post(
     }
   },
   requireTopicFeatures,
-  requireCodeableSkills,
   enforceAssessmentQuota,
   async (req, res) => {
     try {
@@ -1047,7 +994,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-router.post('/:id/topics', requireCodeableSkills, async (req, res) => {
+router.post('/:id/topics', async (req, res) => {
   try {
     const assessment = await store.getAssessment(req.params.id);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });

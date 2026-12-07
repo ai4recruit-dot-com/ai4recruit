@@ -274,10 +274,7 @@ candidate with a fairness report and an exportable AI disclosure document.
 browser, then see the score and explanations.
 
 Topics are either **MCQ** (generated per assessment) or **code challenges** (drawn from a curated
-bank and executed against test cases). A code challenge is only offered for programming skills:
-word lists settle the obvious ones (Python, SQL → yes; CRM, marketing, finance → no), the AI
-decides the rest once (cached in Redis under `skill:codeable`), and the API refuses a code
-challenge on any other skill (`SKILL_NOT_CODEABLE`).
+bank and executed against test cases).
 
 ### Inviting from a spreadsheet
 

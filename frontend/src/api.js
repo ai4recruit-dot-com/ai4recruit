@@ -156,9 +156,6 @@ export const recruiterAPI = {
    */
   draftFromJd: (jobDescription, position) =>
     api.post('/recruiter/assessments/draft-from-jd', { jobDescription, position }).then(r => r.data),
-  // Which skills can have a code challenge: { codeable: { [name]: boolean } }.
-  skillsCodeable: (skills) =>
-    api.post('/recruiter/assessments/skills/codeable', { skills }).then(r => r.data),
   // Generate → review → publish. Generation can take a few minutes with a
   // slower model, so these calls get a longer timeout than the default.
   aiProviders: () => api.get('/recruiter/assessments/ai-providers').then(r => r.data),

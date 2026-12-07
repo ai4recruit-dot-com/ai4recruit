@@ -198,18 +198,6 @@ export const jdDraftLimiter = rateLimit({
  * that a loop cannot run up the AI bill. Whole-paper generation and
  * regeneration use generateLimiter above.
  */
-/**
- * Asking whether skills can have a code challenge, as the recruiter types them.
- * Most answers come from word lists or the cache; the rest is one small model
- * call per batch.
- */
-export const skillCheckLimiter = rateLimit({
-  name: 'skill-check',
-  max: 150,
-  windowSeconds: 60 * 60,
-  keyFn: (req) => req.user?.email || clientIp(req),
-});
-
 export const questionRegenLimiter = rateLimit({
   name: 'question-regen',
   max: 80,
