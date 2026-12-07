@@ -78,7 +78,6 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
   const count = Number(skill.count) || 0;
   const matches = sum === count;
   const remaining = count - sum;
-  const named = skill.name.trim().length >= 2;
   const offerCode = isCode || skill.codeable === true;
 
   function setType(type) {
@@ -137,11 +136,6 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
             >
               Code Challenge
             </button>
-          )}
-          {named && !isCode && skill.codeable === false && (
-            <span className="text-[11px] text-ink-400">
-              Not a programming skill, so no code challenge
-            </span>
           )}
         </div>
 
