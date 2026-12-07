@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { recruiterAPI } from '../../api.js';
 import QuestionReview from '../../components/recruiter/QuestionReview.jsx';
@@ -67,19 +67,31 @@ function yearLabel(y) {
 // question count, then how many of those are easy / medium / hard - the three
 // must add up to the count (validated live below). Code skills draw from the
 // curated challenge bank instead.
+//
+// `skill.codeable` says whether a code challenge fits the skill: true for
+// programming skills, false for the rest ("CRM", "Marketing"), undefined while
+// it has not been checked yet. The Code Challenge option is only offered when
+// it is true.
 function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
   const isCode = skill.type === 'code';
   const sum = diffSum(skill.difficulty);
   const count = Number(skill.count) || 0;
   const matches = sum === count;
   const remaining = count - sum;
+  const named = skill.name.trim().length >= 2;
+  const offerCode = isCode || skill.codeable === true;
 
   function setType(type) {
-    // Swap to a fresh skill of the chosen type, keeping whatever name was typed.
+    // Swap to a fresh skill of the chosen type, keeping the name and what is
+    // known about it.
     const base = type === 'code' ? newCodeSkill() : newMcqSkill();
-    onChange(index, { ...base, name: skill.name });
+    onChange(index, { ...base, name: skill.name, codeable: skill.codeable });
   }
-  const setField = (field, value) => onChange(index, { ...skill, [field]: value });
+  // A new name has to be checked again before a code challenge is offered.
+  const setField = (field, value) => onChange(
+    index,
+    field === 'name' ? { ...skill, name: value, codeable: undefined } : { ...skill, [field]: value },
+  );
   const setDiff = (level, value) =>
     onChange(index, { ...skill, difficulty: { ...skill.difficulty, [level]: Math.max(0, Number(value) || 0) } });
 
@@ -104,8 +116,8 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
         {index + 1}
       </div>
       <div className="flex-1 space-y-3">
-        {/* Type toggle */}
-        <div className="flex gap-2">
+        {/* Type toggle. Code Challenge only for programming skills. */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setType('mcq')}
@@ -115,15 +127,22 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
           >
             MCQ
           </button>
-          <button
-            type="button"
-            onClick={() => setType('code')}
-            className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-              isCode ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-ink-600 border-ink-200 hover:border-violet-200'
-            }`}
-          >
-            Code Challenge
-          </button>
+          {offerCode && (
+            <button
+              type="button"
+              onClick={() => setType('code')}
+              className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
+                isCode ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-ink-600 border-ink-200 hover:border-violet-200'
+              }`}
+            >
+              Code Challenge
+            </button>
+          )}
+          {named && !isCode && skill.codeable === false && (
+            <span className="text-[11px] text-ink-400">
+              Not a programming skill, so no code challenge
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -331,6 +350,52 @@ export default function CreateAssessment() {
   const mcqTotal = skills.reduce((s, k) => (k.type === 'code' ? s : s + (Number(k.count) || 0)), 0);
   const codeTotal = skills.reduce((s, k) => (k.type === 'code' ? s + (Number(k.challengeCount) || 0) : s), 0);
 
+  // Whether each skill can have a code challenge. Checked a moment after the
+  // recruiter stops typing; answers are remembered for the visit so retyping
+  // a name costs nothing.
+  const codeableSeen = useRef(new Map());
+  const unchecked = skills
+    .filter(k => k.name.trim().length >= 2 && k.codeable === undefined)
+    .map(k => k.name.trim());
+  const uncheckedKey = [...new Set(unchecked.map(n => n.toLowerCase()))].sort().join('|');
+
+  useEffect(() => {
+    if (!uncheckedKey) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const verdicts = {};
+      const ask = [];
+      for (const name of new Set(unchecked)) {
+        const seen = codeableSeen.current.get(name.toLowerCase());
+        if (seen === undefined) ask.push(name);
+        else verdicts[name.toLowerCase()] = seen;
+      }
+      if (ask.length) {
+        try {
+          const { codeable } = await recruiterAPI.skillsCodeable(ask);
+          for (const [name, value] of Object.entries(codeable || {})) {
+            codeableSeen.current.set(name.toLowerCase(), value);
+            verdicts[name.toLowerCase()] = value;
+          }
+        } catch {
+          // Unknown stays "no code challenge" for now; editing the name asks again.
+          for (const name of ask) verdicts[name.toLowerCase()] = false;
+        }
+      }
+      if (cancelled) return;
+      setSkills(prev => prev.map((k) => {
+        const value = verdicts[k.name.trim().toLowerCase()];
+        if (k.codeable !== undefined || value === undefined) return k;
+        // A code challenge that turns out not to fit goes back to MCQ.
+        if (!value && k.type === 'code') return { ...newMcqSkill(), name: k.name, codeable: false };
+        return { ...k, codeable: value };
+      }));
+    }, 600);
+    return () => { cancelled = true; clearTimeout(timer); };
+    // `unchecked` is captured with the key it produced.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uncheckedKey]);
+
   const updateSkill = (idx, next) => setSkills(prev => prev.map((k, i) => (i === idx ? next : k)));
   const addSkill = () => setSkills(prev => [...prev, newMcqSkill()]);
   const removeSkill = idx => setSkills(prev => prev.filter((_, i) => i !== idx));
@@ -430,7 +495,13 @@ export default function CreateAssessment() {
           timePerQuestion: s.timePerQuestion,
           count: s.questionCount,
           difficulty: s.difficulty,
+          // The description was read with the skill, so whether a code
+          // challenge fits comes back with it.
+          codeable: typeof s.codeable === 'boolean' ? s.codeable : undefined,
         }));
+        for (const s of suggested) {
+          if (typeof s.codeable === 'boolean') codeableSeen.current.set(s.name.trim().toLowerCase(), s.codeable);
+        }
         // Anything the recruiter had already named wins; a suggestion for the
         // same skill is dropped rather than duplicated.
         setSkills((prev) => {
@@ -492,6 +563,9 @@ export default function CreateAssessment() {
     for (const k of filledSkills) {
       const who = k.name.trim();
       if (k.type === 'code') {
+        if (k.codeable === false) {
+          return setError(`${who} is not a programming skill, so it cannot have a code challenge. Make it MCQ.`);
+        }
         if (!k.challengeCount || k.challengeCount < 1) return setError(`${who}: choose at least 1 challenge`);
         continue;
       }

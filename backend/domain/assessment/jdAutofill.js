@@ -15,6 +15,7 @@
 // was - this only proposes what to put in the form.
 
 import { chat, parseJsonResponse, isLlmConfigured, LlmNotConfiguredError } from '../../services/llm.js';
+import { keywordVerdict, normaliseSkill, rememberVerdicts } from './skillCodeability.js';
 
 /** The same ceiling the create route stores, so a draft cannot exceed it. */
 export const JD_MAX_CHARS = 12_000;
@@ -48,7 +49,7 @@ function systemPrompt() {
     '  "skills": [',
     '    { "name": "React", "questionCount": 8, "easy": 2, "medium": 4, "hard": 2,',
     '      "timePerQuestion": 60, "focusArea": "hooks, state management, rendering",',
-    '      "reason": "named as a core requirement" }',
+    '      "reason": "named as a core requirement", "codeable": true }',
     '  ],',
     '  "summary": "one sentence on what this role is",',
     '  "inferred": ["yearsOfExperience"]',
@@ -70,6 +71,12 @@ function systemPrompt() {
     '- "inferred" lists the field names you had to guess because the description',
     '  did not state them. Be honest here; it is shown to the recruiter.',
     '- Never invent a technology the description does not mention.',
+    '- "codeable" is true only when the skill can be tested with a hands-on coding',
+    '  exercise whose answer is a program or query run against test cases:',
+    '  programming languages, frameworks, SQL and databases, data structures and',
+    '  algorithms, scripting. It is false for business, sales, marketing, finance,',
+    '  management, leadership, operations, communication, compliance, HR, design',
+    '  and tools used without writing code.',
   ].join('\n');
 }
 
@@ -167,6 +174,11 @@ export function normalizeDraft(raw, { fallbackPosition = '' } = {}) {
           )
         : defaultSplit(questionCount, level);
 
+      // Whether the form offers a code challenge for this skill. The word lists
+      // overrule the model where they are sure ("Marketing" is never codeable,
+      // "Python" always is); the model decides the rest.
+      const listed = keywordVerdict(name);
+
       return {
         name,
         type: 'mcq',
@@ -175,6 +187,7 @@ export function normalizeDraft(raw, { fallbackPosition = '' } = {}) {
         difficulty: split,
         focusArea: cleanText(s?.focusArea, 200) || null,
         reason: cleanText(s?.reason, 160) || null,
+        codeable: listed ?? (s?.codeable === true),
       };
     })
     .filter(Boolean)
@@ -237,5 +250,15 @@ export async function draftFromJobDescription(jobDescription, { position = '' } 
     // "llama-3.3-70b-versatile". The question generator names none either.
   });
 
-  return normalizeDraft(parseJsonResponse(raw, 'object'), { fallbackPosition: position });
+  const draft = normalizeDraft(parseJsonResponse(raw, 'object'), { fallbackPosition: position });
+
+  // Keep the model's call on the skills the word lists left open, so checking
+  // the same skill again (when the assessment is created) needs no AI call.
+  const decided = {};
+  for (const s of draft.skills) {
+    if (keywordVerdict(s.name) === null) decided[normaliseSkill(s.name)] = s.codeable;
+  }
+  await rememberVerdicts(decided);
+
+  return draft;
 }
