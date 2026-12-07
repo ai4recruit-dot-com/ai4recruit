@@ -39,14 +39,6 @@ function newCodeSkill() {
 
 const diffSum = d => (Number(d?.easy) || 0) + (Number(d?.medium) || 0) + (Number(d?.hard) || 0);
 
-// Split a total into easy/medium/hard ~30/40/30 so it always sums exactly.
-function balanced(count) {
-  const c = Math.max(0, Number(count) || 0);
-  const easy = Math.round(c * 0.3);
-  const hard = Math.round(c * 0.3);
-  return { easy, medium: Math.max(0, c - easy - hard), hard };
-}
-
 const JD_MAX_CHARS = 12000;
 
 // Extract text from a PDF in the browser. pdfjs is loaded lazily so it only
@@ -311,13 +303,14 @@ export default function CreateAssessment() {
     return '';
   })();
 
-  // Job description (optional). When a PDF is uploaded, the AI generates a block
-  // of role-based questions from it, and also uses it to steer the skill questions.
+  // Job description (optional). When a PDF is uploaded it is read into the form
+  // (title, seniority, suggested skills) and sent along so it steers the skill
+  // questions. It is not a separate block of questions: the suggested skills
+  // already cover the role.
   const [jobDescription, setJobDescription] = useState('');
   const [jdFileName, setJdFileName] = useState('');
   const [jdParsing, setJdParsing] = useState(false);
   const [jdError, setJdError] = useState('');
-  const [jdBlock, setJdBlock] = useState({ count: 10, timePerQuestion: 60, difficulty: { easy: 3, medium: 4, hard: 3 } });
   const [jdPasteMode, setJdPasteMode] = useState(false);
   const [jdPasteText, setJdPasteText] = useState('');
   // The draft the JD was read into: what was filled in, what had to be guessed,
@@ -334,12 +327,8 @@ export default function CreateAssessment() {
   const { readOnly } = useAccountStatus();
 
   const hasJd = !!jobDescription;
-  const jdCount = hasJd ? (Number(jdBlock.count) || 0) : 0;
-  const jdSum = diffSum(jdBlock.difficulty);
-  const jdMatches = jdSum === jdCount;
 
-  const mcqTotal =
-    jdCount + skills.reduce((s, k) => (k.type === 'code' ? s : s + (Number(k.count) || 0)), 0);
+  const mcqTotal = skills.reduce((s, k) => (k.type === 'code' ? s : s + (Number(k.count) || 0)), 0);
   const codeTotal = skills.reduce((s, k) => (k.type === 'code' ? s + (Number(k.challengeCount) || 0) : s), 0);
 
   const updateSkill = (idx, next) => setSkills(prev => prev.map((k, i) => (i === idx ? next : k)));
@@ -365,8 +354,8 @@ export default function CreateAssessment() {
         const jd = clean.slice(0, JD_MAX_CHARS);
         setJobDescription(jd);
         setJdFileName(file.name);
-        // A JD is a valid source on its own - drop any untouched blank skill row
-        // so the recruiter isn't forced to name a skill they don't need.
+        // The description suggests the skills - drop an untouched blank row so
+        // the suggestions are not followed by an empty one.
         setSkills(prev => prev.filter(k => k.name.trim()));
         autofillFrom(jd);
       }
@@ -464,15 +453,12 @@ export default function CreateAssessment() {
       );
       if (data?.draft) setDraft(data.draft);
     } finally {
+      // Questions come from skills only, so never leave the list empty - a
+      // failed read or a description with no suggestions gets a blank row to
+      // fill in.
+      setSkills(prev => (prev.length === 0 ? [newMcqSkill()] : prev));
       setDrafting(false);
     }
-  }
-  function setJdCount(v) {
-    const count = Math.max(0, Number(v) || 0);
-    setJdBlock(b => ({ ...b, count, difficulty: balanced(count) }));
-  }
-  function setJdDiff(level, v) {
-    setJdBlock(b => ({ ...b, difficulty: { ...b.difficulty, [level]: Math.max(0, Number(v) || 0) } }));
   }
 
   async function handleSubmit(e) {
@@ -490,19 +476,16 @@ export default function CreateAssessment() {
     if (!position.trim()) return setError('Please enter a position title');
     if (windowProblem) return setError(windowProblem);
 
-    // Blank skill rows are "not added" - a JD on its own is a valid source.
+    // Blank skill rows are "not added". Every question comes from a skill; the
+    // job description, when there is one, steers them rather than adding its own.
     const filledSkills = skills.filter(k => k.name.trim());
 
-    if (!hasJd && filledSkills.length === 0) {
-      return setError('Add at least one skill, or upload a job description.');
-    }
-
-    // Validate the job-description question block.
-    if (hasJd) {
-      if (jdCount < 1) return setError('Set at least 1 question for the job description, or remove the PDF.');
-      if (jdSum !== jdCount) {
-        return setError(`Job description: easy + medium + hard (${jdSum}) must equal the question count (${jdCount}).`);
-      }
+    if (filledSkills.length === 0) {
+      return setError(
+        hasJd
+          ? 'Add at least one skill to assess - name one below, or press "Read it again" to have the description suggest them.'
+          : 'Add at least one skill, or upload a job description to have the skills suggested.'
+      );
     }
 
     // Each named MCQ skill's easy + medium + hard must equal its question count.
@@ -523,16 +506,6 @@ export default function CreateAssessment() {
     setLoading(true);
     try {
       const topics = [];
-      if (hasJd) {
-        topics.push({
-          // Shown to the recruiter in results - use the job title, not a generic label.
-          name: position.trim(),
-          type: 'mcq',
-          fromJobDescription: true,
-          timePerQuestion: jdBlock.timePerQuestion,
-          difficulty: { ...jdBlock.difficulty },
-        });
-      }
       topics.push(
         ...filledSkills.map(k =>
           k.type === 'code'
@@ -775,50 +748,6 @@ export default function CreateAssessment() {
                     </button>
                   </div>
                 )}
-
-                <div className="p-4 bg-ink-50 rounded-lg border border-ink-200 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="label">Questions from the job description</label>
-                      <input type="number" min="1" max="60" value={jdBlock.count} onChange={e => setJdCount(e.target.value)} className="input" />
-                    </div>
-                    <div>
-                      <label className="label">Time per Question</label>
-                      <select
-                        value={jdBlock.timePerQuestion}
-                        onChange={e => setJdBlock(b => ({ ...b, timePerQuestion: Number(e.target.value) }))}
-                        className="input"
-                      >
-                        {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="label">Difficulty breakdown</label>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      {['easy', 'medium', 'hard'].map(level => (
-                        <div key={level}>
-                          <span className="block text-[11px] text-ink-500 capitalize mb-1">{level}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="60"
-                            value={jdBlock.difficulty[level]}
-                            onChange={e => setJdDiff(level, e.target.value)}
-                            className="input py-1.5"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                    <p className={`text-xs mt-1.5 ${jdMatches ? 'text-pass-600' : jdCount - jdSum > 0 ? 'text-warn-600' : 'text-fail-600'}`}>
-                      {jdMatches
-                        ? `✓ ${jdSum} of ${jdCount} question${jdCount !== 1 ? 's' : ''} assigned`
-                        : jdCount - jdSum > 0
-                          ? `${jdSum} of ${jdCount} assigned - ${jdCount - jdSum} left to distribute`
-                          : `${jdSum} assigned - ${jdSum - jdCount} over the ${jdCount} you set`}
-                    </p>
-                  </div>
-                </div>
               </div>
             )}
             {jdError && <p className="text-sm text-fail-600 mt-2">{jdError}</p>}
@@ -868,7 +797,11 @@ export default function CreateAssessment() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="font-semibold text-ink-900">Skills to Assess</h2>
-                {hasJd && <p className="text-xs text-ink-500 mt-0.5">Optional - you already have a job description.</p>}
+                {hasJd && (
+                  <p className="text-xs text-ink-500 mt-0.5">
+                    Suggested from the job description - change, remove or add any. The description also shapes these questions.
+                  </p>
+                )}
               </div>
               <span className="text-sm text-ink-500">{summary}</span>
             </div>
@@ -881,7 +814,7 @@ export default function CreateAssessment() {
                     index={i}
                     onChange={updateSkill}
                     onRemove={removeSkill}
-                    canRemove={skills.length > 1 || hasJd}
+                    canRemove={skills.length > 1}
                   />
                 ))}
               </div>
@@ -1102,7 +1035,7 @@ export default function CreateAssessment() {
               </p>
               <p className="text-sm text-ink-500 mt-1">
                 Creating {mcqTotal} question{mcqTotal !== 1 ? 's' : ''}
-                {hasJd ? ' (including from the job description)' : ''}. You will review them next.
+                {hasJd ? ', shaped by the job description' : ''}. You will review them next.
               </p>
             </div>
           )}
