@@ -7,7 +7,7 @@ import ProctorCam from '../../components/candidate/ProctorCam.jsx';
 import { candidateAPI } from '../../api.js';
 import { AlertIcon, ArrowRightIcon, CheckIcon, Spinner } from '../../components/ui/index.jsx';
 import { brand } from '../../config/brand.js';
-import { formatRole, pluralize } from '../../lib/assessmentInfo.js';
+import { formatRole, pluralize, topicRoute } from '../../lib/assessmentInfo.js';
 
 const PHASE = { LOADING: 'loading', CHALLENGE: 'challenge', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
 
@@ -81,9 +81,9 @@ export default function TakeCodeChallenge() {
 
   useEffect(() => {
     if (!sessionId || !assessment) { navigate('/'); return; }
-    // Find first code-challenge topic
+    // The topic handed over by the previous page, else the first coding one.
     const firstCodeIdx = assessment.topics.findIndex(t => t.type === 'code');
-    const startIdx = firstCodeIdx >= 0 ? firstCodeIdx : 0;
+    const startIdx = Number.isInteger(state?.topicIndex) ? state.topicIndex : (firstCodeIdx >= 0 ? firstCodeIdx : 0);
     loadTopic(startIdx);
   }, []);
 
@@ -151,16 +151,13 @@ export default function TakeCodeChallenge() {
 
   function handleContinue() {
     const nextIdx = topicIndex + 1;
-    const codeTopic = assessment.topics.slice(nextIdx).findIndex(t => t.type === 'code');
-    if (nextIdx < assessment.topics.length) {
-      if (codeTopic >= 0) {
-        loadTopic(nextIdx + codeTopic);
-      } else {
-        // No more code topics - go back to MCQ flow or final
-        sessionStorage.removeItem(`session_${id}`);
-        sessionStorage.removeItem(`assessment_${id}`);
-        setPhase(PHASE.FINAL);
-      }
+    const next = assessment.topics[nextIdx];
+    if (next) {
+      // The next topic in order, on whichever page runs its type. Skipping
+      // ahead to the next coding topic left any MCQ topic after this one
+      // unanswered, and the server refuses topics out of order anyway.
+      if (next.type === 'code') loadTopic(nextIdx);
+      else navigate(topicRoute(id, next), { replace: true, state: { sessionId, assessment, topicIndex: nextIdx } });
     } else {
       sessionStorage.removeItem(`session_${id}`);
       sessionStorage.removeItem(`assessment_${id}`);

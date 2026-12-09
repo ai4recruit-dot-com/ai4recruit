@@ -13,13 +13,28 @@ import { runCode } from '../services/codeRunner.js';
 import { scoreCode } from '../services/codeScorer.js';
 import { sendEmail, emailShell, mailerConfigured } from '../services/mailer.js';
 import { signCandidateToken, requireCandidate } from '../middleware/auth.js';
-import { otpRequestLimiter, otpVerifyLimiter, runCodeLimiter } from '../middleware/rateLimit.js';
+import {
+  otpRequestLimiter, otpVerifyLimiter, runCodeLimiter, answerImageLimiter,
+} from '../middleware/rateLimit.js';
+import { POINTS_PER_ANSWER } from '../domain/assessment/competency.js';
+import { gradeInBackground, topicItems } from '../services/answerGrading.js';
 import { env, isProd } from '../config/env.js';
 import { escapeHtml } from '../shared/validate.js';
 
 const router = Router();
 
 const OTP_TTL_SECONDS = 600;
+
+// Case-study answers: how much may be written, and how many photos attached.
+const MAX_ANSWER_CHARS = 12000;
+const MAX_IMAGES_PER_CASE = 3;
+// A data URL. The page shrinks photos before sending, so a real one is a few
+// hundred KB; this is the ceiling, well inside the 2 MB body limit.
+const MAX_IMAGE_CHARS = 1_600_000;
+const IMAGE_DATA_URL = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const cleanAnswer = (v) => (typeof v === 'string' ? v.replace(/\u0000/g, '').trim().slice(0, MAX_ANSWER_CHARS) : '');
 const MAX_OTP_ATTEMPTS = 5;
 
 /**
@@ -206,7 +221,9 @@ router.get('/:id', async (req, res) => {
         name: t.name,
         type: t.type || 'mcq',
         timePerQuestion: t.timePerQuestion,
-        questionCount: Array.isArray(t.questionSets)
+        questionCount: Array.isArray(t.caseSets)
+          ? (t.caseSets[0]?.length || 0)
+          : Array.isArray(t.questionSets)
           ? (t.questionSets[0]?.length || 0)
           : Array.isArray(t.challengeSets)
             ? (t.challengeSets[0]?.length || 0)
@@ -571,6 +588,33 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
       });
     }
 
+    if (topic.type === 'case') {
+      return res.json({
+        topicName: topic.name,
+        topicIndex: idx,
+        type: 'case',
+        timeLimit: topic.timeLimit || 30 * 60,
+        maxImages: MAX_IMAGES_PER_CASE,
+        // The scenario and tasks only; the rubric and model answer stay here.
+        cases: topicItems(topic, setIdx, 'caseSets').map(c => ({
+          id: c.id,
+          title: c.title,
+          scenario: c.scenario,
+          tasks: c.tasks || [],
+        })),
+      });
+    }
+
+    if (topic.type === 'written') {
+      return res.json({
+        topicName: topic.name,
+        topicIndex: idx,
+        type: 'written',
+        timePerQuestion: topic.timePerQuestion,
+        questions: topicQuestions(topic, setIdx).map(q => ({ id: q.id, question: q.question, kind: q.kind || null })),
+      });
+    }
+
     // MCQ (default)
     res.json({
       topicName: topic.name,
@@ -634,7 +678,52 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/run', requireCandidate,
   }
 });
 
-// POST submit - handles both MCQ and code-challenge
+// POST a photo for a case-study answer: a hand-drawn plan, a diagram. Stored on
+// its own and referenced by id when the topic is submitted.
+router.post('/:id/sessions/:sessionId/topics/:topicIndex/images', requireCandidate, answerImageLimiter, async (req, res) => {
+  try {
+    const { id, sessionId, topicIndex } = req.params;
+    const assessment = await store.getAssessment(id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    const session = await store.getSession(id, sessionId);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const shut = await enforceWindow(assessment, session);
+    if (shut) return res.status(shut.status).json(shut.body);
+
+    const idx = parseInt(topicIndex, 10);
+    const gate = topicAccessError(assessment, session, idx);
+    if (gate) {
+      const { status, ...body } = gate;
+      return res.status(status).json(body);
+    }
+    if (assessment.topics[idx]?.type !== 'case') {
+      return res.status(400).json({ error: 'Photos can only be attached to a case study.' });
+    }
+
+    const image = typeof req.body?.image === 'string' ? req.body.image : '';
+    if (!IMAGE_DATA_URL.test(image)) {
+      return res.status(400).json({ error: 'Attach a JPEG, PNG or WebP photo.' });
+    }
+    if (image.length > MAX_IMAGE_CHARS) {
+      return res.status(413).json({ error: 'That photo is too large. Try a smaller one.' });
+    }
+
+    const imageId = uuidv4();
+    await store.saveAnswerImage(id, imageId, {
+      dataUrl: image,
+      sessionId,
+      topicIndex: idx,
+      at: new Date().toISOString(),
+    });
+    res.status(201).json({ imageId });
+  } catch (err) {
+    console.error('[answer image]', err);
+    res.status(500).json({ error: 'Could not save the photo' });
+  }
+});
+
+// POST submit - handles MCQ, code challenges, case studies and written answers
 router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandidate, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;
@@ -671,6 +760,82 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandida
     const setQuestions = topicQuestions(topic, setIdx);
 
     let topicResult;
+
+    // ── Case study / written answers ──
+    // Saved now and marked by the AI in the background, so the candidate goes
+    // straight on to the next topic instead of waiting on a model.
+    if (topic.type === 'case' || topic.type === 'written') {
+      const defs = topic.type === 'case' ? topicItems(topic, setIdx, 'caseSets') : setQuestions;
+      const { answers } = req.body;
+      if (!Array.isArray(answers) || answers.length !== defs.length) {
+        return res.status(400).json({ error: 'answers must match the number of questions' });
+      }
+
+      let stored;
+      if (topic.type === 'written') {
+        stored = defs.map((q, i) => ({
+          questionId: q.id,
+          question: q.question,
+          kind: q.kind || null,
+          answer: cleanAnswer(answers[i]?.text ?? answers[i]),
+          score: null,
+          feedback: '',
+        }));
+      } else {
+        stored = [];
+        for (let i = 0; i < defs.length; i += 1) {
+          const wanted = (Array.isArray(answers[i]?.imageIds) ? answers[i].imageIds : [])
+            .filter(x => UUID.test(String(x)))
+            .slice(0, MAX_IMAGES_PER_CASE);
+          // Only photos this attempt actually uploaded.
+          // eslint-disable-next-line no-await-in-loop
+          const records = await Promise.all(wanted.map(imageId => store.getAnswerImage(id, imageId)));
+          stored.push({
+            caseId: defs[i].id,
+            title: defs[i].title,
+            answer: cleanAnswer(answers[i]?.text),
+            imageIds: wanted.filter((_, n) => records[n]?.sessionId === sessionId),
+            score: null,
+            criteria: [],
+            feedback: '',
+          });
+        }
+      }
+
+      const total = defs.length * POINTS_PER_ANSWER;
+      const late = lateness(session.topicStartedAt?.[idx], topicAllowanceSeconds(topic, defs.length));
+      topicResult = {
+        topicIndex: idx,
+        topicName: topic.name,
+        type: topic.type,
+        setIndex: setIdx,
+        score: 0,
+        total,
+        answers: stored,
+        grading: { status: 'pending', queuedAt: new Date().toISOString() },
+        ...(late ? { timeOverrun: late } : {}),
+        submittedAt: new Date().toISOString(),
+      };
+
+      await store.updateSession(id, sessionId, (s) => {
+        s.topicResults.push(topicResult);
+        s.totalPossible += total;
+        if (s.topicResults.length === assessment.topics.length) {
+          s.status = 'completed';
+          s.completedAt = new Date().toISOString();
+        }
+        if (late) {
+          if (!s.proctoring) s.proctoring = { enabled: false, snapshots: [], events: [], tabSwitches: 0 };
+          s.proctoring.events = [
+            ...(s.proctoring.events || []),
+            { at: new Date().toISOString(), type: 'time-overrun' },
+          ].slice(-300);
+        }
+      });
+
+      gradeInBackground(id, sessionId, idx);
+      return res.json({ received: true });
+    }
 
     // ── Code-challenge submit ──
     if (topic.type === 'code') {

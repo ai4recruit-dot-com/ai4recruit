@@ -204,3 +204,23 @@ export const questionRegenLimiter = rateLimit({
   windowSeconds: 60 * 60,
   keyFn: (req) => req.user?.email || clientIp(req),
 });
+
+/**
+ * Photos a candidate attaches to case-study answers. Per session, because
+ * that is the thing being protected from a loop: a real answer needs a few
+ * photos, not hundreds.
+ */
+export const answerImageLimiter = rateLimit({
+  name: 'answer-image',
+  max: 30,
+  windowSeconds: 60 * 60,
+  keyFn: (req) => req.params?.sessionId || clientIp(req),
+});
+
+/** Re-marking written answers with the AI - one model call per press. */
+export const regradeLimiter = rateLimit({
+  name: 'regrade',
+  max: 60,
+  windowSeconds: 60 * 60,
+  keyFn: (req) => req.user?.email || clientIp(req),
+});

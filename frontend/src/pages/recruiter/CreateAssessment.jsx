@@ -28,6 +28,22 @@ const CODE_TIME_OPTIONS = [
   { label: '60 minutes', value: 3600 },
 ];
 
+const CASE_TIME_OPTIONS = [
+  { label: '15 minutes', value: 900 },
+  { label: '30 minutes', value: 1800 },
+  { label: '45 minutes', value: 2700 },
+  { label: '60 minutes', value: 3600 },
+  { label: '90 minutes', value: 5400 },
+];
+
+const WRITTEN_TIME_OPTIONS = [
+  { label: '2 minutes', value: 120 },
+  { label: '3 minutes', value: 180 },
+  { label: '5 minutes', value: 300 },
+  { label: '8 minutes', value: 480 },
+  { label: '10 minutes', value: 600 },
+];
+
 const MAX_YEARS = 40;
 
 function newMcqSkill() {
@@ -35,6 +51,12 @@ function newMcqSkill() {
 }
 function newCodeSkill() {
   return { type: 'code', name: '', timeLimit: 2700, challengeCount: 3 };
+}
+function newCaseSkill() {
+  return { type: 'case', name: '', focusArea: '', timeLimit: 1800, caseCount: 1 };
+}
+function newWrittenSkill() {
+  return { type: 'written', name: '', focusArea: '', timePerQuestion: 300, questionCount: 3 };
 }
 
 const diffSum = d => (Number(d?.easy) || 0) + (Number(d?.medium) || 0) + (Number(d?.hard) || 0);
@@ -63,29 +85,66 @@ function yearLabel(y) {
   return `${y} year${y === 1 ? '' : 's'}`;
 }
 
-// One skill = one topic sent to the backend. For MCQ skills the recruiter sets a
-// question count, then how many of those are easy / medium / hard - the three
-// must add up to the count (validated live below). Code skills draw from the
-// curated challenge bank instead.
-function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
-  const isCode = skill.type === 'code';
+// One skill = one competency = one topic sent to the backend. The recruiter
+// picks how it is tested - MCQ, a coding challenge, a case study, or written
+// answers ("Assess") - and how much of the final score it carries.
+const TEST_TYPES = [
+  { id: 'mcq', label: 'MCQ', on: 'bg-cobalt-600 text-white border-cobalt-600', hover: 'hover:border-cobalt-200' },
+  { id: 'code', label: 'Code Challenge', on: 'bg-violet-600 text-white border-violet-600', hover: 'hover:border-violet-200' },
+  { id: 'case', label: 'Case Study', on: 'bg-emerald-600 text-white border-emerald-600', hover: 'hover:border-emerald-200' },
+  { id: 'written', label: 'Assess', on: 'bg-amber-600 text-white border-amber-600', hover: 'hover:border-amber-200' },
+];
+
+const FACTORY = { mcq: newMcqSkill, code: newCodeSkill, case: newCaseSkill, written: newWrittenSkill };
+
+function WeightField({ value, onChange }) {
+  return (
+    <div>
+      <label className="label">Weightage</label>
+      <div className="relative">
+        <input
+          type="number"
+          min="0"
+          max="100"
+          value={value ?? ''}
+          onChange={e => onChange(e.target.value === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))))}
+          className="input pr-8"
+        />
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-ink-400">%</span>
+      </div>
+    </div>
+  );
+}
+
+function FocusField({ value, onChange, placeholder }) {
+  return (
+    <div>
+      <label className="label">
+        Focus Area <span className="text-ink-400 font-normal">(optional)</span>
+      </label>
+      <input type="text" value={value || ''} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="input" />
+    </div>
+  );
+}
+
+function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
+  const type = skill.type || 'mcq';
   const sum = diffSum(skill.difficulty);
   const count = Number(skill.count) || 0;
   const matches = sum === count;
   const remaining = count - sum;
 
-  function setType(type) {
-    // Swap to a fresh skill of the chosen type, keeping whatever name was typed.
-    const base = type === 'code' ? newCodeSkill() : newMcqSkill();
-    onChange(index, { ...base, name: skill.name });
+  function setType(next) {
+    // Swap to a fresh skill of the chosen type, keeping the name and weightage.
+    onChange(index, { ...FACTORY[next](), name: skill.name, weight: skill.weight });
   }
   const setField = (field, value) => onChange(index, { ...skill, [field]: value });
   const setDiff = (level, value) =>
     onChange(index, { ...skill, difficulty: { ...skill.difficulty, [level]: Math.max(0, Number(value) || 0) } });
 
   // Split the count roughly 30% easy / 40% medium / 30% hard so it always sums exactly.
-  function balancedDifficulty(count) {
-    const c = Math.max(0, Number(count) || 0);
+  function balancedDifficulty(c0) {
+    const c = Math.max(0, Number(c0) || 0);
     const easy = Math.round(c * 0.3);
     const hard = Math.round(c * 0.3);
     const medium = Math.max(0, c - easy - hard);
@@ -94,9 +153,11 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
   // Entering or changing the question count auto-distributes it across the three
   // difficulty levels. The recruiter can still fine-tune each level afterwards.
   function setCount(value) {
-    const count = Math.max(0, Number(value) || 0);
-    onChange(index, { ...skill, count, difficulty: balancedDifficulty(count) });
+    const c = Math.max(0, Number(value) || 0);
+    onChange(index, { ...skill, count: c, difficulty: balancedDifficulty(c) });
   }
+
+  const weight = <WeightField value={skill.weight} onChange={w => onWeight(index, w)} />;
 
   return (
     <div className="flex items-start gap-3 p-4 bg-ink-50 rounded-lg border border-ink-200">
@@ -104,26 +165,20 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
         {index + 1}
       </div>
       <div className="flex-1 space-y-3">
-        {/* Type toggle */}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setType('mcq')}
-            className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-              !isCode ? 'bg-cobalt-600 text-white border-cobalt-600' : 'bg-white text-ink-600 border-ink-200 hover:border-cobalt-200'
-            }`}
-          >
-            MCQ
-          </button>
-          <button
-            type="button"
-            onClick={() => setType('code')}
-            className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
-              isCode ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-ink-600 border-ink-200 hover:border-violet-200'
-            }`}
-          >
-            Code Challenge
-          </button>
+        {/* Test type */}
+        <div className="flex flex-wrap gap-2">
+          {TEST_TYPES.map(t => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setType(t.id)}
+              className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
+                type === t.id ? t.on : `bg-white text-ink-600 border-ink-200 ${t.hover}`
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -133,75 +188,117 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
               type="text"
               value={skill.name}
               onChange={e => setField('name', e.target.value)}
-              placeholder="e.g., JavaScript, React, SQL"
+              placeholder={type === 'case' || type === 'written'
+                ? 'e.g., CRM, Team Leadership, Customer Handling'
+                : 'e.g., JavaScript, React, SQL'}
               className="input"
             />
           </div>
-          {isCode ? (
+          {type === 'code' && (
             <div>
               <label className="label">Time Limit</label>
-              <select
-                value={skill.timeLimit || 2700}
-                onChange={e => setField('timeLimit', Number(e.target.value))}
-                className="input"
-              >
+              <select value={skill.timeLimit || 2700} onChange={e => setField('timeLimit', Number(e.target.value))} className="input">
                 {CODE_TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
-          ) : (
+          )}
+          {type === 'case' && (
+            <div>
+              <label className="label">Time Limit</label>
+              <select value={skill.timeLimit || 1800} onChange={e => setField('timeLimit', Number(e.target.value))} className="input">
+                {CASE_TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </div>
+          )}
+          {type === 'written' && (
+            <div>
+              <label className="label">Time per Answer</label>
+              <select value={skill.timePerQuestion || 300} onChange={e => setField('timePerQuestion', Number(e.target.value))} className="input">
+                {WRITTEN_TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </div>
+          )}
+          {type === 'mcq' && (
             <div>
               <label className="label">Time per Question</label>
-              <select
-                value={skill.timePerQuestion}
-                onChange={e => setField('timePerQuestion', Number(e.target.value))}
-                className="input"
-              >
+              <select value={skill.timePerQuestion} onChange={e => setField('timePerQuestion', Number(e.target.value))} className="input">
                 {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
           )}
         </div>
 
-        {isCode ? (
+        {type === 'code' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
             <div>
               <label className="label">Number of Challenges</label>
               <input
-                type="number"
-                min="1"
-                max="10"
+                type="number" min="1" max="10"
                 value={skill.challengeCount}
                 onChange={e => setField('challengeCount', Math.max(1, Number(e.target.value) || 1))}
                 className="input"
               />
             </div>
+            {weight}
           </div>
-        ) : (
+        )}
+
+        {type === 'case' && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">Number of Case Studies</label>
+                <select value={skill.caseCount || 1} onChange={e => setField('caseCount', Number(e.target.value))} className="input">
+                  {[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+              {weight}
+            </div>
+            <FocusField
+              value={skill.focusArea}
+              onChange={v => setField('focusArea', v)}
+              placeholder="e.g., lead conversion for vehicle loans, handling a falling sales month"
+            />
+          </>
+        )}
+
+        {type === 'written' && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">Number of Questions</label>
                 <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={skill.count}
-                  onChange={e => setCount(e.target.value)}
+                  type="number" min="1" max="10"
+                  value={skill.questionCount}
+                  onChange={e => setField('questionCount', Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
                   className="input"
                 />
               </div>
+              {weight}
+            </div>
+            <FocusField
+              value={skill.focusArea}
+              onChange={v => setField('focusArea', v)}
+              placeholder="e.g., working under pressure, explaining KYC to a customer"
+            />
+          </>
+        )}
+
+        {type === 'mcq' && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">Number of Questions</label>
+                <input type="number" min="1" max="60" value={skill.count} onChange={e => setCount(e.target.value)} className="input" />
+              </div>
+              {weight}
             </div>
 
             <div>
-              <label className="label">
-                Focus Area <span className="text-ink-400 font-normal">(optional)</span>
-              </label>
-              <input
-                type="text"
-                value={skill.focusArea || ''}
-                onChange={e => setField('focusArea', e.target.value)}
+              <FocusField
+                value={skill.focusArea}
+                onChange={v => setField('focusArea', v)}
                 placeholder="e.g., async/await & decorators - or describe what to emphasise"
-                className="input"
               />
               <p className="text-xs text-ink-500 mt-1">Steers the AI toward specific topics within this skill.</p>
             </div>
@@ -213,9 +310,7 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
                   <div key={level}>
                     <span className="block text-[11px] text-ink-500 capitalize mb-1">{level}</span>
                     <input
-                      type="number"
-                      min="0"
-                      max="60"
+                      type="number" min="0" max="60"
                       value={skill.difficulty[level]}
                       onChange={e => setDiff(level, e.target.value)}
                       className="input py-1.5"
@@ -249,6 +344,13 @@ function SkillRow({ skill, index, onChange, onRemove, canRemove }) {
       )}
     </div>
   );
+}
+
+/** 100 split as evenly as whole numbers allow: 3 skills -> 34, 33, 33. */
+function equalWeights(n) {
+  if (n <= 0) return [];
+  const base = Math.floor(100 / n);
+  return Array.from({ length: n }, (_, i) => base + (i < 100 - base * n ? 1 : 0));
 }
 
 export default function CreateAssessment() {
@@ -328,8 +430,37 @@ export default function CreateAssessment() {
 
   const hasJd = !!jobDescription;
 
-  const mcqTotal = skills.reduce((s, k) => (k.type === 'code' ? s : s + (Number(k.count) || 0)), 0);
-  const codeTotal = skills.reduce((s, k) => (k.type === 'code' ? s + (Number(k.challengeCount) || 0) : s), 0);
+  const sumOf = (type, field) => skills.reduce((s, k) => ((k.type || 'mcq') === type ? s + (Number(k[field]) || 0) : s), 0);
+  const mcqTotal = sumOf('mcq', 'count');
+  const codeTotal = sumOf('code', 'challengeCount');
+  const caseTotal = sumOf('case', 'caseCount');
+  const writtenTotal = sumOf('written', 'questionCount');
+
+  // Weightage. Until the recruiter types one, the named skills share 100%
+  // equally and re-share whenever one is added or removed; after that the
+  // numbers are theirs, and "Split equally" hands them back.
+  const [weightsTouched, setWeightsTouched] = useState(false);
+  const namedKey = skills.map(k => (k.name.trim() ? '1' : '0')).join('');
+  useEffect(() => {
+    if (weightsTouched) return;
+    setSkills((prev) => {
+      const targets = prev.map((k, i) => (k.name.trim() ? i : -1)).filter(i => i >= 0);
+      const use = targets.length ? targets : prev.map((_, i) => i);
+      const shares = equalWeights(use.length);
+      const next = prev.map((k, i) => {
+        const at = use.indexOf(i);
+        return { ...k, weight: at >= 0 ? shares[at] : '' };
+      });
+      return next.every((k, i) => k.weight === prev[i].weight) ? prev : next;
+    });
+  }, [namedKey, skills.length, weightsTouched]);
+
+  const namedSkills = skills.filter(k => k.name.trim());
+  const weightTotal = (namedSkills.length ? namedSkills : skills).reduce((s, k) => s + (Number(k.weight) || 0), 0);
+  const updateWeight = (idx, weight) => {
+    setWeightsTouched(true);
+    setSkills(prev => prev.map((k, i) => (i === idx ? { ...k, weight } : k)));
+  };
 
   const updateSkill = (idx, next) => setSkills(prev => prev.map((k, i) => (i === idx ? next : k)));
   const addSkill = () => setSkills(prev => [...prev, newMcqSkill()]);
@@ -491,6 +622,7 @@ export default function CreateAssessment() {
     // Each named MCQ skill's easy + medium + hard must equal its question count.
     for (const k of filledSkills) {
       const who = k.name.trim();
+      if (k.type === 'case' || k.type === 'written') continue;
       if (k.type === 'code') {
         if (!k.challengeCount || k.challengeCount < 1) return setError(`${who}: choose at least 1 challenge`);
         continue;
@@ -503,22 +635,28 @@ export default function CreateAssessment() {
       }
     }
 
+    // Weightage: the named skills' shares must make 100%. Untouched, they
+    // are an equal split of exactly that.
+    const weights = weightsTouched
+      ? filledSkills.map(k => Number(k.weight) || 0)
+      : equalWeights(filledSkills.length);
+    const weightSum = weights.reduce((s, w) => s + w, 0);
+    if (weightSum !== 100) {
+      return setError(`The skill weightages add up to ${weightSum}%. Make them add up to exactly 100%.`);
+    }
+
     setLoading(true);
     try {
-      const topics = [];
-      topics.push(
-        ...filledSkills.map(k =>
-          k.type === 'code'
-            ? { name: k.name.trim(), type: 'code', timeLimit: k.timeLimit, challengeCount: k.challengeCount }
-            : {
-                name: k.name.trim(),
-                type: 'mcq',
-                timePerQuestion: k.timePerQuestion,
-                focusArea: k.focusArea?.trim() || undefined,
-                difficulty: { ...k.difficulty },
-              }
-        )
-      );
+      const topics = filledSkills.map((k, i) => {
+        const base = { name: k.name.trim(), weight: weights[i] };
+        const focusArea = k.focusArea?.trim() || undefined;
+        if (k.type === 'code') return { ...base, type: 'code', timeLimit: k.timeLimit, challengeCount: k.challengeCount };
+        if (k.type === 'case') return { ...base, type: 'case', timeLimit: k.timeLimit, caseCount: k.caseCount, focusArea };
+        if (k.type === 'written') {
+          return { ...base, type: 'written', timePerQuestion: k.timePerQuestion, questionCount: k.questionCount, focusArea };
+        }
+        return { ...base, type: 'mcq', timePerQuestion: k.timePerQuestion, focusArea, difficulty: { ...k.difficulty } };
+      });
       // Step 1 of 2: generate a draft. Nothing is saved as an assessment and
       // no quota is spent until the recruiter publishes it from the review.
       const { draft: generated } = await recruiterAPI.createDraft({
@@ -608,8 +746,10 @@ export default function CreateAssessment() {
   const summary = [
     hasJd ? 'JD' : null,
     `${skills.length} skill${skills.length !== 1 ? 's' : ''}`,
-    `${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}`,
+    mcqTotal ? `${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}` : null,
     codeTotal ? `${codeTotal} challenge${codeTotal !== 1 ? 's' : ''}` : null,
+    caseTotal ? `${caseTotal} case stud${caseTotal !== 1 ? 'ies' : 'y'}` : null,
+    writtenTotal ? `${writtenTotal} written` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -813,12 +953,23 @@ export default function CreateAssessment() {
                     skill={k}
                     index={i}
                     onChange={updateSkill}
+                    onWeight={updateWeight}
                     onRemove={removeSkill}
                     canRemove={skills.length > 1}
                   />
                 ))}
               </div>
             )}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm">
+              <span className={weightTotal === 100 ? 'font-medium text-pass-700' : 'font-medium text-fail-600'}>
+                Total weightage: {weightTotal}%{weightTotal === 100 ? ' ✓' : ' - must be 100%'}
+              </span>
+              {weightsTouched && (
+                <button type="button" onClick={() => setWeightsTouched(false)} className="text-xs font-medium text-cobalt-600 hover:underline">
+                  Split equally
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={addSkill}
@@ -1034,7 +1185,7 @@ export default function CreateAssessment() {
                 Generating questions with {aiProviders.find(p => p.id === aiProvider)?.label || 'AI'}…
               </p>
               <p className="text-sm text-ink-500 mt-1">
-                Creating {mcqTotal} question{mcqTotal !== 1 ? 's' : ''}
+                Creating {summary.replace(/^JD · /, '')}
                 {hasJd ? ', shaped by the job description' : ''}. You will review them next.
               </p>
             </div>
@@ -1083,11 +1234,7 @@ export default function CreateAssessment() {
                   title={readOnly ? 'Creating assessments is paused while this account is deactivated' : undefined}
                   className="btn-primary px-8 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {loading
-                    ? 'Generating…'
-                    : `Generate & review (${mcqTotal} question${mcqTotal !== 1 ? 's' : ''}${
-                        codeTotal ? ` + ${codeTotal} challenge${codeTotal !== 1 ? 's' : ''}` : ''
-                      })`}
+                  {loading ? 'Generating…' : 'Generate & review'}
                 </button>
               </div>
             </div>

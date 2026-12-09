@@ -130,6 +130,15 @@ export async function resolveProvider(requested) {
   return def;
 }
 
+/**
+ * Whether a provider can be sent images as { type: 'image_url' } parts.
+ * Copilot (folded into a text transcript) and Groq's default text model cannot,
+ * so they get the text alone.
+ */
+export function supportsImages(id) {
+  return ['azure', 'openai', 'gemini', 'anthropic'].includes(id);
+}
+
 /** "claude-opus-5-5 (Claude (Anthropic))" - for the AI disclosure document. */
 export function modelLabel(id) {
   const p = PROVIDERS[id];

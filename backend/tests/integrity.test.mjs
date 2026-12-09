@@ -177,8 +177,8 @@ check('the lock runs BEFORE the quota, so a refused request spends nothing',
 const candidateSrc = (await import('node:fs')).readFileSync(
   new URL('../routes/candidate.js', import.meta.url), 'utf8',
 );
-check('both topic endpoints call the gate',
-  (candidateSrc.match(/topicAccessError\(assessment, session, idx\)/g) || []).length === 2,
+check('every topic endpoint (questions, photo upload, submit) calls the gate',
+  (candidateSrc.match(/topicAccessError\(assessment, session, idx\)/g) || []).length === 3,
   `${(candidateSrc.match(/topicAccessError\(/g) || []).length} call(s)`);
 check('the topic start time is written once, not on every reload',
   candidateSrc.includes('if (!session.topicStartedAt?.[idx])'));

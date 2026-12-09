@@ -29,6 +29,8 @@ import {
   pluralize,
   summarizeAssessment,
   topicPace,
+  topicItemsLabel,
+  topicRoute,
 } from '../../lib/assessmentInfo.js';
 
 /* The instruction list names a glyph; this resolves it to a real icon so no
@@ -207,8 +209,7 @@ export default function CandidateHome() {
       sessionStorage.setItem(`assessment_${id}`, JSON.stringify(assessment));
       // The environment check's camera and mic are released when it unmounts
       // on navigation, before the assessment page claims its own.
-      const firstTopic = assessment.topics[0];
-      const route = firstTopic?.type === 'code' ? `/assess/${id}/code` : `/assess/${id}/take`;
+      const route = topicRoute(id, assessment.topics[0]);
       navigate(route, {
         state: { sessionId: data.sessionId, assessment, proctored: true },
       });
@@ -279,6 +280,8 @@ export default function CandidateHome() {
     { icon: FileTextIcon, value: s.topicCount, label: pluralize(s.topicCount, 'Topic') },
     ...(s.hasMcq ? [{ icon: ListIcon, value: s.mcqCount, label: pluralize(s.mcqCount, 'Question') }] : []),
     ...(s.hasCode ? [{ icon: CodeIcon, value: s.codeCount, label: pluralize(s.codeCount, 'Challenge') }] : []),
+    ...(s.caseCount ? [{ icon: FileTextIcon, value: s.caseCount, label: s.caseCount === 1 ? 'Case study' : 'Case studies' }] : []),
+    ...(s.writtenCount ? [{ icon: FileTextIcon, value: s.writtenCount, label: pluralize(s.writtenCount, 'Written answer') }] : []),
     { icon: ClockIcon, value: formatDuration(s.totalSeconds), label: 'Total time' },
   ];
   const expiryDate = s.expiresAt ? new Date(s.expiresAt) : null;
@@ -334,7 +337,7 @@ export default function CandidateHome() {
                 >
                   {t.type === 'code' ? <CodeIcon className="h-3.5 w-3.5" /> : <ListIcon className="h-3.5 w-3.5" />}
                   <span className="font-medium">{t.name}</span>
-                  <span className="opacity-70">· {t.questionCount} {t.type === 'code' ? pluralize(t.questionCount, 'challenge') : 'Q'} · {topicPace(t)}</span>
+                  <span className="opacity-70">· {topicItemsLabel(t)} · {topicPace(t)}</span>
                 </li>
               ))}
             </ul>

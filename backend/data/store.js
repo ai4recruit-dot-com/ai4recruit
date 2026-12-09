@@ -861,6 +861,22 @@ export const store = {
     await redis.del(`logo:${norm(email)}`);
   },
 
+  // ── Photos attached to case-study answers ──────────────────────────────
+  // Under their own keys for the same reason as logos: sessions live inside
+  // the assessment document, which is read on every candidate request, and a
+  // few photos of a hand-drawn plan would make every one of those reads
+  // megabytes. The answer keeps only the ids.
+
+  async saveAnswerImage(assessmentId, imageId, record, ttlSeconds = 400 * 24 * 60 * 60) {
+    await redis.set(`answer-image:${assessmentId}:${imageId}`, record, { ex: ttlSeconds });
+    return record;
+  },
+
+  async getAnswerImage(assessmentId, imageId) {
+    if (!assessmentId || !imageId) return null;
+    return redis.get(`answer-image:${assessmentId}:${imageId}`);
+  },
+
   // ── Invoices and the payment ledger ────────────────────────────────────
   //
   // An invoice is written in two places on purpose: onto the user document, so

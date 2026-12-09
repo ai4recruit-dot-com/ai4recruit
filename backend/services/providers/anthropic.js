@@ -36,8 +36,25 @@ export class ProviderError extends Error {
 }
 
 /**
+ * Message content in the shape the rest of the app uses - a string, or the
+ * OpenAI-style list of { type: 'text' } and { type: 'image_url' } parts that
+ * answer grading sends with a candidate's photos - as Messages API blocks.
+ */
+function toAnthropicContent(content) {
+  if (!Array.isArray(content)) return String(content ?? '');
+  return content.map((part) => {
+    if (part?.type === 'image_url') {
+      const match = /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/.exec(part.image_url?.url || '');
+      if (match) return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } };
+      return { type: 'text', text: '[image could not be attached]' };
+    }
+    return { type: 'text', text: String(part?.text ?? '') };
+  });
+}
+
+/**
  * @param {object} opts
- * @param {{role:'system'|'user'|'assistant', content:string}[]} opts.messages
+ * @param {{role:'system'|'user'|'assistant', content:string|object[]}[]} opts.messages
  * @param {number} opts.maxTokens   output allowance for the visible answer
  * @param {number} opts.timeoutMs
  */
@@ -49,7 +66,7 @@ export async function anthropicChat({ messages, maxTokens = 4000, timeoutMs = 12
   const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
   const turns = messages
     .filter(m => m.role !== 'system')
-    .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content ?? '') }));
+    .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: toAnthropicContent(m.content) }));
 
   const params = {
     model: resolvedModel,

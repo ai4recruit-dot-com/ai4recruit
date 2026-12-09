@@ -78,6 +78,8 @@ export function topicAccessError(assessment, session, idx) {
 export function topicAllowanceSeconds(topic, questionCount) {
   if (!topic) return null;
   if (topic.type === 'code') return Number(topic.timeLimit) || 45 * 60;
+  // A case study is timed as a whole, like a coding topic.
+  if (topic.type === 'case') return Number(topic.timeLimit) || 30 * 60;
 
   const perQuestion = Number(topic.timePerQuestion) || 0;
   const count = Number(questionCount) || 0;

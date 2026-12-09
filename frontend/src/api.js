@@ -223,6 +223,19 @@ export const recruiterAPI = {
   getFairness: (id) => api.get(`/recruiter/assessments/${id}/fairness`).then(r => r.data),
   downloadDisclosure: (id) =>
     downloadFile(`/recruiter/assessments/${id}/disclosure.pdf`, `ai-disclosure-${id}.pdf`),
+  /** Mark a case-study or written topic again with the AI. Answers 202; reload to see the marks. */
+  regradeTopic: (assessmentId, sessionId, topicIndex) =>
+    api.post(`/recruiter/assessments/${assessmentId}/sessions/${sessionId}/topics/${topicIndex}/regrade`).then(r => r.data),
+  /** The recruiter's own mark (0-10) for one written or case-study answer. */
+  setAnswerMark: (assessmentId, sessionId, topicIndex, answerIndex, score) =>
+    api.patch(
+      `/recruiter/assessments/${assessmentId}/sessions/${sessionId}/topics/${topicIndex}/answers/${answerIndex}`,
+      { score },
+    ).then(r => r.data),
+  /** A photo attached to a case-study answer, as an object URL for an <img>. */
+  answerImageUrl: (assessmentId, sessionId, imageId) =>
+    api.get(`/recruiter/assessments/${assessmentId}/sessions/${sessionId}/images/${imageId}`, { responseType: 'blob' })
+      .then(r => URL.createObjectURL(r.data)),
   downloadReport: (assessmentId, sessionId, candidateName) =>
     downloadFile(
       `/recruiter/assessments/${assessmentId}/sessions/${sessionId}/report`,
@@ -461,6 +474,14 @@ export const candidateAPI = {
 
   submitAnswers: (id, sessionId, topicIndex, answers) =>
     api.post(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/submit`, { answers }, candidateConfig(id)).then(r => r.data),
+
+  /** Case-study and written answers: [{ text, imageIds? }] in question order. */
+  submitOpenAnswers: (id, sessionId, topicIndex, answers) =>
+    api.post(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/submit`, { answers }, candidateConfig(id)).then(r => r.data),
+
+  /** A photo for a case-study answer, as a data URL. Returns { imageId }. */
+  uploadAnswerImage: (id, sessionId, topicIndex, image) =>
+    api.post(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/images`, { image }, candidateConfig(id)).then(r => r.data),
 
   submitCodeChallenge: (id, sessionId, topicIndex, submissions) =>
     api.post(`/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/submit`, { submissions }, candidateConfig(id)).then(r => r.data),

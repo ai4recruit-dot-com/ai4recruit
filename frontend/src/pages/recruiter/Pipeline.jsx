@@ -20,6 +20,192 @@ import OfferLogoNote from '../../components/recruiter/OfferLogoNote.jsx';
 
 function pct(score, total) { return total > 0 ? Math.round((score / total) * 100) : 0; }
 
+/** The score to lead with: weighted when the recruiter set weightages. */
+function headline(session) {
+  const h = session?.score?.headlinePct;
+  return typeof h === 'number' ? Math.round(h) : pct(session.totalScore, session.totalPossible);
+}
+
+const TYPE_LABEL = { mcq: 'MCQ', code: 'Code', case: 'Case study', written: 'Assess' };
+const fmt = (n) => { const v = Math.round((Number(n) || 0) * 10) / 10; return Number.isInteger(v) ? String(v) : v.toFixed(1); };
+
+function PercentBar({ value }) {
+  const p = Math.max(0, Math.min(100, Math.round(value)));
+  const color = p >= 80 ? 'bg-green-500' : p >= 60 ? 'bg-yellow-400' : 'bg-red-400';
+  return (
+    <div className="flex-1 h-1.5 bg-ink-100 rounded-full overflow-hidden">
+      <div className={`h-full rounded-full ${color}`} style={{ width: `${p}%` }} />
+    </div>
+  );
+}
+
+/** One skill per row: how it was tested, the score, its weightage and what it adds. */
+function CompetencyTable({ score }) {
+  if (!score?.topics?.length) return null;
+  return (
+    <div className="rounded-lg border border-ink-200 overflow-hidden">
+      <table className="w-full text-xs">
+        <thead className="bg-ink-50 text-ink-500">
+          <tr>
+            <th className="px-3 py-2 text-left font-medium">Skill</th>
+            <th className="px-3 py-2 text-left font-medium">Test</th>
+            <th className="px-3 py-2 text-right font-medium">Score</th>
+            {score.weighted && <th className="px-3 py-2 text-right font-medium">Weightage</th>}
+            {score.weighted && <th className="px-3 py-2 text-right font-medium">Weighted</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {score.topics.map(t => (
+            <tr key={t.index} className="border-t border-ink-100">
+              <td className="px-3 py-2 font-medium text-ink-900">{t.name}</td>
+              <td className="px-3 py-2 text-ink-500">{TYPE_LABEL[t.type] || t.type}</td>
+              <td className="px-3 py-2 text-right">
+                {!t.submitted ? <span className="text-ink-400">Not attempted</span>
+                  : t.gradingPending ? <span className="text-amber-600">Marking…</span>
+                  : <span className="font-semibold text-ink-800">{Math.round(t.pct)}%</span>}
+              </td>
+              {score.weighted && <td className="px-3 py-2 text-right text-ink-600">{t.weight}%</td>}
+              {score.weighted && <td className="px-3 py-2 text-right font-semibold text-ink-900">{fmt(t.contribution)}</td>}
+            </tr>
+          ))}
+          {score.weighted && (
+            <tr className="border-t border-ink-200 bg-ink-50">
+              <td className="px-3 py-2 font-semibold text-ink-900" colSpan={3}>Weighted score</td>
+              <td className="px-3 py-2 text-right text-ink-600">100%</td>
+              <td className="px-3 py-2 text-right font-bold text-ink-900">{fmt(score.weightedPct)} / 100</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A photo attached to a case-study answer, fetched with the recruiter's token. */
+function AnswerPhoto({ assessmentId, sessionId, imageId }) {
+  const [url, setUrl] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let made = null;
+    recruiterAPI.answerImageUrl(assessmentId, sessionId, imageId)
+      .then((u) => { made = u; if (alive) setUrl(u); })
+      .catch(() => alive && setFailed(true));
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [assessmentId, sessionId, imageId]);
+  if (failed) return <div className="flex h-28 w-36 items-center justify-center rounded border border-ink-200 text-[11px] text-ink-400">Photo unavailable</div>;
+  if (!url) return <div className="h-28 w-36 animate-pulse rounded border border-ink-200 bg-ink-50" />;
+  return (
+    <a href={url} target="_blank" rel="noreferrer" title="Open full size">
+      <img src={url} alt="Attached by the candidate" className="h-28 w-36 rounded border border-ink-200 object-cover" />
+    </a>
+  );
+}
+
+/** One written answer or case study: what they wrote, their photos, the AI's marks. */
+function OpenAnswer({ a, n, isCase, assessmentId, sessionId, topicIndex, onChanged }) {
+  const [editing, setEditing] = useState(false);
+  const [mark, setMark] = useState(a.score ?? '');
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function saveMark() {
+    setSaving(true);
+    setErr('');
+    try {
+      await recruiterAPI.setAnswerMark(assessmentId, sessionId, topicIndex, n, Number(mark));
+      setEditing(false);
+      onChanged?.();
+    } catch (e) {
+      setErr(errorMessage(e, 'Could not save the mark.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-ink-200 p-3">
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <p className="text-sm font-medium text-ink-900">
+          {isCase ? `Case ${n + 1}: ${a.title}` : `${n + 1}. ${a.question}`}
+        </p>
+        <span className="flex-shrink-0 text-xs font-semibold text-ink-700">
+          {a.score === null || a.score === undefined ? '-' : `${fmt(a.score)}/10`}
+          {a.manual && <span className="ml-1 font-normal text-cobalt-600">(your mark)</span>}
+        </span>
+      </div>
+      <p className="whitespace-pre-wrap rounded bg-ink-50 p-2.5 text-xs leading-relaxed text-ink-700">
+        {a.answer || <span className="italic text-ink-400">No written answer.</span>}
+      </p>
+      {a.imageIds?.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {a.imageIds.map(id => <AnswerPhoto key={id} assessmentId={assessmentId} sessionId={sessionId} imageId={id} />)}
+        </div>
+      )}
+      {a.criteria?.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-xs text-ink-600">
+          {a.criteria.map((c, i) => (
+            <li key={i}><span className="font-medium text-ink-800">{c.criterion}</span>: {fmt(c.score)}/10{c.comment ? ` - ${c.comment}` : ''}</li>
+          ))}
+        </ul>
+      )}
+      {a.feedback && <p className="mt-2 text-xs text-ink-500"><span className="font-medium text-ink-600">AI feedback:</span> {a.feedback}</p>}
+      {a.manual && typeof a.aiScore === 'number' && <p className="mt-1 text-[11px] text-ink-400">AI had given {fmt(a.aiScore)}/10.</p>}
+      <div className="mt-2">
+        {editing ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="number" min="0" max="10" step="0.5" value={mark} onChange={e => setMark(e.target.value)}
+              className="input w-20 py-1 text-xs" aria-label="Mark out of 10" />
+            <span className="text-xs text-ink-500">/ 10</span>
+            <button type="button" onClick={saveMark} disabled={saving || mark === '' || Number(mark) < 0 || Number(mark) > 10}
+              className="btn-primary btn-sm">{saving ? 'Saving…' : 'Save'}</button>
+            <button type="button" onClick={() => setEditing(false)} className="text-xs text-ink-500">Cancel</button>
+            {err && <span className="text-xs text-red-600">{err}</span>}
+          </div>
+        ) : (
+          <button type="button" onClick={() => { setMark(a.score ?? ''); setEditing(true); }} className="text-xs font-medium text-cobalt-600 hover:underline">
+            Change mark
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OpenTopicReview({ t, assessmentId, sessionId, onChanged }) {
+  const [busy, setBusy] = useState(false);
+  const status = t.grading?.status;
+  async function regrade() {
+    setBusy(true);
+    try {
+      await recruiterAPI.regradeTopic(assessmentId, sessionId, t.topicIndex);
+      onChanged?.();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h4 className="font-semibold text-ink-900 text-sm">
+          {t.topicName} <span className={`text-xs ${t.type === 'case' ? 'text-emerald-600' : 'text-amber-600'}`}>· {TYPE_LABEL[t.type]}</span>
+        </h4>
+        <span className="flex items-center gap-2 text-xs text-ink-500">
+          {status === 'done' ? `${fmt(t.score)}/${t.total} marks` : status === 'failed' ? <span className="text-red-600">Marking failed</span> : <span className="text-amber-600">AI is marking…</span>}
+          <button type="button" onClick={regrade} disabled={busy || status === 'pending'} className="rounded border border-ink-200 px-2 py-0.5 text-[11px] font-medium text-ink-600 hover:bg-ink-50 disabled:opacity-50">
+            {busy ? '…' : 'Re-grade'}
+          </button>
+        </span>
+      </div>
+      <div className="space-y-2">
+        {(t.answers || []).map((a, n) => (
+          <OpenAnswer key={n} a={a} n={n} isCase={t.type === 'case'} assessmentId={assessmentId} sessionId={sessionId} topicIndex={t.topicIndex} onChanged={onChanged} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function grade(p) {
   if (p >= 90) return { label: 'Excellent', color: 'text-green-700' };
   if (p >= 80) return { label: 'Very Good', color: 'text-green-600' };
@@ -417,12 +603,14 @@ function QuestionReview({ r, index }) {
 }
 
 // Full, in-depth breakdown of one candidate's attempt.
-function CandidateAnalysisModal({ session, position, onClose }) {
-  const p = pct(session.totalScore, session.totalPossible);
+function CandidateAnalysisModal({ session, position, assessmentId, onChanged, onClose }) {
+  const p = headline(session);
   const g = grade(p);
+  const weighted = !!session.score?.weighted;
   const topics = session.topicResults || [];
-  const mcqTopics = topics.filter(t => t.type !== 'code');
+  const mcqTopics = topics.filter(t => (t.type || 'mcq') === 'mcq');
   const codeTopics = topics.filter(t => t.type === 'code');
+  const openTopics = topics.filter(t => t.type === 'case' || t.type === 'written');
   let totalQ = 0, correctQ = 0;
   for (const t of mcqTopics) for (const r of (t.results || [])) { totalQ++; if (r.isCorrect) correctQ++; }
   const mins = session.startedAt && session.completedAt
@@ -443,11 +631,26 @@ function CandidateAnalysisModal({ session, position, onClose }) {
 
         <div className="p-5 space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat label="Overall score" value={`${p}%`} sub={`${session.totalScore}/${session.totalPossible} pts`} color={g.color} />
+            <Stat
+              label={weighted ? 'Weighted score' : 'Overall score'}
+              value={`${p}%`}
+              sub={weighted
+                ? `Overall (unweighted) ${Math.round(session.score.overallPct)}%`
+                : `${fmt(session.totalScore)}/${session.totalPossible} pts`}
+              color={g.color}
+            />
             <Stat label="Result" value={g.label} color={g.color} />
             <Stat label="MCQ accuracy" value={totalQ ? `${Math.round(correctQ / totalQ * 100)}%` : '-'} sub={`${correctQ}/${totalQ} correct`} />
             <Stat label="Time taken" value={mins ? `${mins} min` : '-'} sub={session.completedAt ? new Date(session.completedAt).toLocaleDateString() : ''} />
           </div>
+
+          {session.score?.gradingPending && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              The AI is still marking some written answers - the score updates on its own when it finishes.
+            </p>
+          )}
+
+          <CompetencyTable score={session.score} />
 
           <div className="rounded-lg border border-ink-200 p-3">
             <p className="text-sm font-semibold text-ink-900 mb-1.5">Integrity</p>
@@ -473,6 +676,10 @@ function CandidateAnalysisModal({ session, position, onClose }) {
                 {(!t.results || t.results.length === 0) && <p className="text-xs text-ink-400">No per-question detail stored for this topic.</p>}
               </div>
             </div>
+          ))}
+
+          {openTopics.map(t => (
+            <OpenTopicReview key={`o${t.topicIndex}`} t={t} assessmentId={assessmentId} sessionId={session.id} onChanged={onChanged} />
           ))}
 
           {codeTopics.map((t, ti) => (
@@ -514,7 +721,7 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
   const toast = useToast();
   const proctorTotal = session.proctoring?.tabSwitches ?? (session.proctoring?.events?.length || 0);
   const proctorSnaps = session.proctoring?.snapshotCount ?? (session.proctoring?.snapshots?.length || 0);
-  const p = pct(session.totalScore, session.totalPossible);
+  const p = headline(session);
   const g = grade(p);
 
   async function downloadReport() {
@@ -572,9 +779,15 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
         {session.status === 'completed' && (
           <>
             <div className="mb-3">
-              <span className={`text-xs font-medium ${g.color}`}>{g.label}</span>
+              <span className={`text-xs font-medium ${g.color}`}>
+                {g.label}
+                {session.score?.weighted && <span className="ml-1 font-normal text-ink-400">· weighted</span>}
+                {session.score?.gradingPending && <span className="ml-1 font-normal text-amber-600">· AI marking…</span>}
+              </span>
               <div className="mt-1">
-                <ScoreBar score={session.totalScore} total={session.totalPossible} />
+                {session.score
+                  ? <div className="flex items-center gap-2"><PercentBar value={p} /><span className="text-xs font-semibold text-ink-600 w-10 text-right">{p}%</span></div>
+                  : <ScoreBar score={session.totalScore} total={session.totalPossible} />}
               </div>
             </div>
 
@@ -634,13 +847,13 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
 
             {expanded && (
               <div className="mt-3 pt-3 border-t border-ink-100 space-y-2">
-                {session.topicResults.map(r => (
-                  <div key={r.topicIndex}>
+                {(session.score?.topics || []).filter(t => t.submitted).map(t => (
+                  <div key={t.index}>
                     <div className="flex justify-between text-xs text-ink-600 mb-0.5">
-                      <span>{r.topicName}</span>
-                      <span>{pct(r.score, r.total)}%</span>
+                      <span>{t.name} <span className="text-ink-400">· {TYPE_LABEL[t.type]}{t.weight !== null ? ` · ${t.weight}%` : ''}</span></span>
+                      <span>{t.gradingPending ? 'Marking…' : `${Math.round(t.pct)}%`}</span>
                     </div>
-                    <ScoreBar score={r.score} total={r.total} />
+                    <PercentBar value={t.pct} />
                   </div>
                 ))}
               </div>
@@ -681,7 +894,13 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
               <ProctoringModal session={session} onClose={() => setShowProctor(false)} />
             )}
             {showAnalysis && (
-              <CandidateAnalysisModal session={session} position={position} onClose={() => setShowAnalysis(false)} />
+              <CandidateAnalysisModal
+                session={session}
+                position={position}
+                assessmentId={assessmentId}
+                onChanged={onChanged}
+                onClose={() => setShowAnalysis(false)}
+              />
             )}
           </>
         )}
@@ -740,6 +959,15 @@ export default function Pipeline() {
       .finally(() => setLoading(false));
   }, [id]);
 
+  // While the AI is marking written answers, check back every few seconds so
+  // the scores fill in without a manual refresh.
+  const marking = (assessment?.sessions || []).some(s => s.score?.gradingPending);
+  useEffect(() => {
+    if (!marking) return undefined;
+    const t = setInterval(() => { recruiterAPI.getAssessment(id).then(setAssessment).catch(() => {}); }, 6000);
+    return () => clearInterval(t);
+  }, [marking, id]);
+
   if (loading) {
     return (
       <AppShell title="Candidates">
@@ -768,9 +996,7 @@ export default function Pipeline() {
   let completed = sessions.filter(s => s.status === 'completed');
 
   if (sort === 'score') {
-    completed = [...completed].sort((a, b) =>
-      pct(b.totalScore, b.totalPossible) - pct(a.totalScore, a.totalPossible)
-    );
+    completed = [...completed].sort((a, b) => headline(b) - headline(a));
   } else {
     completed = [...completed].sort((a, b) =>
       new Date(b.completedAt) - new Date(a.completedAt)

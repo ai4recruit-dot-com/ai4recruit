@@ -67,14 +67,34 @@ export function formatDuration(seconds) {
 /** How long a single topic is allowed to take, in seconds. */
 export function topicSeconds(topic) {
   if (!topic) return 0;
-  if (topic.type === 'code') return topic.timeLimit || 0;
+  if (topic.type === 'code' || topic.type === 'case') return topic.timeLimit || 0;
   return (topic.timePerQuestion || 0) * (topic.questionCount || 0);
 }
 
 /** The per-topic line shown on the topic chips: "60s per question" / "45 min". */
 export function topicPace(topic) {
-  if (topic?.type === 'code') return formatDuration(topic.timeLimit || 0);
+  if (topic?.type === 'code' || topic?.type === 'case') return formatDuration(topic.timeLimit || 0);
+  if (topic?.type === 'written') return `${formatDuration(topic.timePerQuestion || 0)} per answer`;
   return `${topic?.timePerQuestion || 0}s per question`;
+}
+
+/** What a topic's items are called: "3 questions", "1 case study". */
+export function topicItemsLabel(topic) {
+  const n = topic?.questionCount || 0;
+  if (topic?.type === 'code') return `${n} ${pluralize(n, 'challenge')}`;
+  if (topic?.type === 'case') return `${n} case ${n === 1 ? 'study' : 'studies'}`;
+  if (topic?.type === 'written') return `${n} written ${pluralize(n, 'answer')}`;
+  return `${n} Q`;
+}
+
+/**
+ * The page that runs a topic. Each test type has its own screen; when one
+ * finishes it hands the next topic to whichever page runs that type.
+ */
+export function topicRoute(assessmentId, topic) {
+  if (topic?.type === 'code') return `/assess/${assessmentId}/code`;
+  if (topic?.type === 'case' || topic?.type === 'written') return `/assess/${assessmentId}/answer`;
+  return `/assess/${assessmentId}/take`;
 }
 
 export function pluralize(count, singular, plural) {
@@ -88,11 +108,14 @@ export function pluralize(count, singular, plural) {
  */
 export function summarizeAssessment(assessment) {
   const topics = Array.isArray(assessment?.topics) ? assessment.topics : [];
-  const mcqTopics = topics.filter(t => t.type !== 'code');
+  const mcqTopics = topics.filter(t => (t.type || 'mcq') === 'mcq');
   const codeTopics = topics.filter(t => t.type === 'code');
+  const openTopics = topics.filter(t => t.type === 'case' || t.type === 'written');
 
   const mcqCount = mcqTopics.reduce((sum, t) => sum + (t.questionCount || 0), 0);
   const codeCount = codeTopics.reduce((sum, t) => sum + (t.questionCount || 0), 0);
+  const caseCount = openTopics.filter(t => t.type === 'case').reduce((sum, t) => sum + (t.questionCount || 0), 0);
+  const writtenCount = openTopics.filter(t => t.type === 'written').reduce((sum, t) => sum + (t.questionCount || 0), 0);
   const totalSeconds = topics.reduce((sum, t) => sum + topicSeconds(t), 0);
 
   // Per-question time only reads as a single figure when every MCQ topic
@@ -106,10 +129,13 @@ export function summarizeAssessment(assessment) {
     codeTopics,
     hasMcq: mcqCount > 0,
     hasCode: codeCount > 0,
+    hasOpen: caseCount + writtenCount > 0,
     isMixed: mcqCount > 0 && codeCount > 0,
     mcqCount,
     codeCount,
-    totalItems: mcqCount + codeCount,
+    caseCount,
+    writtenCount,
+    totalItems: mcqCount + codeCount + caseCount + writtenCount,
     totalSeconds,
     totalMinutes: Math.ceil(totalSeconds / 60),
     uniformPace: paces.length === 1 ? paces[0] : null,
@@ -123,6 +149,7 @@ export function summarizeAssessment(assessment) {
 
 /** A short, human sentence naming what the candidate is about to sit. */
 export function assessmentKindLabel(summary) {
+  if (summary.hasOpen) return 'Competency assessment';
   if (summary.isMixed) return 'Skills & coding assessment';
   if (summary.hasCode) return 'Coding assessment';
   return 'Technical skills assessment';
@@ -153,7 +180,20 @@ export function buildInstructions(assessment) {
 
   // What you will actually be asked - the part that differs most between a
   // trade-skills test and a coding round.
-  if (s.isMixed) {
+  if (s.hasOpen) {
+    const parts = [
+      s.mcqCount ? `${s.mcqCount} multiple-choice ${pluralize(s.mcqCount, 'question')}` : null,
+      s.codeCount ? `${s.codeCount} coding ${pluralize(s.codeCount, 'challenge')}` : null,
+      s.caseCount ? `${s.caseCount} case ${s.caseCount === 1 ? 'study' : 'studies'}` : null,
+      s.writtenCount ? `${s.writtenCount} written ${pluralize(s.writtenCount, 'question')}` : null,
+    ].filter(Boolean);
+    items.push({
+      id: 'format',
+      icon: 'list',
+      title: parts.join(', ').replace(/, ([^,]*)$/, ' and $1'),
+      body: `Across ${s.topicCount} ${pluralize(s.topicCount, 'skill')}, in about ${formatDuration(s.totalSeconds)} in total. Case studies and written questions are answered in your own words; for a case study you can also attach photos of a plan or diagram you draw on paper.`,
+    });
+  } else if (s.isMixed) {
     items.push({
       id: 'format',
       icon: 'list',
@@ -194,6 +234,15 @@ export function buildInstructions(assessment) {
       icon: 'clock',
       title: 'The coding section is timed as a whole',
       body: 'Your work is submitted automatically when the countdown ends. Run your code against the sample tests as you go - only your latest code counts.',
+    });
+  }
+
+  if (s.hasOpen) {
+    items.push({
+      id: 'open-timing',
+      icon: 'clock',
+      title: 'Written sections are timed as a whole',
+      body: 'Each case study or set of written questions has one countdown. You can move between its questions freely, and your answers are submitted automatically when the time runs out.',
     });
   }
 

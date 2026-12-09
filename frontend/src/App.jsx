@@ -39,6 +39,7 @@ const OpenInApp = lazy(() => import('./pages/public/OpenInApp.jsx'));
 const CandidateHome = lazy(() => import('./pages/candidate/CandidateHome.jsx'));
 const TakeAssessment = lazy(() => import('./pages/candidate/TakeAssessment.jsx'));
 const TakeCodeChallenge = lazy(() => import('./pages/candidate/TakeCodeChallenge.jsx'));
+const TakeOpenAnswers = lazy(() => import('./pages/candidate/TakeOpenAnswers.jsx'));
 const CandidateOffer = lazy(() => import('./pages/candidate/CandidateOffer.jsx'));
 
 // Admin panel. Its own auth, its own storage keys, its own shell - an operator
@@ -97,6 +98,7 @@ export default function App() {
               <Route path="/assess/:id" element={<CandidateHome />} />
               <Route path="/assess/:id/take" element={<TakeAssessment />} />
               <Route path="/assess/:id/code" element={<TakeCodeChallenge />} />
+              <Route path="/assess/:id/answer" element={<TakeOpenAnswers />} />
               <Route path="/offer/:id" element={<CandidateOffer />} />
 
               {/* Interview room - both participants join by link */}

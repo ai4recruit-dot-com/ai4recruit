@@ -29,6 +29,12 @@ import { buildInviteEmail } from '../email/inviteEmail.js';
 import { enqueue, getJob } from '../jobs/queue.js';
 import { INVITE_JOB, REPORT_JOB } from '../jobs/sendMail.js';
 import { primaryFrontendUrl } from '../config/env.js';
+import {
+  TOPIC_TYPES, CASE_LIMITS, WRITTEN_LIMITS, POINTS_PER_ANSWER, readWeights, scoreSummary,
+} from '../domain/assessment/competency.js';
+import { generateCaseStudies, generateWrittenQuestions } from '../services/competencyGenerator.js';
+import { gradeInBackground, healPendingGrades, retotal } from '../services/answerGrading.js';
+import { regradeLimiter } from '../middleware/rateLimit.js';
 import { smartLink } from '../config/appLinks.js';
 
 const FRONTEND_URL = primaryFrontendUrl;
@@ -109,6 +115,30 @@ function shuffle(arr) {
   return a;
 }
 
+const clampInt = (v, min, max, fallback) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+const cleanFocus = (f) => (typeof f === 'string' && f.trim() ? f.trim().slice(0, 500) : undefined);
+// A weight is only stored when the assessment is weighted.
+const weightOf = (t) => (Number.isInteger(t?.weight) ? { weight: t.weight } : {});
+
+/** Case-study settings, with the form's defaults and bounds. */
+function caseSettings(t) {
+  return {
+    count: clampInt(t.caseCount ?? t.count, CASE_LIMITS.minCount, CASE_LIMITS.maxCount, CASE_LIMITS.defaultCount),
+    timeLimit: clampInt(t.timeLimit, 5 * 60, 2 * 60 * 60, CASE_LIMITS.defaultTime),
+  };
+}
+
+/** Written-answer settings, with the form's defaults and bounds. */
+function writtenSettings(t) {
+  return {
+    count: clampInt(t.questionCount ?? t.count, WRITTEN_LIMITS.minCount, WRITTEN_LIMITS.maxCount, WRITTEN_LIMITS.defaultCount),
+    timePerQuestion: clampInt(t.timePerQuestion, 60, 30 * 60, WRITTEN_LIMITS.defaultTime),
+  };
+}
+
 // Build NUM_SETS question sets by sampling `perSet` from the shared pool. Ids are
 // reassigned 1..perSet within each set so serving and scoring stay index-aligned.
 function buildQuestionSets(pool, perSet, numSets) {
@@ -148,8 +178,33 @@ export async function buildTopics(topics, position, defaults, { varyQuestions = 
         return {
           name: t.name,
           type: 'code',
+          ...weightOf(t),
           timeLimit: t.timeLimit || 45 * 60,
           challengeSets: buildChallengeSets(t.name, perSet, sets),
+          setCount: sets,
+        };
+      }
+      if (t.type === 'case') {
+        const { count, timeLimit } = caseSettings(t);
+        const focusArea = cleanFocus(t.focusArea);
+        const cases = await generateCaseStudies(t.name, position, { ...defaults, focusArea, count, provider });
+        // One set: a case study is long enough that a second copy would not
+        // stop answers being shared, and everyone is marked on the same case.
+        return { name: t.name, type: 'case', ...weightOf(t), focusArea: focusArea || null, timeLimit, caseSets: [cases], setCount: sets };
+      }
+      if (t.type === 'written') {
+        const { count, timePerQuestion } = writtenSettings(t);
+        const focusArea = cleanFocus(t.focusArea);
+        const pool = await generateWrittenQuestions(t.name, position, {
+          ...defaults, focusArea, count: sets > 1 ? Math.min(count * 2, 20) : count, provider,
+        });
+        return {
+          name: t.name,
+          type: 'written',
+          ...weightOf(t),
+          focusArea: focusArea || null,
+          timePerQuestion,
+          questionSets: buildQuestionSets(pool, count, sets),
           setCount: sets,
         };
       }
@@ -187,6 +242,7 @@ export async function buildTopics(topics, position, defaults, { varyQuestions = 
       return {
         name: t.name,
         type: 'mcq',
+        ...weightOf(t),
         timePerQuestion: Number(t.timePerQuestion),
         focusArea: focusArea || null,
         difficulty: difficulty || null,
@@ -225,12 +281,19 @@ function parseAssessmentInput(body, account) {
   }
   for (const t of topics) {
     if (!t.name) return refuse(400, 'Each skill needs a name');
-    if (t.type === 'code') continue;
+    if (t.type !== undefined && !TOPIC_TYPES.includes(t.type)) {
+      return refuse(400, `Skill "${t.name}" has an unknown test type`);
+    }
+    if (t.type === 'code' || t.type === 'case' || t.type === 'written') continue;
     if (!t.timePerQuestion) return refuse(400, `Skill "${t.name}" needs a time per question`);
     if (!normalizeDifficulty(t.difficulty)) {
       return refuse(400, `Skill "${t.name}" needs at least one question (easy, medium or hard)`);
     }
   }
+
+  // Weightage: each skill's share of the final score, adding up to 100.
+  const { weights, error: weightError } = readWeights(topics);
+  if (weightError) return refuse(400, weightError);
 
   let years = null;
   if (yearsOfExperience !== undefined && yearsOfExperience !== null && yearsOfExperience !== '') {
@@ -261,7 +324,7 @@ function parseAssessmentInput(body, account) {
   return {
     input: {
       position,
-      topics,
+      topics: topics.map((t, i) => ({ ...t, type: t.type || 'mcq', weight: weights ? weights[i] : undefined })),
       years,
       bucket: bucketForYears(years),
       jd,
@@ -428,10 +491,27 @@ async function buildDraftTopic(t, position, defaults, { varied, provider, avoid 
     return {
       name: t.name,
       type: 'code',
+      ...weightOf(t),
       timeLimit: t.timeLimit || 45 * 60,
       challengeCount: perSet,
       challenges,
     };
+  }
+
+  if (t.type === 'case') {
+    const { count, timeLimit } = caseSettings(t);
+    const focusArea = cleanFocus(t.focusArea);
+    const cases = await generateCaseStudies(t.name, position, { ...defaults, focusArea, count, provider, avoid });
+    return { name: t.name, type: 'case', ...weightOf(t), focusArea: focusArea || null, timeLimit, count, cases };
+  }
+
+  if (t.type === 'written') {
+    const { count, timePerQuestion } = writtenSettings(t);
+    const focusArea = cleanFocus(t.focusArea);
+    const questions = await generateWrittenQuestions(t.name, position, {
+      ...defaults, focusArea, count: varied ? Math.min(count * 2, 20) : count, provider, avoid,
+    });
+    return { name: t.name, type: 'written', ...weightOf(t), focusArea: focusArea || null, timePerQuestion, count, questions };
   }
 
   const difficulty = normalizeDifficulty(t.difficulty);
@@ -460,6 +540,7 @@ async function buildDraftTopic(t, position, defaults, { varied, provider, avoid 
   return {
     name: t.name,
     type: 'mcq',
+    ...weightOf(t),
     timePerQuestion: Number(t.timePerQuestion),
     focusArea: focusArea || null,
     difficulty,
@@ -485,11 +566,26 @@ function draftView(draft) {
       at: r.at,
     })),
     expiresAt: new Date(new Date(draft.updatedAt || draft.createdAt).getTime() + DRAFT_TTL_SECONDS * 1000).toISOString(),
-    topics: draft.topics.map((t, index) => (t.type === 'code'
+    topics: draft.topics.map((t, index) => (t.type === 'case' || t.type === 'written'
+      ? {
+          index,
+          name: t.name,
+          type: t.type,
+          weight: t.weight ?? null,
+          focusArea: t.focusArea,
+          count: t.count,
+          timeLimit: t.timeLimit || null,
+          timePerQuestion: t.timePerQuestion || null,
+          // Recruiter-only: the marking notes are shown so they can be checked.
+          cases: t.type === 'case' ? t.cases : undefined,
+          questions: t.type === 'written' ? t.questions : undefined,
+        }
+      : t.type === 'code'
       ? {
           index,
           name: t.name,
           type: 'code',
+          weight: t.weight ?? null,
           timeLimit: t.timeLimit,
           challengeCount: t.challengeCount,
           // With variation on, each candidate gets a different random draw,
@@ -504,6 +600,7 @@ function draftView(draft) {
           index,
           name: t.name,
           type: 'mcq',
+          weight: t.weight ?? null,
           timePerQuestion: t.timePerQuestion,
           count: t.count,
           difficulty: t.difficulty,
@@ -525,10 +622,36 @@ function topicsFromDraft(draft) {
   const varied = draft.input.varied;
   const sets = varied ? NUM_SETS : SINGLE_SET;
   return draft.topics.map((t) => {
+    if (t.type === 'case') {
+      return {
+        name: t.name,
+        type: 'case',
+        ...weightOf(t),
+        focusArea: t.focusArea || null,
+        timeLimit: t.timeLimit,
+        caseSets: [t.cases.map((c, i) => ({ ...c, id: i + 1 }))],
+        setCount: sets,
+      };
+    }
+    if (t.type === 'written') {
+      const questions = t.questions.map(({ id, ...q }) => q);
+      return {
+        name: t.name,
+        type: 'written',
+        ...weightOf(t),
+        focusArea: t.focusArea || null,
+        timePerQuestion: t.timePerQuestion,
+        questionSets: varied
+          ? buildQuestionSets(questions, t.count, sets)
+          : [questions.slice(0, t.count).map((q, i) => ({ ...q, id: i + 1 }))],
+        setCount: sets,
+      };
+    }
     if (t.type === 'code') {
       return {
         name: t.name,
         type: 'code',
+        ...weightOf(t),
         timeLimit: t.timeLimit,
         challengeSets: varied
           ? buildChallengeSets(t.name, t.challengeCount, sets)
@@ -540,6 +663,7 @@ function topicsFromDraft(draft) {
     return {
       name: t.name,
       type: 'mcq',
+      ...weightOf(t),
       timePerQuestion: t.timePerQuestion,
       focusArea: t.focusArea || null,
       difficulty: t.difficulty || null,
@@ -662,13 +786,16 @@ router.post('/drafts/:draftId/regenerate', generateLimiter, regenLock, async (re
     const rebuilt = await Promise.all(draft.topics.map((t, i) => {
       if (t.type === 'code') return t;
       if (only !== undefined && only !== null && i !== only) return t;
+      // The old content is passed as something to avoid, so a regenerated
+      // skill really is new rather than the same paper reshuffled.
+      const avoid = t.type === 'case'
+        ? (t.cases || []).map(c => c.title)
+        : (t.questions || []).map(q => q.question);
       return buildDraftTopic(
-        { ...t, type: 'mcq' },
+        { ...t, type: t.type || 'mcq' },
         position,
         defaults,
-        // The old questions are passed as ones to avoid, so a regenerated
-        // skill really is new rather than the same paper reshuffled.
-        { varied: draft.input.varied, provider, avoid: t.questions.map(q => q.question) },
+        { varied: draft.input.varied, provider, avoid },
       );
     }));
 
@@ -694,7 +821,7 @@ router.post(
       const ti = Number(req.params.topicIndex);
       const qi = Number(req.params.questionIndex);
       const topic = draft.topics[ti];
-      if (!topic || topic.type === 'code' || !Number.isInteger(qi) || !topic.questions[qi]) {
+      if (!topic || (topic.type || 'mcq') !== 'mcq' || !Number.isInteger(qi) || !topic.questions[qi]) {
         return res.status(400).json({ error: 'That question does not exist.' });
       }
 
@@ -753,14 +880,14 @@ router.post('/drafts/:draftId/refine', generateLimiter, regenLock, async (req, r
 
     const only = req.body?.topicIndex;
     const scoped = only !== undefined && only !== null;
-    if (scoped && (!Number.isInteger(only) || !draft.topics[only] || draft.topics[only].type === 'code')) {
+    if (scoped && (!Number.isInteger(only) || !draft.topics[only] || (draft.topics[only].type || 'mcq') !== 'mcq')) {
       return res.status(400).json({ error: 'That skill cannot be changed by the AI.' });
     }
 
     const provider = await resolveProvider(req.body?.aiProvider || draft.aiProvider);
     let unchanged = 0;
     draft.topics = await Promise.all(draft.topics.map(async (t, i) => {
-      if (t.type === 'code' || (scoped && i !== only)) return t;
+      if ((t.type || 'mcq') !== 'mcq' || (scoped && i !== only)) return t;
       const result = await refineQuestions(t.name, draft.input.position, t.questions, instruction, {
         ...draftDefaults(draft),
         provider,
@@ -793,7 +920,7 @@ router.post(
       const ti = Number(req.params.topicIndex);
       const qi = Number(req.params.questionIndex);
       const topic = draft.topics[ti];
-      if (!topic || topic.type === 'code' || !Number.isInteger(qi) || !topic.questions[qi]) {
+      if (!topic || (topic.type || 'mcq') !== 'mcq' || !Number.isInteger(qi) || !topic.questions[qi]) {
         return res.status(400).json({ error: 'That question does not exist.' });
       }
 
@@ -927,6 +1054,10 @@ router.get('/:id', async (req, res) => {
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
+    // Marking that stopped when the server restarted is picked up again here,
+    // which is when somebody would notice it had not finished.
+    healPendingGrades(assessment);
+
     res.json({
       id: assessment.id,
       position: assessment.position,
@@ -942,14 +1073,19 @@ router.get('/:id', async (req, res) => {
       varyQuestions: assessment.varyQuestions === true,
       window: windowState(assessment),
       createdAt: assessment.createdAt,
+      weighted: assessment.topics.some(t => Number.isInteger(t.weight)),
       topics: assessment.topics.map(t => ({
         name: t.name,
         type: t.type || 'mcq',
+        weight: Number.isInteger(t.weight) ? t.weight : null,
         timePerQuestion: t.timePerQuestion,
+        timeLimit: t.timeLimit || null,
         experienceLevel: t.experienceLevel || null,
         focusArea: t.focusArea || null,
         difficulty: t.difficulty || null,
-        questionCount: Array.isArray(t.questionSets)
+        questionCount: Array.isArray(t.caseSets)
+          ? (t.caseSets[0]?.length || 0)
+          : Array.isArray(t.questionSets)
           ? (t.questionSets[0]?.length || 0)
           : Array.isArray(t.challengeSets)
             ? (t.challengeSets[0]?.length || 0)
@@ -971,6 +1107,9 @@ router.get('/:id', async (req, res) => {
         topicResults: s.topicResults || [],
         totalScore: s.totalScore,
         totalPossible: s.totalPossible,
+        // Per-skill percentages, the weighted score, and whether written
+        // answers are still being marked.
+        score: scoreSummary(assessment, s),
         // When the report was emailed, so the pipeline can show who has had
         // theirs and a bulk send does not go out twice by accident.
         reportSentAt: s.reportSentAt || null,
@@ -991,6 +1130,94 @@ router.get('/:id', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch assessment' });
+  }
+});
+
+/* ── Marked answers: photos, re-marking and the recruiter's own marks ─── */
+
+async function ownedSession(req, res) {
+  const assessment = await store.getAssessment(req.params.id);
+  if (!assessment) { res.status(404).json({ error: 'Assessment not found' }); return {}; }
+  if (assessment.recruiterId !== req.user.email) { res.status(403).json({ error: 'Forbidden' }); return {}; }
+  const session = (assessment.sessions || []).find(s => s.id === req.params.sessionId);
+  if (!session) { res.status(404).json({ error: 'Session not found' }); return {}; }
+  return { assessment, session };
+}
+
+/** A photo a candidate attached to a case-study answer. */
+router.get('/:id/sessions/:sessionId/images/:imageId', async (req, res) => {
+  try {
+    const { assessment, session } = await ownedSession(req, res);
+    if (!session) return;
+    const imageId = String(req.params.imageId);
+    const attached = (session.topicResults || [])
+      .some(r => (r.answers || []).some(a => (a.imageIds || []).includes(imageId)));
+    const record = attached ? await store.getAnswerImage(assessment.id, imageId) : null;
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(record?.dataUrl || '');
+    if (!match) return res.status(404).json({ error: 'Photo not found' });
+    res.setHeader('Content-Type', match[1]);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(Buffer.from(match[2], 'base64'));
+  } catch (err) {
+    console.error('[answer image]', err);
+    res.status(500).json({ error: 'Could not load the photo' });
+  }
+});
+
+/** Marks a written or case-study topic again with the AI. */
+router.post('/:id/sessions/:sessionId/topics/:topicIndex/regrade', regradeLimiter, async (req, res) => {
+  try {
+    const { assessment, session } = await ownedSession(req, res);
+    if (!session) return;
+    const ti = Number(req.params.topicIndex);
+    const result = (session.topicResults || []).find(r => r.topicIndex === ti);
+    if (!result || (result.type !== 'case' && result.type !== 'written')) {
+      return res.status(400).json({ error: 'Only case studies and written answers are marked by the AI.' });
+    }
+    await store.updateSession(assessment.id, session.id, (s) => {
+      const r = s.topicResults.find(x => x.topicIndex === ti);
+      if (r) r.grading = { status: 'pending', queuedAt: new Date().toISOString() };
+    });
+    gradeInBackground(assessment.id, session.id, ti);
+    res.status(202).json({ grading: 'pending' });
+  } catch (err) {
+    console.error('[regrade]', err);
+    res.status(500).json({ error: 'Could not start the marking' });
+  }
+});
+
+/** The recruiter's own mark for one answer, in place of the AI's. */
+router.patch('/:id/sessions/:sessionId/topics/:topicIndex/answers/:answerIndex', async (req, res) => {
+  try {
+    const { assessment, session } = await ownedSession(req, res);
+    if (!session) return;
+    const ti = Number(req.params.topicIndex);
+    const ai = Number(req.params.answerIndex);
+    const score = Number(req.body?.score);
+    if (!Number.isFinite(score) || score < 0 || score > POINTS_PER_ANSWER) {
+      return res.status(400).json({ error: `A mark must be between 0 and ${POINTS_PER_ANSWER}.` });
+    }
+    const updated = await store.updateSession(assessment.id, session.id, (s) => {
+      const r = (s.topicResults || []).find(x => x.topicIndex === ti);
+      const answer = r?.answers?.[ai];
+      if (!answer || (r.type !== 'case' && r.type !== 'written')) return;
+      if (!answer.manual) answer.aiScore = answer.score ?? null;
+      answer.score = Math.round(score * 10) / 10;
+      answer.manual = true;
+      answer.markedBy = req.user.email;
+      retotal(s, r);
+    });
+    const result = (updated?.topicResults || []).find(x => x.topicIndex === ti);
+    if (!result?.answers?.[ai]) return res.status(404).json({ error: 'That answer does not exist.' });
+    res.json({
+      topicResult: result,
+      totalScore: updated.totalScore,
+      totalPossible: updated.totalPossible,
+      score: scoreSummary(assessment, updated),
+    });
+  } catch (err) {
+    console.error('[manual mark]', err);
+    res.status(500).json({ error: 'Could not save the mark' });
   }
 });
 
@@ -1213,6 +1440,9 @@ function buildAnswerKey(assessment) {
   const varied = assessment.varyQuestions === true;
 
   const topics = (assessment.topics || []).map((t, index) => {
+    // Case studies and written answers have no single right answer to key;
+    // their marking notes are shown with each candidate's marked answers.
+    if (t.type === 'case' || t.type === 'written') return null;
     if ((t.type || 'mcq') !== 'mcq') {
       // A coding topic used to return three fields - id, title, difficulty -
       // and the panel said the tests were the answer. That is true of the
@@ -1286,7 +1516,7 @@ function buildAnswerKey(assessment) {
     // Says plainly whether this key applies to everyone, so nobody marks a
     // paper against a set the candidate never saw.
     appliesToEveryCandidate: !varied,
-    topics,
+    topics: topics.filter(Boolean),
   };
 }
 

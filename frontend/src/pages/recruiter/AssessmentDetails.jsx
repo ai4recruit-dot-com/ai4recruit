@@ -12,12 +12,21 @@ import BulkInvite from '../../components/recruiter/BulkInvite.jsx';
 // heading chips, the invite flow, the topic form and the fairness tab are
 // unchanged - only the page chrome around them moved.
 
-function ScoreBadge({ score, total }) {
-  const pct = total > 0 ? (score / total) * 100 : 0;
-  if (pct >= 80) return <span className="badge-green">{score}/{total}</span>;
-  if (pct >= 60) return <span className="badge-yellow">{score}/{total}</span>;
-  return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">{score}/{total}</span>;
+function ScoreBadge({ score, total, summary }) {
+  // A weighted assessment leads with the weighted percentage, as the report does.
+  const weighted = summary?.weighted;
+  const pct = weighted ? summary.weightedPct : total > 0 ? (score / total) * 100 : 0;
+  const text = weighted ? `${Math.round(pct)}% weighted` : `${Math.round(score * 10) / 10}/${total}`;
+  if (pct >= 80) return <span className="badge-green">{text}</span>;
+  if (pct >= 60) return <span className="badge-yellow">{text}</span>;
+  return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">{text}</span>;
 }
+
+const TOPIC_PACE = {
+  code: () => 'code',
+  case: (t) => `case study · ${Math.round((t.timeLimit || 1800) / 60)} min`,
+  written: (t) => `assess · ${Math.round((t.timePerQuestion || 300) / 60)} min/answer`,
+};
 
 export default function AssessmentDetails() {
   const { id } = useParams();
@@ -301,7 +310,8 @@ export default function AssessmentDetails() {
               <div key={i} className="flex items-center gap-2 px-3 py-1.5 bg-cobalt-50 border border-cobalt-200 rounded-lg text-sm">
                 <span className="font-medium text-cobalt-800">{t.name}</span>
                 <span className="text-cobalt-500">·</span>
-                <span className="text-cobalt-600">{t.type === 'code' ? 'code' : `${t.timePerQuestion}s/q`}</span>
+                <span className="text-cobalt-600">{TOPIC_PACE[t.type] ? TOPIC_PACE[t.type](t) : `${t.timePerQuestion}s/q`}</span>
+                {Number.isInteger(t.weight) && <span className="text-cobalt-500">· {t.weight}%</span>}
                 {(t.experienceLevel || t.focusArea) && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white text-cobalt-600 border border-cobalt-200" title={[t.experienceLevel && `${t.experienceLevel} level`, t.focusArea && `focus: ${t.focusArea}`].filter(Boolean).join(' · ')}>
                     custom
@@ -381,7 +391,7 @@ export default function AssessmentDetails() {
                       <div className="flex items-center gap-3">
                         {s.status === 'completed' ? (
                           <>
-                            <ScoreBadge score={s.totalScore} total={s.totalPossible} />
+                            <ScoreBadge score={s.totalScore} total={s.totalPossible} summary={s.score} />
                             <span className="badge-green">Completed</span>
                           </>
                         ) : (

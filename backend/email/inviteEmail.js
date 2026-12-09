@@ -21,21 +21,28 @@ import { smartLink } from '../config/appLinks.js';
 export function assessmentBrief(assessment) {
   const topics = Array.isArray(assessment.topics) ? assessment.topics : [];
   const countOf = t =>
-    Array.isArray(t.questionSets) ? (t.questionSets[0]?.length || 0)
+    Array.isArray(t.caseSets) ? (t.caseSets[0]?.length || 0)
+      : Array.isArray(t.questionSets) ? (t.questionSets[0]?.length || 0)
       : Array.isArray(t.challengeSets) ? (t.challengeSets[0]?.length || 0)
         : (t.questions?.length ?? t.challenges?.length ?? 0);
 
-  const mcq = topics.filter(t => (t.type || 'mcq') !== 'code');
+  const mcq = topics.filter(t => (t.type || 'mcq') === 'mcq');
   const code = topics.filter(t => t.type === 'code');
+  const written = topics.filter(t => t.type === 'written');
+  const cases = topics.filter(t => t.type === 'case');
   const mcqCount = mcq.reduce((n, t) => n + countOf(t), 0);
   const codeCount = code.reduce((n, t) => n + countOf(t), 0);
+  const writtenCount = written.reduce((n, t) => n + countOf(t), 0);
+  const caseCount = cases.reduce((n, t) => n + countOf(t), 0);
   const seconds =
-    mcq.reduce((n, t) => n + (t.timePerQuestion || 0) * countOf(t), 0) +
-    code.reduce((n, t) => n + (t.timeLimit || 0), 0);
+    [...mcq, ...written].reduce((n, t) => n + (t.timePerQuestion || 0) * countOf(t), 0) +
+    [...code, ...cases].reduce((n, t) => n + (t.timeLimit || 0), 0);
 
   const parts = [];
   if (mcqCount) parts.push(`${mcqCount} multiple-choice question${mcqCount === 1 ? '' : 's'}`);
   if (codeCount) parts.push(`${codeCount} coding challenge${codeCount === 1 ? '' : 's'}`);
+  if (writtenCount) parts.push(`${writtenCount} written question${writtenCount === 1 ? '' : 's'}`);
+  if (caseCount) parts.push(`${caseCount} case stud${caseCount === 1 ? 'y' : 'ies'}`);
 
   const rows = [
     ['Format', parts.join(' and ') || 'Technical assessment'],

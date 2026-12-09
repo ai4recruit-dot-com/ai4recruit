@@ -8,7 +8,7 @@ import ProgressBar from '../../components/candidate/ProgressBar.jsx';
 import ProctorCam from '../../components/candidate/ProctorCam.jsx';
 import { AlertIcon, ArrowRightIcon, CheckIcon, LogoMark, Spinner } from '../../components/ui/index.jsx';
 import { brand } from '../../config/brand.js';
-import { formatRole, pluralize, summarizeAssessment } from '../../lib/assessmentInfo.js';
+import { formatRole, pluralize, summarizeAssessment, topicRoute } from '../../lib/assessmentInfo.js';
 
 const PHASE = { LOADING: 'loading', QUESTION: 'question', REVIEW: 'review', FINAL: 'final', ERROR: 'error' };
 
@@ -60,7 +60,8 @@ export default function TakeAssessment() {
       navigate('/');
       return;
     }
-    loadTopic(0);
+    // Handed over by another test type's page when the paper mixes types.
+    loadTopic(Number.isInteger(state?.topicIndex) ? state.topicIndex : 0);
   }, []);
 
   async function loadTopic(idx) {
@@ -120,7 +121,11 @@ export default function TakeAssessment() {
     try {
       await candidateAPI.submitAnswers(id, sessionId, topicIndex, finalAnswers.map(a => a ?? -1));
       const nextIdx = topicIndex + 1;
-      if (nextIdx < assessment.topics.length) {
+      const next = assessment.topics[nextIdx];
+      if (next && (next.type || 'mcq') !== 'mcq') {
+        // A case study, written section or coding topic runs on its own page.
+        navigate(topicRoute(id, next), { replace: true, state: { sessionId, assessment, topicIndex: nextIdx } });
+      } else if (nextIdx < assessment.topics.length) {
         await loadTopic(nextIdx);
       } else {
         sessionStorage.removeItem(`session_${id}`);

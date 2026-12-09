@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { pdfSafe } from '../domain/billing/invoice.js';
+import { scoreSummary, TYPE_LABELS, POINTS_PER_ANSWER } from '../domain/assessment/competency.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -62,6 +63,12 @@ function scoreColour(p) {
   return '#ef4444';
 }
 
+/** 7 -> "7", 7.25 -> "7.3": marks can be fractional, but rarely need to look it. */
+function fmt(n) {
+  const v = Math.round((Number(n) || 0) * 10) / 10;
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
 /** Percentage that cannot come out NaN when a topic has no questions. */
 function pct(score, total) {
   const t = Number(total) || 0;
@@ -77,14 +84,17 @@ function pct(score, total) {
  * for an email attachment. Two copies of a 190-line layout would drift, and
  * the emailed one is the copy nobody would notice had drifted.
  */
-export function drawReport(doc, assessment, session) {
-  const totalPct = pct(session.totalScore, session.totalPossible);
+export function drawReport(doc, assessment, session, { images = new Map() } = {}) {
+  const summary = scoreSummary(assessment, session);
+  const totalPct = Math.round(summary.headlinePct);
+  const competency = summary.weighted
+    || (assessment.topics || []).some(t => t.type === 'case' || t.type === 'written');
 
   /* ── Header ─────────────────────────────────────────────────────────── */
   doc.fontSize(22).font('Helvetica-Bold').fillColor(INK)
     .text('AI4RECRUIT', MARGIN, 50, { lineBreak: false });
   doc.fontSize(10).font('Helvetica').fillColor(MUTED)
-    .text('Technical Assessment Report', MARGIN, 78, { lineBreak: false });
+    .text(competency ? 'Competency Assessment Report' : 'Technical Assessment Report', MARGIN, 78, { lineBreak: false });
   doc.moveTo(MARGIN, 96).lineTo(MARGIN + CONTENT_W, 96).stroke(RULE);
 
   /* ── Candidate ──────────────────────────────────────────────────────── */
@@ -123,37 +133,84 @@ export function drawReport(doc, assessment, session) {
 
   doc.fontSize(10).font('Helvetica').fillColor('#0369a1')
     .text(
-      `${session.totalScore || 0} of ${session.totalPossible || 0} questions correct`,
+      summary.weighted
+        ? `Weighted score  ·  Overall (unweighted) ${Math.round(summary.overallPct)}%  ·  ${fmt(summary.points)} of ${fmt(summary.maxPoints)} points`
+        : `${fmt(session.totalScore)} of ${session.totalPossible || 0} points`,
       MARGIN + 120, boxTop + 43, { width: CONTENT_W - 140, lineBreak: false },
     );
 
-  y = boxTop + BOX_H + 30;
+  y = boxTop + BOX_H + 14;
 
-  /* ── Topic breakdown ────────────────────────────────────────────────── */
+  if (summary.gradingPending) {
+    doc.fontSize(9).font('Helvetica-Oblique').fillColor('#b45309')
+      .text('Some written answers are still being marked by the AI. Download the report again shortly for the final score.',
+        MARGIN, y, { width: CONTENT_W });
+    y += 16;
+  }
+  y += 16;
+
+  /* ── Competency breakdown ───────────────────────────────────────────── */
   doc.fontSize(13).font('Helvetica-Bold').fillColor(INK)
-    .text('Topic breakdown', MARGIN, y, { lineBreak: false });
+    .text(competency ? 'Competency breakdown' : 'Topic breakdown', MARGIN, y, { lineBreak: false });
   y += 22;
 
-  for (const result of session.topicResults || []) {
-    const tp = pct(result.score, result.total);
+  // Column layout for the weighted table: skill | test | score | weight | points.
+  const COL = { test: MARGIN + 200, score: MARGIN + 300, weight: MARGIN + 370, points: MARGIN + 425 };
 
-    // Two absolutely positioned runs on one baseline. The old version used
-    // `continued: true` with `align: 'right'`, which right-aligns nothing and
-    // leaves the cursor mid-line for the bar to draw through.
+  if (summary.weighted) {
+    doc.fontSize(8).font('Helvetica-Bold').fillColor(MUTED);
+    doc.text('SKILL', MARGIN, y, { lineBreak: false });
+    doc.text('TEST', COL.test, y, { lineBreak: false });
+    doc.text('SCORE', COL.score, y, { width: 60, align: 'right', lineBreak: false });
+    doc.text('WEIGHT', COL.weight, y, { width: 50, align: 'right', lineBreak: false });
+    doc.text('WEIGHTED', COL.points, y, { width: CONTENT_W - (COL.points - MARGIN), align: 'right', lineBreak: false });
+    y += 14;
+  }
+
+  for (const row of summary.topics) {
+    if (y + 40 > CONTENT_BOTTOM) { doc.addPage(); y = MARGIN; }
+    const tp = Math.round(row.pct);
+    const status = !row.submitted ? 'Not attempted' : row.gradingPending ? 'Marking...' : null;
+
     doc.fontSize(11).font('Helvetica-Bold').fillColor('#1f2937')
-      .text(pdfSafe(result.topicName || 'Topic'), MARGIN, y, { width: CONTENT_W - 110, lineBreak: false });
+      .text(pdfSafe(row.name || 'Skill'), MARGIN, y, { width: (summary.weighted ? 195 : CONTENT_W - 200), lineBreak: false, ellipsis: true });
 
-    doc.font('Helvetica').fillColor(MUTED)
-      .text(`${result.score || 0}/${result.total || 0}  (${tp}%)`,
-        MARGIN + CONTENT_W - 110, y, { width: 110, align: 'right', lineBreak: false });
+    if (summary.weighted) {
+      doc.fontSize(9).font('Helvetica').fillColor(MUTED)
+        .text(TYPE_LABELS[row.type] || row.type, COL.test, y + 1, { width: 95, lineBreak: false });
+      doc.fontSize(10).fillColor('#1f2937')
+        .text(status || `${tp}%`, COL.score, y, { width: 60, align: 'right', lineBreak: false });
+      doc.text(`${row.weight}%`, COL.weight, y, { width: 50, align: 'right', lineBreak: false });
+      doc.font('Helvetica-Bold')
+        .text(fmt(row.contribution), COL.points, y, { width: CONTENT_W - (COL.points - MARGIN), align: 'right', lineBreak: false });
+    } else {
+      doc.fontSize(9).font('Helvetica').fillColor(MUTED)
+        .text(TYPE_LABELS[row.type] || row.type, MARGIN + CONTENT_W - 200, y + 1, { width: 90, lineBreak: false });
+      doc.fontSize(10).fillColor(MUTED)
+        .text(status || `${fmt(row.score)}/${row.total}  (${tp}%)`,
+          MARGIN + CONTENT_W - 110, y, { width: 110, align: 'right', lineBreak: false });
+    }
 
     y += 18;
-
     doc.roundedRect(MARGIN, y, CONTENT_W, 6, 3).fill('#f3f4f6');
     const fillW = Math.round(CONTENT_W * tp / 100);
     if (fillW > 0) doc.roundedRect(MARGIN, y, fillW, 6, 3).fill(scoreColour(tp));
+    y += 20;
+  }
 
-    y += 22;
+  if (summary.weighted) {
+    doc.moveTo(MARGIN, y).lineTo(MARGIN + CONTENT_W, y).stroke(RULE);
+    y += 8;
+    doc.fontSize(11).font('Helvetica-Bold').fillColor(INK)
+      .text('Weighted score', MARGIN, y, { lineBreak: false });
+    doc.text('100%', COL.weight, y, { width: 50, align: 'right', lineBreak: false });
+    doc.text(`${fmt(summary.weightedPct)} / 100`, COL.points - 30, y,
+      { width: CONTENT_W - (COL.points - MARGIN) + 30, align: 'right', lineBreak: false });
+    y += 16;
+    doc.fontSize(8).font('Helvetica').fillColor(MUTED)
+      .text('Each skill\'s score x its weightage. Overall (unweighted) counts every point equally.',
+        MARGIN, y, { width: CONTENT_W });
+    y += 18;
   }
 
   /* ── Question review ────────────────────────────────────────────────── */
@@ -240,6 +297,71 @@ export function drawReport(doc, assessment, session) {
     }
   }
 
+  /* ── Written answers and case studies ───────────────────────────────── */
+  const openResults = (session.topicResults || []).filter(r => (r.type === 'case' || r.type === 'written') && (r.answers || []).length);
+  if (openResults.length) {
+    doc.addPage();
+    y = MARGIN;
+    doc.fontSize(14).font('Helvetica-Bold').fillColor(INK)
+      .text('Case studies and written answers', MARGIN, y, { lineBreak: false });
+    y += 18;
+    doc.fontSize(8).font('Helvetica').fillColor(MUTED)
+      .text(`Marked by AI out of ${POINTS_PER_ANSWER} against the question's model answer. Marks set by the recruiter are labelled.`,
+        MARGIN, y, { width: CONTENT_W });
+    y += 20;
+
+    const block = (str, { size = 9, font = 'Helvetica', color = '#1f2937', indent = 0, gap = 4 } = {}) => {
+      const t = pdfSafe(str || '');
+      if (!t) return;
+      doc.fontSize(size).font(font);
+      const h = doc.heightOfString(t, { width: CONTENT_W - indent });
+      // Long answers may run past a page; let PDFKit flow them, then resync.
+      ensure(Math.min(h, 200) + gap + 4);
+      doc.fillColor(color).text(t, MARGIN + indent, y, { width: CONTENT_W - indent });
+      y = doc.y + gap;
+    };
+
+    for (const result of openResults) {
+      ensure(40);
+      doc.fontSize(12).font('Helvetica-Bold').fillColor('#1d4ed8')
+        .text(pdfSafe(`${result.topicName}  ·  ${TYPE_LABELS[result.type]}`), MARGIN, y, { width: CONTENT_W, lineBreak: false });
+      y += 18;
+      if (result.grading?.status !== 'done') {
+        block(result.grading?.status === 'failed'
+          ? 'The AI could not mark these answers. Use Re-grade on the results page.'
+          : 'Still being marked by the AI.', { font: 'Helvetica-Oblique', color: '#b45309' });
+      }
+
+      result.answers.forEach((a, n) => {
+        ensure(50);
+        const mark = a.score === null || a.score === undefined ? '-' : `${fmt(a.score)}/${POINTS_PER_ANSWER}`;
+        const heading = result.type === 'case' ? `Case ${n + 1}: ${a.title}` : `Q${n + 1}. ${a.question}`;
+        block(`${heading}   [${mark}${a.manual ? ', set by recruiter' : ''}]`, { size: 10, font: 'Helvetica-Bold', gap: 4 });
+        block(a.answer ? `Answer: ${a.answer.length > 2500 ? `${a.answer.slice(0, 2500)}...` : a.answer}` : 'Answer: (no written answer)',
+          { indent: 10, color: '#374151' });
+
+        for (const imageId of a.imageIds || []) {
+          const buf = images.get(imageId);
+          if (!buf) continue;
+          ensure(190);
+          try {
+            doc.image(buf, MARGIN + 10, y, { fit: [260, 180] });
+            y += 186;
+          } catch {
+            block('(photo could not be embedded)', { indent: 10, color: MUTED });
+          }
+        }
+
+        for (const c of a.criteria || []) {
+          block(`- ${c.criterion}: ${fmt(c.score)}/${POINTS_PER_ANSWER}${c.comment ? `  ${c.comment}` : ''}`, { indent: 10, color: '#4b5563', gap: 2 });
+        }
+        if (a.feedback) block(`AI feedback: ${a.feedback}`, { indent: 10, color: MUTED });
+        y += 8;
+      });
+      y += 6;
+    }
+  }
+
   /* ── Footer ─────────────────────────────────────────────────────────── */
   // One line at the foot of each page, inside the content area.
   //
@@ -280,7 +402,23 @@ export function reportFileName(session) {
 /**
  * The same report as a buffer, for attaching to an email.
  */
-export function renderReportBuffer(assessment, session) {
+/** The case-study photos this attempt attached, as buffers PDFKit can embed. */
+async function loadReportImages(assessment, session) {
+  const ids = (session.topicResults || []).flatMap(r => (r.answers || []).flatMap(a => a.imageIds || []));
+  const images = new Map();
+  await Promise.all(ids.map(async (imageId) => {
+    try {
+      const rec = await store.getAnswerImage(assessment.id, imageId);
+      // PDFKit embeds JPEG and PNG; the page converts photos to JPEG anyway.
+      const m = /^data:image\/(?:jpeg|png);base64,(.+)$/.exec(rec?.dataUrl || '');
+      if (m) images.set(imageId, Buffer.from(m[1], 'base64'));
+    } catch { /* a missing photo leaves a gap, not a broken report */ }
+  }));
+  return images;
+}
+
+export async function renderReportBuffer(assessment, session) {
+  const images = await loadReportImages(assessment, session);
   return new Promise((resolve, reject) => {
     const doc = newReportDoc();
     const chunks = [];
@@ -288,7 +426,7 @@ export function renderReportBuffer(assessment, session) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
     try {
-      drawReport(doc, assessment, session);
+      drawReport(doc, assessment, session, { images });
       doc.end();
     } catch (err) {
       reject(err);
@@ -305,6 +443,7 @@ router.get('/:id/sessions/:sessionId/report', async (req, res) => {
     const session = (assessment.sessions || []).find(s => s.id === sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
+    const images = await loadReportImages(assessment, session);
     const doc = newReportDoc();
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
@@ -313,7 +452,7 @@ router.get('/:id/sessions/:sessionId/report', async (req, res) => {
     );
     doc.pipe(res);
 
-    drawReport(doc, assessment, session);
+    drawReport(doc, assessment, session, { images });
     doc.end();
   } catch (err) {
     console.error('[report] could not generate:', err);

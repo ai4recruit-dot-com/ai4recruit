@@ -9,11 +9,12 @@
 
 import { emailShell } from '../services/mailer.js';
 import { escapeHtml } from '../shared/validate.js';
+import { scoreSummary } from '../domain/assessment/competency.js';
 
 export function buildReportEmail(assessment, session, recruiterName, recruiterEmail) {
-  const scored = session.totalPossible
-    ? Math.round((session.totalScore / session.totalPossible) * 100)
-    : 0;
+  // The weighted score when the recruiter set weightages, as in the PDF.
+  const summary = scoreSummary(assessment, session);
+  const scored = Math.round(summary.headlinePct);
 
   return {
     subject: `Your assessment report - ${assessment.position}`,
@@ -25,7 +26,7 @@ export function buildReportEmail(assessment, session, recruiterName, recruiterEm
       <p>Thank you for completing the <strong>${escapeHtml(assessment.position)}</strong> assessment.
          Your report is attached as a PDF.</p>
       <p style="font-size:15px">You scored <strong>${scored}%</strong>
-         (${session.totalScore} of ${session.totalPossible}).</p>
+         ${summary.weighted ? '(weighted by skill)' : `(${session.totalScore} of ${session.totalPossible})`}.</p>
       <p style="color:#6b7280;font-size:13px">
         This report was sent by ${escapeHtml(recruiterName)}. Reply to this email if you have any questions
         about it.

@@ -171,6 +171,65 @@ function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerNa
   );
 }
 
+/** A case study or written question, with the marking notes the AI will use. */
+function OpenItem({ item, index, isCase }) {
+  const [showGuide, setShowGuide] = useState(false);
+  return (
+    <article className="rounded-xl border border-ink-200 bg-white p-4 shadow-xs sm:p-5">
+      <header className="mb-2 flex flex-wrap items-center gap-2">
+        <span className="flex h-7 min-w-[1.75rem] items-center justify-center rounded-full bg-ink-900 px-2 font-mono text-xs font-semibold text-white">
+          {index + 1}
+        </span>
+        {isCase
+          ? <span className="font-semibold text-ink-900">{item.title}</span>
+          : item.kind && <Badge tone={item.kind === 'situational' ? 'yellow' : 'blue'}>{item.kind}</Badge>}
+      </header>
+      {isCase ? (
+        <>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-700">{item.scenario}</p>
+          <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-500">Tasks</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-ink-700">
+            {(item.tasks || []).map((t, i) => <li key={i}>{t}</li>)}
+          </ol>
+        </>
+      ) : (
+        <RichText text={item.question} className="text-[0.9375rem] font-medium leading-relaxed text-ink-900" />
+      )}
+      <button type="button" onClick={() => setShowGuide(v => !v)} className="mt-3 text-xs font-medium text-cobalt-700 hover:text-cobalt-800">
+        {showGuide ? 'Hide marking guide' : 'How the AI will mark it'}
+      </button>
+      {showGuide && (
+        <div className="mt-2 space-y-2 rounded-lg bg-cobalt-50/60 p-3 text-sm leading-relaxed text-ink-700">
+          {isCase ? (
+            <>
+              <ul className="space-y-1">
+                {(item.rubric || []).map((r, i) => (
+                  <li key={i}><span className="font-medium text-ink-900">{r.criterion}</span>{r.description ? ` - ${r.description}` : ''}</li>
+                ))}
+              </ul>
+              {item.idealApproach && <p><span className="font-medium text-ink-900">Strong answer: </span>{item.idealApproach}</p>}
+            </>
+          ) : (
+            <>
+              {item.idealAnswer && <p><span className="font-medium text-ink-900">Strong answer: </span>{item.idealAnswer}</p>}
+              {item.keyPoints?.length > 0 && (
+                <ul className="list-disc space-y-0.5 pl-5">{item.keyPoints.map((k, i) => <li key={i}>{k}</li>)}</ul>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+const TYPE_TAG = {
+  code: { cls: 'bg-ink-900 text-white', label: (t) => `${t.challengeCount} coding challenge${t.challengeCount !== 1 ? 's' : ''}` },
+  case: { cls: 'bg-emerald-100 text-emerald-700', label: (t) => `${t.cases?.length || 0} case stud${t.cases?.length !== 1 ? 'ies' : 'y'}` },
+  written: { cls: 'bg-amber-100 text-amber-700', label: (t) => `${t.questions?.length || 0} written question${t.questions?.length !== 1 ? 's' : ''}` },
+  mcq: { cls: 'bg-violet-100 text-violet-700', label: (t) => `${t.questions?.length || 0} question${t.questions?.length !== 1 ? 's' : ''}` },
+};
+
 export default function QuestionReview({ draft, providers = [], onDraftChange, onPublish, onBack }) {
   const [active, setActive] = useState(0);
   const [aiProvider, setAiProvider] = useState(draft.aiProvider || providers[0]?.id || '');
@@ -187,7 +246,11 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
 
   const topic = draft.topics[active] || draft.topics[0];
   const mcqTopics = draft.topics.filter(t => t.type === 'mcq');
-  const totalQuestions = mcqTopics.reduce((n, t) => n + t.questions.length, 0);
+  // Everything the AI wrote: MCQ, case studies and written questions.
+  const aiTopics = draft.topics.filter(t => t.type !== 'code');
+  const totalQuestions = draft.topics.reduce(
+    (n, t) => n + (t.type === 'case' ? (t.cases?.length || 0) : t.type === 'code' ? 0 : (t.questions?.length || 0)), 0,
+  );
   const locked = !!busy || publishing;
 
   // The page behind must not scroll while the review covers it.
@@ -351,7 +414,7 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
             </button>
           </div>
 
-          {mcqTopics.length > 0 && (
+          {aiTopics.length > 0 && (
             <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-violet-100 bg-violet-50/50 p-2.5">
               <label htmlFor="review-ai" className="pl-1 text-xs font-semibold text-violet-800">AI model</label>
               <select
@@ -392,17 +455,14 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
                     isActive ? 'bg-cobalt-50 text-cobalt-800 ring-1 ring-cobalt-200' : 'text-ink-600 hover:bg-ink-50'
                   }`}
                 >
-                  <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${
-                    t.type === 'code' ? 'bg-ink-900 text-white' : 'bg-violet-100 text-violet-700'
-                  }`}>
+                  <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg ${(TYPE_TAG[t.type] || TYPE_TAG.mcq).cls}`}>
                     {t.type === 'code' ? <CodeIcon className="h-3.5 w-3.5" /> : <SparkIcon className="h-3.5 w-3.5" />}
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{t.name}</span>
                     <span className="block text-xs text-ink-400">
-                      {t.type === 'code'
-                        ? `${t.challengeCount} coding challenge${t.challengeCount !== 1 ? 's' : ''}`
-                        : `${t.questions.length} question${t.questions.length !== 1 ? 's' : ''}`}
+                      {(TYPE_TAG[t.type] || TYPE_TAG.mcq).label(t)}
+                      {Number.isInteger(t.weight) ? ` · ${t.weight}%` : ''}
                     </span>
                   </span>
                 </button>
@@ -422,7 +482,39 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
               </div>
             )}
 
-            {topic.type === 'code' ? (
+            {topic.type === 'case' || topic.type === 'written' ? (
+              <div className="mx-auto max-w-3xl">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-display font-semibold text-ink-900">
+                      {topic.name} <span className="text-sm font-normal text-ink-400">· {topic.type === 'case' ? 'Case study' : 'Assess (written)'}</span>
+                    </h3>
+                    <p className="text-xs text-ink-500">
+                      {topic.type === 'case'
+                        ? `Answered in writing, with optional photos of a plan. ${Math.round((topic.timeLimit || 1800) / 60)} minutes.`
+                        : draft.varied
+                          ? `Each candidate gets a random ${topic.count} of these ${topic.questions.length}. ${Math.round((topic.timePerQuestion || 300) / 60)} min per answer.`
+                          : `Every candidate answers these ${topic.questions.length}. ${Math.round((topic.timePerQuestion || 300) / 60)} min per answer.`}
+                      {' '}Marked by AI out of 10 each.
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={busy?.kind === 'topic' && busy.topic === active}
+                    disabled={locked}
+                    onClick={() => regenerateAll(active)}
+                  >
+                    Regenerate this skill
+                  </Button>
+                </div>
+                <div className="grid gap-3">
+                  {(topic.type === 'case' ? topic.cases : topic.questions).map((item, i) => (
+                    <OpenItem key={`${i}-${(item.title || item.question || '').slice(0, 20)}`} item={item} index={i} isCase={topic.type === 'case'} />
+                  ))}
+                </div>
+              </div>
+            ) : topic.type === 'code' ? (
               <div className="mx-auto max-w-3xl">
                 <div className="mb-4 rounded-xl border border-ink-200 bg-white p-4 text-sm text-ink-600">
                   Coding challenges come from our curated bank rather than the AI, so they are not regenerated here.
