@@ -183,7 +183,9 @@ export const recruiterAPI = {
       { instruction, aiProvider },
       { timeout: 180_000 },
     ).then(r => r.data),
-  publishDraft: (draftId) => api.post(`/recruiter/assessments/drafts/${draftId}/publish`).then(r => r.data),
+  /** `options.previousRoundId` makes the new assessment the next round of that one. */
+  publishDraft: (draftId, options) =>
+    api.post(`/recruiter/assessments/drafts/${draftId}/publish`, options || {}).then(r => r.data),
   discardDraft: (draftId) => api.delete(`/recruiter/assessments/drafts/${draftId}`).then(r => r.data),
   getAssessment: (id) => api.get(`/recruiter/assessments/${id}`).then(r => r.data),
   deleteAssessment: (id) => api.delete(`/recruiter/assessments/${id}`).then(r => r.data),
@@ -205,6 +207,16 @@ export const recruiterAPI = {
    * waiting: five hundred emails is minutes of work, and no browser holds a
    * request open that long. This is what the panel polls afterwards.
    */
+  /** Shortlist, reject, or clear (decision null) several finished attempts. */
+  setDecisions: (id, sessionIds, decision) =>
+    api.post(`/recruiter/assessments/${id}/sessions/decision`, { sessionIds, decision }).then(r => r.data),
+  /**
+   * Invite shortlisted candidates from this assessment to another one - the
+   * next round. Answers 202 with a job id like a bulk invite, or 200 with
+   * queued 0 when everyone was already invited there.
+   */
+  advanceRound: (id, sessionIds, targetAssessmentId) =>
+    api.post(`/recruiter/assessments/${id}/rounds/advance`, { sessionIds, targetAssessmentId }).then(r => r.data),
   getJob: (assessmentId, jobId) =>
     api.get(`/recruiter/assessments/${assessmentId}/jobs/${jobId}`).then(r => r.data),
   /** Set the sitting window, or pass null to remove it. */

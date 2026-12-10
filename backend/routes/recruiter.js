@@ -54,6 +54,7 @@ router.get('/', async (req, res) => {
       passingScore: a.passingScore ?? null,
       topics: a.topics.map(t => ({ name: t.name, timePerQuestion: t.timePerQuestion })),
       createdAt: a.createdAt,
+      round: a.round || null,
       sessionCount: (a.sessions || []).length,
       completedCount: (a.sessions || []).filter(s => s.status === 'completed').length,
     })));
@@ -947,6 +948,49 @@ router.post(
   }
 );
 
+/* ── Rounds ────────────────────────────────────────────────────────────── */
+
+const normEmail = (value) => String(value || '').trim().toLowerCase();
+
+/**
+ * The round a follow-up assessment is, from the one it follows. Null when
+ * there is no previous round or it is not this recruiter's.
+ */
+async function roundLinkFrom(previousId, recruiterEmail) {
+  if (typeof previousId !== 'string' || !previousId) return null;
+  const previous = await store.getAssessment(previousId);
+  if (!previous || previous.recruiterId !== recruiterEmail) return null;
+  return { number: (previous.round?.number || 1) + 1, previousAssessmentId: previous.id };
+}
+
+/** Records on the earlier round that `nextId` follows it. */
+async function linkNextRound(previousId, nextId) {
+  await store.updateAssessment(previousId, (a) => {
+    const list = Array.isArray(a.nextRounds) ? a.nextRounds : [];
+    if (!list.includes(nextId)) a.nextRounds = [...list, nextId];
+  });
+}
+
+/** The rounds either side of an assessment, named, for its pages. */
+async function roundLinks(assessment, recruiterEmail) {
+  const prevId = assessment.round?.previousAssessmentId || null;
+  const ids = [prevId, ...(assessment.nextRounds || [])].filter(Boolean);
+  const docs = await Promise.all(ids.map(id => store.getAssessment(id).catch(() => null)));
+  const byId = new Map(docs.filter(d => d && d.recruiterId === recruiterEmail).map(d => [d.id, d]));
+  return {
+    round: assessment.round
+      ? {
+          number: assessment.round.number,
+          previousAssessmentId: byId.has(prevId) ? prevId : null,
+          previousPosition: byId.get(prevId)?.position || null,
+        }
+      : null,
+    nextRounds: (assessment.nextRounds || [])
+      .filter(id => byId.has(id))
+      .map(id => ({ id, position: byId.get(id).position, number: byId.get(id).round?.number || null })),
+  };
+}
+
 /**
  * Step 2: publish the reviewed draft as an assessment. This is where the
  * quota slot is reserved, exactly as the one-step create does.
@@ -962,6 +1006,7 @@ router.post(
       const draft = await loadDraft(req.params.draftId, req.user.email);
       if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
       req.draft = draft;
+      req.previousRoundId = req.body?.previousRoundId || null;
       // The plan gates read the topic types from the body; the plan may have
       // changed since the draft was made, so they run again here.
       req.body = { topics: draft.topics.map(t => ({ name: t.name, type: t.type })) };
@@ -981,7 +1026,12 @@ router.post(
       }
 
       const assessment = assessmentFromInput(draft.input, topicsFromDraft(draft), req.user.email, draft.aiProvider);
+      // A next round created from the pipeline knows which round it is from
+      // the moment it exists, before any invitation names it.
+      const round = await roundLinkFrom(req.previousRoundId, req.user.email);
+      if (round) assessment.round = round;
       await store.saveAssessment(assessment);
+      if (round) await linkNextRound(round.previousAssessmentId, assessment.id);
       await redis.del(draftKey(draft.id)).catch(() => {});
       res.status(201).json({ id: assessment.id, message: 'Assessment created successfully' });
     } catch (err) {
@@ -1057,10 +1107,12 @@ router.get('/:id', async (req, res) => {
     // Marking that stopped when the server restarted is picked up again here,
     // which is when somebody would notice it had not finished.
     healPendingGrades(assessment);
+    const links = await roundLinks(assessment, req.user.email);
 
     res.json({
       id: assessment.id,
       position: assessment.position,
+      yearsOfExperience: assessment.yearsOfExperience ?? null,
       experienceLevel: assessment.experienceLevel || null,
       focusArea: assessment.focusArea || null,
       difficulty: assessment.difficulty || null,
@@ -1074,6 +1126,8 @@ router.get('/:id', async (req, res) => {
       window: windowState(assessment),
       createdAt: assessment.createdAt,
       weighted: assessment.topics.some(t => Number.isInteger(t.weight)),
+      round: links.round,
+      nextRounds: links.nextRounds,
       topics: assessment.topics.map(t => ({
         name: t.name,
         type: t.type || 'mcq',
@@ -1113,6 +1167,10 @@ router.get('/:id', async (req, res) => {
         // When the report was emailed, so the pipeline can show who has had
         // theirs and a bulk send does not go out twice by accident.
         reportSentAt: s.reportSentAt || null,
+        // The recruiter's shortlist mark, and the next round they were sent to.
+        decision: s.decision || null,
+        decidedAt: s.decidedAt || null,
+        advancedTo: s.advancedTo || null,
         // An attempt the window ended for, rather than one the candidate
         // finished. The difference matters when reading a partial score.
         closedByWindow: !!s.closedByWindow,
@@ -1130,6 +1188,115 @@ router.get('/:id', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch assessment' });
+  }
+});
+
+/* ── Shortlisting and the next round ─────────────────────────────────── */
+
+const DECISIONS = new Set(['shortlisted', 'rejected']);
+const MAX_DECISION_BATCH = 1000;
+
+/** Shortlist, reject or clear the mark on several finished attempts. */
+router.post('/:id/sessions/decision', async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const { sessionIds, decision = null } = req.body || {};
+    if (!Array.isArray(sessionIds) || !sessionIds.length) {
+      return res.status(400).json({ error: 'Pick at least one candidate.' });
+    }
+    if (sessionIds.length > MAX_DECISION_BATCH) {
+      return res.status(400).json({ error: `Mark at most ${MAX_DECISION_BATCH} candidates at a time.` });
+    }
+    if (decision !== null && !DECISIONS.has(decision)) {
+      return res.status(400).json({ error: 'That is not a valid decision.' });
+    }
+
+    const ids = [...new Set(sessionIds.map(String))];
+    const updated = await store.setSessionDecisions(assessment.id, ids, decision);
+    res.json({ updated: updated || [] });
+  } catch (err) {
+    console.error('[session decision]', err);
+    res.status(500).json({ error: 'Could not save that' });
+  }
+});
+
+/**
+ * Moves shortlisted candidates on to another assessment - the next round.
+ *
+ * It is an invitation like any other: the same review, the same allowance and
+ * the same queued send as a spreadsheet upload. What it adds is the link: each
+ * attempt records where the candidate went, and the two assessments point at
+ * each other as consecutive rounds.
+ */
+router.post('/:id/rounds/advance', async (req, res) => {
+  try {
+    const source = await store.getAssessment(req.params.id);
+    if (!source) return res.status(404).json({ error: 'Assessment not found' });
+    if (source.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const { sessionIds, targetAssessmentId } = req.body || {};
+    if (!Array.isArray(sessionIds) || !sessionIds.length) {
+      return res.status(400).json({ error: 'Pick at least one candidate to move on.' });
+    }
+    if (sessionIds.length > MAX_ROWS) {
+      return res.status(400).json({ error: `Move at most ${MAX_ROWS} candidates at a time.`, code: 'TOO_MANY_ROWS' });
+    }
+    if (typeof targetAssessmentId !== 'string' || !targetAssessmentId || targetAssessmentId === source.id) {
+      return res.status(400).json({ error: 'Pick a different assessment for the next round.' });
+    }
+    const target = await store.getAssessment(targetAssessmentId);
+    // Another recruiter's assessment is reported as missing, not forbidden.
+    if (!target || target.recruiterId !== req.user.email) {
+      return res.status(404).json({ error: 'That assessment was not found.' });
+    }
+
+    const wanted = new Set(sessionIds.map(String));
+    const picked = (source.sessions || []).filter(s => wanted.has(s.id));
+    if (picked.length !== wanted.size || picked.some(s => s.status !== 'completed' || s.decision !== 'shortlisted')) {
+      return res.status(400).json({
+        error: 'Only shortlisted candidates who have finished this assessment can move to the next round.',
+        code: 'NOT_SHORTLISTED',
+      });
+    }
+
+    const round = target.round || { number: (source.round?.number || 1) + 1, previousAssessmentId: source.id };
+    const stampLinks = async (emails) => {
+      if (!target.round) {
+        await store.updateAssessment(target.id, (a) => { if (!a.round) a.round = round; });
+      }
+      await linkNextRound(source.id, target.id);
+      const at = new Date().toISOString();
+      await store.updateAssessment(source.id, (a) => {
+        for (const s of a.sessions || []) {
+          if (wanted.has(s.id) && emails.has(normEmail(s.candidateEmail))) {
+            s.advancedTo = { assessmentId: target.id, at };
+          }
+        }
+      });
+    };
+
+    const rows = picked.map(s => ({ name: s.candidateName || s.candidateEmail, email: s.candidateEmail }));
+    const invited = new Set((target.invites || []).map(i => normEmail(i.candidateEmail)));
+    if (rows.every(r => invited.has(normEmail(r.email)))) {
+      // Nothing to send, but they are in that round all the same.
+      await stampLinks(new Set(rows.map(r => normEmail(r.email))));
+      return res.json({ queued: 0, summary: 'Everyone you picked is already invited to that assessment.' });
+    }
+
+    const out = await queueInviteBatch(req, target, rows, {
+      noValidError: 'None of the candidates you picked could be invited.',
+      lead: (n) => `Moving ${n} candidate${n === 1 ? '' : 's'} on needs ${n} invitation${n === 1 ? '' : 's'}`,
+      fewer: 'pick fewer candidates',
+      // Stamped before the send is queued, so the invitation already names the round.
+      beforeEnqueue: (valid, duplicates) => stampLinks(new Set([...valid, ...duplicates].map(r => normEmail(r.email)))),
+    });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[next round]', err);
+    res.status(500).json({ error: 'Could not move those candidates on' });
   }
 });
 
@@ -1311,48 +1478,75 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
       });
     }
 
-    const already = new Set(
-      (assessment.invites || []).map(i => String(i.candidateEmail || '').trim().toLowerCase())
-    );
-    const { valid, rejected, duplicates } = reviewCandidateRows(rows, already);
+    const out = await queueInviteBatch(req, assessment, rows, {
+      noValidError: 'No row in that file could be invited. Every row needs both a name and a valid email.',
+      lead: (n) => `That file would invite ${n} candidates`,
+      fewer: 'upload a shorter list',
+    });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    console.error('[bulk-invite]', err);
+    res.status(500).json({ error: 'Failed to invite from that file' });
+  }
+});
 
-    if (!valid.length) {
-      return res.status(400).json({
-        error: 'No row in that file could be invited. Every row needs both a name and a valid email.',
-        code: 'NO_VALID_ROWS',
-        rejected,
-        duplicates,
-      });
-    }
+/**
+ * Reviews candidate rows, reserves the allowance for the valid ones and queues
+ * their invitations: the shared core of a spreadsheet upload and of moving
+ * shortlisted candidates on to the next round.
+ *
+ * Returns { status, body } for the route to send. `beforeEnqueue(valid,
+ * duplicates)` runs once the allowance is held and before anything is queued;
+ * if it or the enqueue fails, the allowance is given back.
+ */
+async function queueInviteBatch(req, assessment, rows, { noValidError, lead, fewer, beforeEnqueue } = {}) {
+  const already = new Set(
+    (assessment.invites || []).map(i => String(i.candidateEmail || '').trim().toLowerCase())
+  );
+  const { valid, rejected, duplicates } = reviewCandidateRows(rows, already);
 
-    // One decision for the whole batch, inside the account lock. The bucket
-    // comes from the account: a day on Starter, a month on the paid plans.
-    const period = allowancePeriod(req.account || await store.getUser(req.user.email));
-    const reservation = await store.reserveQuota(
-      req.user.email,
-      'candidate',
-      (fresh) => candidateAllowance(fresh).limit,
-      period,
-      valid.length,
-    );
+  if (!valid.length) {
+    return {
+      status: 400,
+      body: { error: noValidError, code: 'NO_VALID_ROWS', rejected, duplicates },
+    };
+  }
 
-    if (reservation?.missing) {
-      return res.status(401).json({ error: 'This account no longer exists.' });
-    }
-    if (!reservation.ok) {
-      return res.status(403).json({
-        error: `That file would invite ${valid.length} candidates but only `
+  // One decision for the whole batch, inside the account lock. The bucket
+  // comes from the account: a day on Starter, a month on the paid plans.
+  const period = allowancePeriod(req.account || await store.getUser(req.user.email));
+  const reservation = await store.reserveQuota(
+    req.user.email,
+    'candidate',
+    (fresh) => candidateAllowance(fresh).limit,
+    period,
+    valid.length,
+  );
+
+  if (reservation?.missing) {
+    return { status: 401, body: { error: 'This account no longer exists.' } };
+  }
+  if (!reservation.ok) {
+    return {
+      status: 403,
+      body: {
+        error: `${lead(valid.length)} but only `
           + `${reservation.remaining} ${reservation.remaining === 1 ? 'is' : 'are'} left in your `
           + `${candidateAllowance(req.account).cadence === 'day' ? 'daily' : 'monthly'} allowance. `
           + (candidateAllowance(req.account).cadence === 'day'
             ? 'More become available tomorrow, or choose a plan for a monthly allowance.'
-            : 'Upgrade for a higher limit, or upload a shorter list - the allowance resets next month.'),
+            : `Upgrade for a higher limit, or ${fewer} - the allowance resets next month.`),
         code: 'CANDIDATE_QUOTA_EXCEEDED',
         usage: { used: reservation.used, limit: reservation.limit, remaining: reservation.remaining, period },
         requested: valid.length,
         upgradeUrl: '/pricing',
-      });
-    }
+      },
+    };
+  }
+
+  let job;
+  try {
+    if (beforeEnqueue) await beforeEnqueue(valid, duplicates);
 
     // Queued rather than sent here.
     //
@@ -1361,7 +1555,7 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
     // used to watch a spinner until something timed out, with no way to learn
     // how far it had got. The allowance is reserved above, before anything is
     // queued, so the limit still holds whatever the send does afterwards.
-    const job = await enqueue(INVITE_JOB, {
+    job = await enqueue(INVITE_JOB, {
       assessmentId: assessment.id,
       recruiterName: req.user.name,
       recruiterEmail: req.user.email,
@@ -1371,8 +1565,15 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
       ownerEmail: req.user.email,
       label: `${valid.length} invitations for ${assessment.position}`,
     });
+  } catch (err) {
+    await store.refundQuota(req.user.email, 'candidate', period, valid.length)
+      .catch(e => console.error('[invite batch] refund failed:', e.message));
+    throw err;
+  }
 
-    res.status(202).json({
+  return {
+    status: 202,
+    body: {
       jobId: job.id,
       queued: valid.length,
       summary: `${valid.length} invitation${valid.length === 1 ? '' : 's'} queued`
@@ -1381,12 +1582,9 @@ router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) 
       rejected,
       duplicates,
       usage: { used: reservation.used, limit: reservation.limit, period },
-    });
-  } catch (err) {
-    console.error('[bulk-invite]', err);
-    res.status(500).json({ error: 'Failed to invite from that file' });
-  }
-});
+    },
+  };
+}
 
 /**
  * Set or clear the sitting window after the assessment exists.

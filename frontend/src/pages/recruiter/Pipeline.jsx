@@ -8,11 +8,12 @@ import { useToast } from '../../lib/toast.jsx';
 import { usePlanFeatures } from '../../lib/planFeatures.js';
 import AppShell, { PageBack } from '../../components/recruiter/AppShell.jsx';
 import {
-  LoadingScreen, EmptyState, Select, ListIcon, MailIcon, ClockIcon,
+  LoadingScreen, EmptyState, Select, Input, Badge, ListIcon, MailIcon, ClockIcon, ArrowRightIcon,
 } from '../../components/ui/index.jsx';
 import AnswerKey from '../../components/recruiter/AnswerKey.jsx';
 import SendReports from '../../components/recruiter/SendReports.jsx';
 import OfferLogoNote from '../../components/recruiter/OfferLogoNote.jsx';
+import NextRoundModal from '../../components/recruiter/NextRoundModal.jsx';
 
 // Rendered inside AppShell like every other recruiter screen. The kanban is
 // wide, so the shell is given `wide` - the sidebar stays, the content is not
@@ -26,7 +27,7 @@ function headline(session) {
   return typeof h === 'number' ? Math.round(h) : pct(session.totalScore, session.totalPossible);
 }
 
-const TYPE_LABEL = { mcq: 'MCQ', code: 'Code', case: 'Case study', written: 'Assess' };
+const TYPE_LABEL = { mcq: 'MCQ', code: 'Code', case: 'Case study', written: 'Essay' };
 const fmt = (n) => { const v = Math.round((Number(n) || 0) * 10) / 10; return Number.isInteger(v) ? String(v) : v.toFixed(1); };
 
 function PercentBar({ value }) {
@@ -704,7 +705,7 @@ function CandidateAnalysisModal({ session, position, assessmentId, onChanged, on
   );
 }
 
-function CandidateCard({ session, assessmentId, position, onChanged }) {
+function CandidateCard({ session, assessmentId, position, onChanged, selected = false, onToggleSelect, nextRoundNo }) {
   // Reviewing a candidate is entirely reads - scores, topics, the analysis,
   // the PDF, the proctoring evidence. Only the two shortlist actions below
   // write anything, so only those two stop.
@@ -764,10 +765,34 @@ function CandidateCard({ session, assessmentId, position, onChanged }) {
     <div className="bg-white border border-ink-200 rounded-xl shadow-sm overflow-hidden">
       <div className="p-4">
         <div className="flex items-start justify-between mb-3">
-          <button type="button" onClick={() => setShowAnalysis(true)} className="text-left group" title="View full analysis">
-            <p className="font-semibold text-ink-900 text-sm group-hover:text-cobalt-600 transition-colors">{session.candidateName}</p>
-            <p className="text-xs text-ink-500">{session.candidateEmail}</p>
-          </button>
+          <div className="flex min-w-0 items-start gap-2.5">
+            {onToggleSelect && (
+              <input
+                type="checkbox"
+                checked={selected}
+                onChange={onToggleSelect}
+                aria-label={`Select ${session.candidateName}`}
+                className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-ink-300 text-cobalt-600"
+              />
+            )}
+            <div className="min-w-0">
+              <button type="button" onClick={() => setShowAnalysis(true)} className="text-left group" title="View full analysis">
+                <p className="font-semibold text-ink-900 text-sm group-hover:text-cobalt-600 transition-colors">{session.candidateName}</p>
+                <p className="text-xs text-ink-500">{session.candidateEmail}</p>
+              </button>
+              {(session.decision || session.advancedTo) && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {session.decision === 'shortlisted' && <Badge tone="green">Shortlisted</Badge>}
+                  {session.decision === 'rejected' && <Badge tone="neutral">Rejected</Badge>}
+                  {session.advancedTo && (
+                    <Link to={`/recruiter/assessments/${session.advancedTo.assessmentId}/pipeline`}>
+                      <Badge tone="blue">Sent to Round {nextRoundNo || 2}</Badge>
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
           {session.status === 'completed' && (
             <div className="flex items-center gap-1.5">
               <IntegrityBadge proctoring={session.proctoring} />
@@ -950,6 +975,16 @@ export default function Pipeline() {
   const [showKey, setShowKey] = useState(false);
   const [showSend, setShowSend] = useState(false);
   const { has } = usePlanFeatures();
+  const { readOnly } = useAccountStatus();
+  const toast = useToast();
+  // Shortlisting: which finished attempts are ticked, which marks are shown,
+  // and the two quick ways to tick by score.
+  const [selected, setSelected] = useState(() => new Set());
+  const [filter, setFilter] = useState('all');        // all | shortlisted | rejected | undecided
+  const [minScore, setMinScore] = useState('');
+  const [topN, setTopN] = useState('');
+  const [deciding, setDeciding] = useState(false);
+  const [showNextRound, setShowNextRound] = useState(false);
 
   const reload = () => recruiterAPI.getAssessment(id).then(setAssessment);
 
@@ -993,7 +1028,63 @@ export default function Pipeline() {
     inv => !sessions.some(s => s.candidateEmail?.toLowerCase() === inv.candidateEmail?.toLowerCase())
   );
   const inProgress = sessions.filter(s => s.status === 'in-progress');
-  let completed = sessions.filter(s => s.status === 'completed');
+  const allCompleted = sessions.filter(s => s.status === 'completed');
+  const counts = {
+    all: allCompleted.length,
+    shortlisted: allCompleted.filter(s => s.decision === 'shortlisted').length,
+    rejected: allCompleted.filter(s => s.decision === 'rejected').length,
+    undecided: allCompleted.filter(s => !s.decision).length,
+  };
+  let completed = filter === 'all'
+    ? allCompleted
+    : allCompleted.filter(s => (filter === 'undecided' ? !s.decision : s.decision === filter));
+
+  // Ticks only count for cards on screen, so a filter change cannot act on
+  // people the recruiter can no longer see.
+  const visibleIds = new Set(completed.map(s => s.id));
+  const picked = [...selected].filter(sid => visibleIds.has(sid));
+  // Score-based picks wait for the AI's marks: a half-marked score is not a rank.
+  const scored = completed.filter(s => !s.score?.gradingPending);
+  const pendingCount = completed.length - scored.length;
+  const waiting = allCompleted.filter(s => s.decision === 'shortlisted' && !s.advancedTo).length;
+  const roundNoById = Object.fromEntries((assessment.nextRounds || []).map(r => [r.id, r.number]));
+
+  const toggle = (sid) => setSelected(prev => {
+    const next = new Set(prev);
+    if (next.has(sid)) next.delete(sid); else next.add(sid);
+    return next;
+  });
+  const allPicked = completed.length > 0 && picked.length === completed.length;
+
+  function selectByScore() {
+    const min = Number(minScore);
+    if (minScore === '' || !Number.isFinite(min)) return;
+    setSelected(new Set(scored.filter(s => headline(s) >= min).map(s => s.id)));
+  }
+
+  function selectTop() {
+    const n = Math.floor(Number(topN));
+    if (!Number.isFinite(n) || n < 1) return;
+    const ranked = [...scored].sort((a, b) => headline(b) - headline(a));
+    setSelected(new Set(ranked.slice(0, n).map(s => s.id)));
+  }
+
+  async function decide(decision) {
+    if (!picked.length) return;
+    setDeciding(true);
+    try {
+      await recruiterAPI.setDecisions(id, picked, decision);
+      const n = picked.length;
+      const who = `${n} candidate${n === 1 ? '' : 's'}`;
+      toast.success(decision === 'shortlisted' ? `${who} shortlisted` : decision === 'rejected' ? `${who} rejected` : `Mark cleared for ${who}`);
+      setSelected(new Set());
+      await reload();
+    } catch (err) {
+      toast.error(errorMessage(err, 'That could not be saved.'));
+    } finally {
+      setDeciding(false);
+    }
+  }
 
   if (sort === 'score') {
     completed = [...completed].sort((a, b) => headline(b) - headline(a));
@@ -1037,6 +1128,22 @@ export default function Pipeline() {
     >
       <PageBack to={`/recruiter/assessments/${id}`} label="Assessment details" />
 
+      {(assessment.round || (assessment.nextRounds || []).length > 0) && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+          {assessment.round && <Badge tone="blue">Round {assessment.round.number}</Badge>}
+          {assessment.round?.previousAssessmentId && (
+            <Link to={`/recruiter/assessments/${assessment.round.previousAssessmentId}/pipeline`} className="text-cobalt-600 hover:underline">
+              ← Round {assessment.round.number - 1}: {assessment.round.previousPosition}
+            </Link>
+          )}
+          {(assessment.nextRounds || []).map(r => (
+            <Link key={r.id} to={`/recruiter/assessments/${r.id}/pipeline`} className="text-cobalt-600 hover:underline">
+              Round {r.number || (assessment.round?.number || 1) + 1}: {r.position} →
+            </Link>
+          ))}
+        </div>
+      )}
+
       {/* The sitting, when one was scheduled. Worth saying on this screen:
           "nobody has started" reads very differently when the window has not
           opened yet. */}
@@ -1070,6 +1177,13 @@ export default function Pipeline() {
       {showKey && (
         <AnswerKey assessmentId={id} position={assessment.position} onClose={() => setShowKey(false)} />
       )}
+      {showNextRound && (
+        <NextRoundModal
+          assessment={assessment}
+          onDone={reload}
+          onClose={() => setShowNextRound(false)}
+        />
+      )}
       {showSend && (
         <SendReports
           assessmentId={id}
@@ -1077,6 +1191,99 @@ export default function Pipeline() {
           onSent={reload}
           onClose={() => setShowSend(false)}
         />
+      )}
+
+      {allCompleted.length > 0 && (
+        <div className="mb-4 space-y-3 rounded-xl border border-ink-200 bg-white px-4 py-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'shortlisted', label: 'Shortlisted' },
+              { id: 'rejected', label: 'Rejected' },
+              { id: 'undecided', label: 'Undecided' },
+            ].map(f => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  filter === f.id
+                    ? 'border-cobalt-600 bg-cobalt-600 text-white'
+                    : 'border-ink-200 text-ink-600 hover:border-cobalt-200'
+                }`}
+              >
+                {f.label} <span className="opacity-70">{counts[f.id]}</span>
+              </button>
+            ))}
+            {waiting > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowNextRound(true)}
+                disabled={readOnly}
+                className="btn-primary btn-sm ml-auto disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Send to next round ({waiting}) <ArrowRightIcon className="ml-1.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-600">
+            <form className="flex items-center gap-1.5" onSubmit={e => { e.preventDefault(); selectByScore(); }}>
+              <span>Score ≥</span>
+              <Input type="number" min="0" max="100" value={minScore} onChange={e => setMinScore(e.target.value)} className="w-16 py-1 text-xs" aria-label="Minimum score" />
+              <span>%</span>
+              <button type="submit" className="font-medium text-cobalt-600 hover:underline">Select</button>
+            </form>
+            <form className="flex items-center gap-1.5" onSubmit={e => { e.preventDefault(); selectTop(); }}>
+              <span>Top</span>
+              <Input type="number" min="1" value={topN} onChange={e => setTopN(e.target.value)} className="w-16 py-1 text-xs" aria-label="How many top scorers" />
+              <button type="submit" className="font-medium text-cobalt-600 hover:underline">Select</button>
+            </form>
+            <button
+              type="button"
+              onClick={() => setSelected(allPicked ? new Set() : new Set(completed.map(s => s.id)))}
+              className="font-medium text-cobalt-600 hover:underline"
+            >
+              {allPicked ? 'Clear selection' : 'Select all'}
+            </button>
+            <span className="text-ink-400">{picked.length} selected</span>
+          </div>
+
+          {picked.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => decide('shortlisted')}
+                disabled={deciding || readOnly}
+                className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700 disabled:opacity-40"
+              >
+                Shortlist ({picked.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => decide('rejected')}
+                disabled={deciding || readOnly}
+                className="rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 hover:bg-ink-50 disabled:opacity-40"
+              >
+                Reject ({picked.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => decide(null)}
+                disabled={deciding || readOnly}
+                className="rounded-lg px-3 py-1.5 text-xs font-medium text-ink-500 hover:bg-ink-50 disabled:opacity-40"
+              >
+                Clear mark
+              </button>
+            </div>
+          )}
+
+          {pendingCount > 0 && (
+            <p className="text-2xs text-amber-700">
+              {pendingCount} still being marked by the AI {pendingCount === 1 ? 'is' : 'are'} left out of score-based selection until the marks are in.
+            </p>
+          )}
+        </div>
       )}
 
       <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
@@ -1108,6 +1315,9 @@ export default function Pipeline() {
               assessmentId={id}
               position={assessment.position}
               onChanged={reload}
+              selected={selected.has(s.id)}
+              onToggleSelect={() => toggle(s.id)}
+              nextRoundNo={s.advancedTo ? roundNoById[s.advancedTo.assessmentId] : undefined}
             />
           ))}
         </Column>

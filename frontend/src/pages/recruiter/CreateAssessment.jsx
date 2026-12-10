@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { recruiterAPI } from '../../api.js';
 import QuestionReview from '../../components/recruiter/QuestionReview.jsx';
 import { useAccountStatus } from '../../lib/accountStatus.js';
@@ -86,13 +86,13 @@ function yearLabel(y) {
 }
 
 // One skill = one competency = one topic sent to the backend. The recruiter
-// picks how it is tested - MCQ, a coding challenge, a case study, or written
-// answers ("Assess") - and how much of the final score it carries.
+// picks how it is tested - MCQ, a coding challenge, a case study, or an
+// essay - and how much of the final score it carries.
 const TEST_TYPES = [
   { id: 'mcq', label: 'MCQ', on: 'bg-cobalt-600 text-white border-cobalt-600', hover: 'hover:border-cobalt-200' },
   { id: 'code', label: 'Code Challenge', on: 'bg-violet-600 text-white border-violet-600', hover: 'hover:border-violet-200' },
   { id: 'case', label: 'Case Study', on: 'bg-emerald-600 text-white border-emerald-600', hover: 'hover:border-emerald-200' },
-  { id: 'written', label: 'Assess', on: 'bg-amber-600 text-white border-amber-600', hover: 'hover:border-amber-200' },
+  { id: 'written', label: 'Essay', on: 'bg-amber-600 text-white border-amber-600', hover: 'hover:border-amber-200' },
 ];
 
 const FACTORY = { mcq: newMcqSkill, code: newCodeSkill, case: newCaseSkill, written: newWrittenSkill };
@@ -377,6 +377,37 @@ export default function CreateAssessment() {
   const [aiProvider, setAiProvider] = useState('');
   // The generated draft under review. Set means the review screen is open.
   const [reviewDraft, setReviewDraft] = useState(null);
+
+  // Opened from the pipeline as the next round of another assessment: the
+  // role is carried over and the shortlisted candidates are invited on publish.
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const nextRoundFrom = searchParams.get('nextRoundFrom') || '';
+  const [nextRound, setNextRound] = useState(null);   // { id, position, number, candidates }
+  const [nextRoundError, setNextRoundError] = useState('');
+
+  useEffect(() => {
+    if (!nextRoundFrom) return undefined;
+    let alive = true;
+    const wanted = Array.isArray(location.state?.sessionIds) ? new Set(location.state.sessionIds) : null;
+    recruiterAPI.getAssessment(nextRoundFrom)
+      .then((src) => {
+        if (!alive) return;
+        const candidates = (src.sessions || [])
+          .filter(s => s.status === 'completed' && s.decision === 'shortlisted' && !s.advancedTo
+            && (!wanted || wanted.has(s.id)))
+          .map(s => ({ sessionId: s.id, name: s.candidateName, email: s.candidateEmail }));
+        setNextRound({ id: src.id, position: src.position, number: (src.round?.number || 1) + 1, candidates });
+        setPosition(prev => prev || src.position || '');
+        if (Number.isFinite(Number(src.yearsOfExperience)) && src.yearsOfExperience !== null) {
+          setYearsOfExperience(Number(src.yearsOfExperience));
+        }
+      })
+      .catch(() => { if (alive) setNextRoundError('The previous round could not be loaded, so nobody will be invited automatically.'); });
+    return () => { alive = false; };
+    // location.state is read once, when the page opens from the pipeline.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextRoundFrom]);
 
   useEffect(() => {
     let alive = true;
@@ -695,7 +726,10 @@ export default function CreateAssessment() {
   async function publishReviewed() {
     let data;
     try {
-      data = await recruiterAPI.publishDraft(reviewDraft.id);
+      data = await recruiterAPI.publishDraft(
+        reviewDraft.id,
+        nextRound ? { previousRoundId: nextRound.id } : undefined,
+      );
     } catch (err) {
       // A plan limit reached between generating and publishing has a fix the
       // recruiter can act on; show it on the form with its link.
@@ -715,7 +749,19 @@ export default function CreateAssessment() {
     let invited = 0;
     let inviteFailed = null;
 
-    if (candidateRows.length) {
+    if (nextRound?.candidates.length) {
+      try {
+        const result = await recruiterAPI.advanceRound(
+          nextRound.id,
+          nextRound.candidates.map(c => c.sessionId),
+          data.id,
+        );
+        invited = result.queued || 0;
+      } catch (err) {
+        inviteFailed = err.response?.data?.error
+          || 'The assessment was created, but the shortlisted candidates could not be invited.';
+      }
+    } else if (candidateRows.length) {
       try {
         // Just the two fields the API wants. The rows also carry the
         // spreadsheet line number, which exists so the preview can point at
@@ -724,7 +770,7 @@ export default function CreateAssessment() {
           data.id,
           candidateRows.map(r => ({ name: r.name, email: r.email })),
         );
-        invited = result.sent || 0;
+        invited = result.queued || 0;
       } catch (err) {
         inviteFailed = err.response?.data?.error
           || 'The assessment was created, but the invitations could not be sent.';
@@ -734,6 +780,7 @@ export default function CreateAssessment() {
     const params = new URLSearchParams({ created: '1' });
     if (invited) params.set('invited', String(invited));
     if (inviteFailed) params.set('inviteError', inviteFailed);
+    if (nextRound) params.set('round', String(nextRound.number));
     navigate(`/recruiter/assessments/${data.id}?${params}`);
   }
 
@@ -1195,7 +1242,29 @@ export default function CreateAssessment() {
               Last, because it is the only part that acts on the outside world:
               everything above describes the assessment, this decides who is
               emailed the moment it exists. */}
+          {nextRound?.candidates.length ? (
           <div className="card">
+            <h2 className="font-semibold text-ink-900 mb-1">
+              Round {nextRound.number} candidates
+            </h2>
+            <p className="text-xs text-ink-500 mb-3">
+              Shortlisted from <strong>{nextRound.position}</strong>.{' '}
+              {nextRound.candidates.length === 1
+                ? 'This candidate is'
+                : `These ${nextRound.candidates.length} candidates are`} emailed a link as soon as this assessment is created.
+            </p>
+            <ul className="max-h-60 space-y-1 overflow-y-auto">
+              {nextRound.candidates.map(c => (
+                <li key={c.sessionId} className="flex items-center justify-between gap-3 rounded-lg border border-ink-100 px-3 py-2">
+                  <span className="truncate text-sm font-medium text-ink-800">{c.name}</span>
+                  <span className="truncate text-xs text-ink-400">{c.email}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          ) : (
+          <div className="card">
+            {nextRoundError && <p className="mb-2 text-sm text-amber-700">{nextRoundError}</p>}
             <h2 className="font-semibold text-ink-900 mb-1">
               Invite Candidates <span className="text-ink-400 font-normal text-sm">(optional)</span>
             </h2>
@@ -1210,6 +1279,7 @@ export default function CreateAssessment() {
               disabled={readOnly || loading}
             />
           </div>
+          )}
 
           {/* Sticky action bar - the primary action stays reachable on this long form. */}
           <div className="sticky bottom-0 -mx-4 border-t border-ink-100 bg-paper/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">

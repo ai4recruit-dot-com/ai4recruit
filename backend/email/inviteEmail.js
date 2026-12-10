@@ -41,7 +41,7 @@ export function assessmentBrief(assessment) {
   const parts = [];
   if (mcqCount) parts.push(`${mcqCount} multiple-choice question${mcqCount === 1 ? '' : 's'}`);
   if (codeCount) parts.push(`${codeCount} coding challenge${codeCount === 1 ? '' : 's'}`);
-  if (writtenCount) parts.push(`${writtenCount} written question${writtenCount === 1 ? '' : 's'}`);
+  if (writtenCount) parts.push(`${writtenCount} essay question${writtenCount === 1 ? '' : 's'}`);
   if (caseCount) parts.push(`${caseCount} case stud${caseCount === 1 ? 'y' : 'ies'}`);
 
   const rows = [
@@ -98,10 +98,15 @@ export function buildInviteEmail(assessment, invite, recruiterName) {
   const webLink = `${primaryFrontendUrl}/assess/${assessment.id}`;
   const link = smartLink(`/assess/${assessment.id}`);
 
+  // A later round says so, so a shortlisted candidate knows this is the next step.
+  const roundNo = Number(assessment.round?.number) > 1 ? Number(assessment.round.number) : null;
+
   return {
-    subject: `You've been invited to complete an assessment - ${assessment.position}`,
+    subject: roundNo
+      ? `Round ${roundNo}: you've been invited to the next assessment - ${assessment.position}`
+      : `You've been invited to complete an assessment - ${assessment.position}`,
     html: emailShell(`
-      <h2 style="margin-top:0">Assessment Invitation</h2>
+      <h2 style="margin-top:0">${roundNo ? `Round ${roundNo} Assessment Invitation` : 'Assessment Invitation'}</h2>
       <p>Hi ${escapeHtml(invite.candidateName)},</p>
       <p>You've been invited by <strong>${escapeHtml(recruiterName)}</strong> to complete a technical assessment for the <strong>${escapeHtml(assessment.position)}</strong> role.</p>
       ${assessmentBrief(assessment)}

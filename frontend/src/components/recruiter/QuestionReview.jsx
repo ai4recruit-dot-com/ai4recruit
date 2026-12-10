@@ -171,7 +171,7 @@ function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerNa
   );
 }
 
-/** A case study or written question, with the marking notes the AI will use. */
+/** A case study or essay question, with the marking notes the AI will use. */
 function OpenItem({ item, index, isCase }) {
   const [showGuide, setShowGuide] = useState(false);
   return (
@@ -226,7 +226,7 @@ function OpenItem({ item, index, isCase }) {
 const TYPE_TAG = {
   code: { cls: 'bg-ink-900 text-white', label: (t) => `${t.challengeCount} coding challenge${t.challengeCount !== 1 ? 's' : ''}` },
   case: { cls: 'bg-emerald-100 text-emerald-700', label: (t) => `${t.cases?.length || 0} case stud${t.cases?.length !== 1 ? 'ies' : 'y'}` },
-  written: { cls: 'bg-amber-100 text-amber-700', label: (t) => `${t.questions?.length || 0} written question${t.questions?.length !== 1 ? 's' : ''}` },
+  written: { cls: 'bg-amber-100 text-amber-700', label: (t) => `${t.questions?.length || 0} essay question${t.questions?.length !== 1 ? 's' : ''}` },
   mcq: { cls: 'bg-violet-100 text-violet-700', label: (t) => `${t.questions?.length || 0} question${t.questions?.length !== 1 ? 's' : ''}` },
 };
 
@@ -487,7 +487,7 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-display font-semibold text-ink-900">
-                      {topic.name} <span className="text-sm font-normal text-ink-400">· {topic.type === 'case' ? 'Case study' : 'Assess (written)'}</span>
+                      {topic.name} <span className="text-sm font-normal text-ink-400">· {topic.type === 'case' ? 'Case study' : 'Essay'}</span>
                     </h3>
                     <p className="text-xs text-ink-500">
                       {topic.type === 'case'

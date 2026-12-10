@@ -2,7 +2,7 @@ import { chatWithMeta, parseJsonResponse, resolveProvider, supportsImages } from
 import { POINTS_PER_ANSWER } from '../domain/assessment/competency.js';
 
 /**
- * Marks free-text answers - written "Assess" questions and case studies -
+ * Marks free-text answers - essay questions and case studies -
  * against what the question's author said a good answer contains.
  *
  * Every number the model returns is clamped, and a case study's overall mark

@@ -1,7 +1,7 @@
 import { chatWithMeta, parseJsonResponse, isLlmConfigured, LlmNotConfiguredError } from './llm.js';
 
 /**
- * Writes the two open-answer test types: case studies and written ("Assess")
+ * Writes the two open-answer test types: case studies and essay
  * questions. Both are for skills multiple choice cannot measure well - running
  * a CRM rollout, handling an angry customer, explaining a policy - where what
  * matters is how the candidate reasons, not which option they tick.
@@ -91,7 +91,7 @@ async function generateItems({ count, buildPrompt, validate, provider, maxTokens
   return collected.slice(0, count).map((item, i) => ({ id: i + 1, ...item }));
 }
 
-/* ── Written answers ("Assess") ────────────────────────────────────────── */
+/* ── Essay questions ("written") ────────────────────────────────────────── */
 
 function validateWritten(raw) {
   const question = str(raw?.question, 1500);

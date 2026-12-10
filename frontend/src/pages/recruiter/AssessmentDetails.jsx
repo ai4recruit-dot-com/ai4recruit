@@ -25,7 +25,7 @@ function ScoreBadge({ score, total, summary }) {
 const TOPIC_PACE = {
   code: () => 'code',
   case: (t) => `case study · ${Math.round((t.timeLimit || 1800) / 60)} min`,
-  written: (t) => `assess · ${Math.round((t.timePerQuestion || 300) / 60)} min/answer`,
+  written: (t) => `essay · ${Math.round((t.timePerQuestion || 300) / 60)} min/answer`,
 };
 
 export default function AssessmentDetails() {
@@ -37,6 +37,8 @@ export default function AssessmentDetails() {
   // the page the recruiter lands on rather than on the form they just left.
   const invitedCount = Number(searchParams.get('invited')) || 0;
   const inviteError = searchParams.get('inviteError') || '';
+  // Set when the create form made this as the next round of a shortlist.
+  const createdRound = Number(searchParams.get('round')) || 0;
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [addingTopics, setAddingTopics] = useState(false);
@@ -151,8 +153,20 @@ export default function AssessmentDetails() {
       <PageBack to="/recruiter" label="All assessments" />
 
       <div className="space-y-6">
-        {(assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
+        {(assessment.round || assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
           <div className="flex flex-wrap items-center gap-2">
+            {assessment.round && (
+              assessment.round.previousAssessmentId ? (
+                <Link
+                  to={`/recruiter/assessments/${assessment.round.previousAssessmentId}`}
+                  className="text-xs px-2 py-0.5 rounded-full bg-cobalt-50 text-cobalt-700 hover:underline"
+                >
+                  Round {assessment.round.number} · after {assessment.round.previousPosition}
+                </Link>
+              ) : (
+                <span className="text-xs px-2 py-0.5 rounded-full bg-cobalt-50 text-cobalt-700">Round {assessment.round.number}</span>
+              )
+            )}
             {assessment.yearsOfExperience != null ? (
               <span className="text-xs px-2 py-0.5 rounded-full bg-ink-100 text-ink-600">
                 {assessment.yearsOfExperience === 0
@@ -183,7 +197,9 @@ export default function AssessmentDetails() {
             <span className="text-xl">✅</span>
             <div>
               <strong>Assessment created successfully!</strong>{' '}
-              {invitedCount > 0
+              {invitedCount > 0 && createdRound
+                ? `${invitedCount} shortlisted candidate${invitedCount === 1 ? ' was' : 's were'} invited to Round ${createdRound}.`
+                : invitedCount > 0
                 ? `${invitedCount} candidate${invitedCount === 1 ? ' was' : 's were'} invited from your spreadsheet.`
                 : 'Share the candidate link below to start inviting candidates.'}
             </div>

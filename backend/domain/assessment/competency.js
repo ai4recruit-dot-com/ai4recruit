@@ -2,7 +2,7 @@
 //
 // Every skill on an assessment is a competency. The recruiter picks how it is
 // tested - multiple choice, a coding challenge, a case study, or written
-// answers ("Assess") - and how much of the final score it carries. Weights are
+// answers (essays) - and how much of the final score it carries. Weights are
 // whole percentages that add up to 100, so "Excel 60 / CRM 30 / Communication
 // 10" reads exactly as the recruiter typed it.
 //
@@ -137,5 +137,5 @@ export const TYPE_LABELS = {
   mcq: 'MCQ',
   code: 'Code challenge',
   case: 'Case study',
-  written: 'Assess (written)',
+  written: 'Essay',
 };

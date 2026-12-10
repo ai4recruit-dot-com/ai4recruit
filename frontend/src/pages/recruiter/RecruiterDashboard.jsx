@@ -101,6 +101,7 @@ export default function RecruiterDashboard() {
                   <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <h2 className="font-display text-lg font-semibold text-ink-900">{a.position}</h2>
                     <Badge tone="blue">{a.topics.length} topic{a.topics.length !== 1 ? 's' : ''}</Badge>
+                    {a.round?.number > 1 && <Badge tone="green">Round {a.round.number}</Badge>}
                   </div>
 
                   <div className="mb-3 flex flex-wrap gap-2">

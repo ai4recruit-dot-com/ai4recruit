@@ -143,7 +143,7 @@ export function drawReport(doc, assessment, session, { images = new Map() } = {}
 
   if (summary.gradingPending) {
     doc.fontSize(9).font('Helvetica-Oblique').fillColor('#b45309')
-      .text('Some written answers are still being marked by the AI. Download the report again shortly for the final score.',
+      .text('Some essays and case studies are still being marked by the AI. Download the report again shortly for the final score.',
         MARGIN, y, { width: CONTENT_W });
     y += 16;
   }
@@ -303,7 +303,7 @@ export function drawReport(doc, assessment, session, { images = new Map() } = {}
     doc.addPage();
     y = MARGIN;
     doc.fontSize(14).font('Helvetica-Bold').fillColor(INK)
-      .text('Case studies and written answers', MARGIN, y, { lineBreak: false });
+      .text('Case studies and essays', MARGIN, y, { lineBreak: false });
     y += 18;
     doc.fontSize(8).font('Helvetica').fillColor(MUTED)
       .text(`Marked by AI out of ${POINTS_PER_ANSWER} against the question's model answer. Marks set by the recruiter are labelled.`,

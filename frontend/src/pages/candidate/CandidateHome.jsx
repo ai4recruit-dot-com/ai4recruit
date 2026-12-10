@@ -281,7 +281,7 @@ export default function CandidateHome() {
     ...(s.hasMcq ? [{ icon: ListIcon, value: s.mcqCount, label: pluralize(s.mcqCount, 'Question') }] : []),
     ...(s.hasCode ? [{ icon: CodeIcon, value: s.codeCount, label: pluralize(s.codeCount, 'Challenge') }] : []),
     ...(s.caseCount ? [{ icon: FileTextIcon, value: s.caseCount, label: s.caseCount === 1 ? 'Case study' : 'Case studies' }] : []),
-    ...(s.writtenCount ? [{ icon: FileTextIcon, value: s.writtenCount, label: pluralize(s.writtenCount, 'Written answer') }] : []),
+    ...(s.writtenCount ? [{ icon: FileTextIcon, value: s.writtenCount, label: pluralize(s.writtenCount, 'Essay') }] : []),
     { icon: ClockIcon, value: formatDuration(s.totalSeconds), label: 'Total time' },
   ];
   const expiryDate = s.expiresAt ? new Date(s.expiresAt) : null;

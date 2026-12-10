@@ -10,7 +10,7 @@ import { brand } from '../../config/brand.js';
 import { formatRole, topicRoute } from '../../lib/assessmentInfo.js';
 
 /**
- * Case studies and written ("Assess") questions: answered in the candidate's
+ * Case studies and essay questions: answered in the candidate's
  * own words, marked afterwards by the AI.
  *
  * A topic is timed as a whole - a case study by its time limit, a written
@@ -320,7 +320,7 @@ export default function TakeOpenAnswers() {
             <p className="truncate text-sm font-semibold text-ink-900">
               {data.topicName}
               <span className="ml-2 text-xs font-normal text-ink-400">
-                {isCase ? 'Case study' : 'Written answers'}{totalTopics > 1 ? ` · Topic ${topicIndex + 1} of ${totalTopics}` : ''}
+                {isCase ? 'Case study' : 'Essay'}{totalTopics > 1 ? ` · Topic ${topicIndex + 1} of ${totalTopics}` : ''}
               </span>
             </p>
             <p className="truncate text-2xs uppercase tracking-eyebrow text-ink-300">{role}</p>

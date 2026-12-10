@@ -237,6 +237,27 @@ export const store = {
     });
   },
 
+  /**
+   * Marks many attempts at once - shortlisted, rejected, or cleared - in one
+   * write under the assessment lock, rather than one rewrite per candidate.
+   * Only finished attempts can be marked. Returns [{ id, decision }] for the
+   * attempts that changed, or null if the assessment is gone.
+   */
+  async setSessionDecisions(assessmentId, sessionIds, decision) {
+    const wanted = new Set(sessionIds);
+    const at = new Date().toISOString();
+    return this.updateAssessment(assessmentId, (assessment) => {
+      const changed = [];
+      for (const s of assessment.sessions || []) {
+        if (!wanted.has(s.id) || s.status !== 'completed') continue;
+        s.decision = decision || null;
+        s.decidedAt = decision ? at : null;
+        changed.push({ id: s.id, decision: s.decision });
+      }
+      return changed;
+    });
+  },
+
   async getSession(assessmentId, sessionId) {
     const assessment = await this.getAssessment(assessmentId);
     if (!assessment) return null;

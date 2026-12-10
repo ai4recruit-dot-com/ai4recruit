@@ -74,7 +74,7 @@ export function topicSeconds(topic) {
 /** The per-topic line shown on the topic chips: "60s per question" / "45 min". */
 export function topicPace(topic) {
   if (topic?.type === 'code' || topic?.type === 'case') return formatDuration(topic.timeLimit || 0);
-  if (topic?.type === 'written') return `${formatDuration(topic.timePerQuestion || 0)} per answer`;
+  if (topic?.type === 'written') return `${formatDuration(topic.timePerQuestion || 0)} per essay`;
   return `${topic?.timePerQuestion || 0}s per question`;
 }
 
@@ -83,7 +83,7 @@ export function topicItemsLabel(topic) {
   const n = topic?.questionCount || 0;
   if (topic?.type === 'code') return `${n} ${pluralize(n, 'challenge')}`;
   if (topic?.type === 'case') return `${n} case ${n === 1 ? 'study' : 'studies'}`;
-  if (topic?.type === 'written') return `${n} written ${pluralize(n, 'answer')}`;
+  if (topic?.type === 'written') return `${n} ${pluralize(n, 'essay')}`;
   return `${n} Q`;
 }
 
@@ -185,13 +185,13 @@ export function buildInstructions(assessment) {
       s.mcqCount ? `${s.mcqCount} multiple-choice ${pluralize(s.mcqCount, 'question')}` : null,
       s.codeCount ? `${s.codeCount} coding ${pluralize(s.codeCount, 'challenge')}` : null,
       s.caseCount ? `${s.caseCount} case ${s.caseCount === 1 ? 'study' : 'studies'}` : null,
-      s.writtenCount ? `${s.writtenCount} written ${pluralize(s.writtenCount, 'question')}` : null,
+      s.writtenCount ? `${s.writtenCount} essay ${pluralize(s.writtenCount, 'question')}` : null,
     ].filter(Boolean);
     items.push({
       id: 'format',
       icon: 'list',
       title: parts.join(', ').replace(/, ([^,]*)$/, ' and $1'),
-      body: `Across ${s.topicCount} ${pluralize(s.topicCount, 'skill')}, in about ${formatDuration(s.totalSeconds)} in total. Case studies and written questions are answered in your own words; for a case study you can also attach photos of a plan or diagram you draw on paper.`,
+      body: `Across ${s.topicCount} ${pluralize(s.topicCount, 'skill')}, in about ${formatDuration(s.totalSeconds)} in total. Case studies and essays are answered in your own words; for a case study you can also attach photos of a plan or diagram you draw on paper.`,
     });
   } else if (s.isMixed) {
     items.push({
@@ -241,8 +241,8 @@ export function buildInstructions(assessment) {
     items.push({
       id: 'open-timing',
       icon: 'clock',
-      title: 'Written sections are timed as a whole',
-      body: 'Each case study or set of written questions has one countdown. You can move between its questions freely, and your answers are submitted automatically when the time runs out.',
+      title: 'Case studies and essays are timed as a whole',
+      body: 'Each case study or set of essay questions has one countdown. You can move between its questions freely, and your answers are submitted automatically when the time runs out.',
     });
   }
 
