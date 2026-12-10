@@ -978,11 +978,12 @@ export default function Pipeline() {
   const { readOnly } = useAccountStatus();
   const toast = useToast();
   // Shortlisting: which finished attempts are ticked, which marks are shown,
-  // and the two quick ways to tick by score.
+  // and the quick select by rank and score (both conditions must hold).
   const [selected, setSelected] = useState(() => new Set());
   const [filter, setFilter] = useState('all');        // all | shortlisted | rejected | undecided
   const [minScore, setMinScore] = useState('');
   const [topN, setTopN] = useState('');
+  const [topUnit, setTopUnit] = useState('pct');      // pct: top N% | count: top N candidates
   const [deciding, setDeciding] = useState(false);
   const [showNextRound, setShowNextRound] = useState(false);
 
@@ -1056,17 +1057,25 @@ export default function Pipeline() {
   });
   const allPicked = completed.length > 0 && picked.length === completed.length;
 
-  function selectByScore() {
-    const min = Number(minScore);
-    if (minScore === '' || !Number.isFinite(min)) return;
-    setSelected(new Set(scored.filter(s => headline(s) >= min).map(s => s.id)));
-  }
+  // Top N (or N%) AND score at least X. A blank field is left out, so either
+  // condition also works on its own.
+  function selectMatching() {
+    const top = topN === '' ? null : Number(topN);
+    const min = minScore === '' ? null : Number(minScore);
+    if (top === null && min === null) return;
+    if (top !== null && (!Number.isFinite(top) || top <= 0)) return;
+    if (min !== null && !Number.isFinite(min)) return;
 
-  function selectTop() {
-    const n = Math.floor(Number(topN));
-    if (!Number.isFinite(n) || n < 1) return;
-    const ranked = [...scored].sort((a, b) => headline(b) - headline(a));
-    setSelected(new Set(ranked.slice(0, n).map(s => s.id)));
+    let pool = [...scored].sort((a, b) => headline(b) - headline(a));
+    if (top !== null) {
+      // Top 10% of 101 is 10 people; never less than one when asked for any.
+      const n = topUnit === 'pct'
+        ? Math.max(1, Math.round((pool.length * Math.min(top, 100)) / 100))
+        : Math.floor(top);
+      pool = pool.slice(0, n);
+    }
+    if (min !== null) pool = pool.filter(s => headline(s) >= min);
+    setSelected(new Set(pool.map(s => s.id)));
   }
 
   async function decide(decision) {
@@ -1228,15 +1237,30 @@ export default function Pipeline() {
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-600">
-            <form className="flex items-center gap-1.5" onSubmit={e => { e.preventDefault(); selectByScore(); }}>
+            <form className="flex flex-wrap items-center gap-1.5" onSubmit={e => { e.preventDefault(); selectMatching(); }}>
+              <span>Top</span>
+              <Input
+                type="number"
+                min="1"
+                max={topUnit === 'pct' ? 100 : undefined}
+                value={topN}
+                onChange={e => setTopN(e.target.value)}
+                className="w-16 py-1 text-xs"
+                aria-label="How many top scorers"
+              />
+              <Select
+                value={topUnit}
+                onChange={e => setTopUnit(e.target.value)}
+                className="w-auto py-1 pl-2 text-xs"
+                aria-label="Top by percent or by number of candidates"
+              >
+                <option value="pct">%</option>
+                <option value="count">candidates</option>
+              </Select>
+              <span className="rounded bg-ink-100 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-ink-500">AND</span>
               <span>Score ≥</span>
               <Input type="number" min="0" max="100" value={minScore} onChange={e => setMinScore(e.target.value)} className="w-16 py-1 text-xs" aria-label="Minimum score" />
               <span>%</span>
-              <button type="submit" className="font-medium text-cobalt-600 hover:underline">Select</button>
-            </form>
-            <form className="flex items-center gap-1.5" onSubmit={e => { e.preventDefault(); selectTop(); }}>
-              <span>Top</span>
-              <Input type="number" min="1" value={topN} onChange={e => setTopN(e.target.value)} className="w-16 py-1 text-xs" aria-label="How many top scorers" />
               <button type="submit" className="font-medium text-cobalt-600 hover:underline">Select</button>
             </form>
             <button
