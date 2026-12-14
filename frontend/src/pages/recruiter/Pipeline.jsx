@@ -1231,7 +1231,7 @@ export default function Pipeline() {
                 disabled={readOnly}
                 className="btn-primary btn-sm ml-auto disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Send to next round ({waiting}) <ArrowRightIcon className="ml-1.5" />
+                Send {waiting} to Round {(assessment.round?.number || 1) + 1} <ArrowRightIcon className="ml-1.5" />
               </button>
             )}
           </div>
