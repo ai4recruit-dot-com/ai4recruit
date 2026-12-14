@@ -183,6 +183,9 @@ export const recruiterAPI = {
       { instruction, aiProvider },
       { timeout: 180_000 },
     ).then(r => r.data),
+  // The recruiter's own wording for one question or case study in the draft.
+  editDraftItem: (draftId, topicIndex, itemIndex, data) =>
+    api.put(`/recruiter/assessments/drafts/${draftId}/topics/${topicIndex}/items/${itemIndex}`, data).then(r => r.data),
   /** `options.previousRoundId` makes the new assessment the next round of that one. */
   publishDraft: (draftId, options) =>
     api.post(`/recruiter/assessments/drafts/${draftId}/publish`, options || {}).then(r => r.data),

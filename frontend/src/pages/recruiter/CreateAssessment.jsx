@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { recruiterAPI } from '../../api.js';
 import QuestionReview from '../../components/recruiter/QuestionReview.jsx';
@@ -368,6 +369,13 @@ export default function CreateAssessment() {
   const [windowClosesAt, setWindowClosesAt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // The page behind the "Generating" overlay must not scroll while it shows.
+  useEffect(() => {
+    if (!loading) return undefined;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, [loading]);
   // A plan limit is not the same kind of failure as a validation slip - it has
   // a fix the recruiter can act on, so the message carries a link to it.
   const [upgradeUrl, setUpgradeUrl] = useState(null);
@@ -1225,17 +1233,28 @@ export default function CreateAssessment() {
             </div>
           )}
 
-          {loading && (
-            <div className="card text-center py-8">
-              <div className="animate-spin w-10 h-10 border-4 border-cobalt-600 border-t-transparent rounded-full mx-auto mb-4" />
-              <p className="font-medium text-ink-700">
-                Generating questions with {aiProviders.find(p => p.id === aiProvider)?.label || 'AI'}…
-              </p>
-              <p className="text-sm text-ink-500 mt-1">
-                Creating {summary.replace(/^JD · /, '')}
-                {hasJd ? ', shaped by the job description' : ''}. You will review them next.
-              </p>
-            </div>
+          {/* Over the whole page, not inside the form: the recruiter is usually
+              looking at the skills, far above where a card in the form would be,
+              and would see nothing happen after pressing Generate. Portalled to
+              <body> so no styled ancestor can shrink what "fixed" covers. */}
+          {loading && createPortal(
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 p-4 backdrop-blur-sm animate-fade-in"
+            >
+              <div className="w-full max-w-md rounded-2xl bg-white px-6 py-10 text-center shadow-lg">
+                <div className="animate-spin w-12 h-12 border-4 border-cobalt-600 border-t-transparent rounded-full mx-auto mb-5" />
+                <p className="font-display text-lg font-semibold text-ink-900">
+                  Generating questions with {aiProviders.find(p => p.id === aiProvider)?.label || 'AI'}…
+                </p>
+                <p className="text-sm text-ink-500 mt-2">
+                  Creating {summary.replace(/^JD · /, '')}
+                  {hasJd ? ', shaped by the job description' : ''}. You will review them next.
+                </p>
+              </div>
+            </div>,
+            document.body,
           )}
 
           {/* Candidates.

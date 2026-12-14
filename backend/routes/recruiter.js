@@ -32,7 +32,9 @@ import { primaryFrontendUrl } from '../config/env.js';
 import {
   TOPIC_TYPES, CASE_LIMITS, WRITTEN_LIMITS, POINTS_PER_ANSWER, readWeights, scoreSummary,
 } from '../domain/assessment/competency.js';
-import { generateCaseStudies, generateWrittenQuestions } from '../services/competencyGenerator.js';
+import {
+  generateCaseStudies, generateWrittenQuestions, refineCaseStudies, refineWrittenQuestions,
+} from '../services/competencyGenerator.js';
 import { gradeInBackground, healPendingGrades, retotal } from '../services/answerGrading.js';
 import { regradeLimiter } from '../middleware/rateLimit.js';
 import { smartLink } from '../config/appLinks.js';
@@ -870,7 +872,24 @@ function rememberRefinement(draft, entry) {
   draft.refinements = [...(draft.refinements || []), { ...entry, at: new Date().toISOString() }].slice(-10);
 }
 
-/** Apply an instruction to one skill (body.topicIndex) or every MCQ skill. */
+// Every skill the AI wrote can be changed with an instruction. Coding
+// challenges come from the curated bank with tested cases, so they cannot.
+const REFINABLE_TYPES = new Set(['mcq', 'case', 'written']);
+const topicType = (t) => t?.type || 'mcq';
+
+/** Rewrites one case-study or essay skill to apply the recruiter's instruction. */
+async function refineOpenTopic(t, draft, instruction, provider) {
+  const isCase = t.type === 'case';
+  const items = (isCase ? t.cases : t.questions) || [];
+  if (!items.length) return { topic: t, unchanged: 0 };
+  const opts = { ...draftDefaults(draft), focusArea: t.focusArea || undefined, provider };
+  const result = isCase
+    ? await refineCaseStudies(t.name, draft.input.position, items, instruction, opts)
+    : await refineWrittenQuestions(t.name, draft.input.position, items, instruction, opts);
+  return { topic: { ...t, [isCase ? 'cases' : 'questions']: result.items }, unchanged: result.unchanged };
+}
+
+/** Apply an instruction to one skill (body.topicIndex) or every AI-written skill. */
 router.post('/drafts/:draftId/refine', generateLimiter, regenLock, async (req, res) => {
   try {
     const { instruction, refusal } = readInstruction(req.body);
@@ -881,14 +900,19 @@ router.post('/drafts/:draftId/refine', generateLimiter, regenLock, async (req, r
 
     const only = req.body?.topicIndex;
     const scoped = only !== undefined && only !== null;
-    if (scoped && (!Number.isInteger(only) || !draft.topics[only] || (draft.topics[only].type || 'mcq') !== 'mcq')) {
+    if (scoped && (!Number.isInteger(only) || !draft.topics[only] || !REFINABLE_TYPES.has(topicType(draft.topics[only])))) {
       return res.status(400).json({ error: 'That skill cannot be changed by the AI.' });
     }
 
     const provider = await resolveProvider(req.body?.aiProvider || draft.aiProvider);
     let unchanged = 0;
     draft.topics = await Promise.all(draft.topics.map(async (t, i) => {
-      if ((t.type || 'mcq') !== 'mcq' || (scoped && i !== only)) return t;
+      if (!REFINABLE_TYPES.has(topicType(t)) || (scoped && i !== only)) return t;
+      if (t.type === 'case' || t.type === 'written') {
+        const open = await refineOpenTopic(t, draft, instruction, provider);
+        unchanged += open.unchanged;
+        return open.topic;
+      }
       const result = await refineQuestions(t.name, draft.input.position, t.questions, instruction, {
         ...draftDefaults(draft),
         provider,
@@ -947,6 +971,85 @@ router.post(
     }
   }
 );
+
+/* ── Manual edits ──────────────────────────────────────────────────────────
+ *
+ * The recruiter rewrites a question, its options, an essay prompt or a case
+ * study in their own words before publishing. No AI is involved. What is
+ * checked is only what the candidate side and the marker rely on: a question
+ * to show, the same number of distinct options with one correct, something
+ * for the AI marker to mark an essay against, and tasks for a case.
+ */
+const clipText = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const clipList = (v, maxItems, maxLen) => (Array.isArray(v) ? v : [])
+  .map(x => clipText(x, maxLen))
+  .filter(Boolean)
+  .slice(0, maxItems);
+
+function editedItem(type, old, body) {
+  if (type === 'mcq') {
+    const question = clipText(body.question, 2000);
+    if (question.length < 5) return { error: 'Write the question.' };
+    const count = (old.options || []).length;
+    const options = Array.isArray(body.options) ? body.options.map(o => clipText(o, 500)) : [];
+    if (options.length !== count) return { error: `Give all ${count} options.` };
+    if (options.some(o => !o)) return { error: 'An option is empty. Fill in every option.' };
+    if (new Set(options.map(o => o.toLowerCase())).size !== options.length) {
+      return { error: 'Two options are the same. Make each one different.' };
+    }
+    const correct = Number(body.correct);
+    if (!Number.isInteger(correct) || correct < 0 || correct >= count) return { error: 'Pick the correct option.' };
+    return { item: { ...old, question, options, correct, explanation: clipText(body.explanation, 2000) } };
+  }
+  if (type === 'written') {
+    const question = clipText(body.question, 1500);
+    if (question.length < 15) return { error: 'The question needs at least 15 characters.' };
+    const idealAnswer = clipText(body.idealAnswer, 2500);
+    const keyPoints = clipList(body.keyPoints, 6, 400);
+    if (!idealAnswer && !keyPoints.length) {
+      return { error: 'Add a strong answer or a few key points, so the AI knows how to mark it.' };
+    }
+    return { item: { ...old, question, idealAnswer, keyPoints } };
+  }
+  if (type === 'case') {
+    const title = clipText(body.title, 160);
+    const scenario = clipText(body.scenario, 5000);
+    const tasks = clipList(body.tasks, 5, 600);
+    if (!title) return { error: 'Give the case study a title.' };
+    if (scenario.length < 40) return { error: 'The scenario needs a little more detail (at least 40 characters).' };
+    if (!tasks.length) return { error: 'Add at least one task for the candidate.' };
+    return { item: { ...old, title, scenario, tasks, idealApproach: clipText(body.idealApproach, 3000) } };
+  }
+  return { error: 'Coding challenges cannot be edited here.' };
+}
+
+/** Saves the recruiter's own wording for one question or case in the draft. */
+router.put('/drafts/:draftId/topics/:topicIndex/items/:itemIndex', regenLock, async (req, res) => {
+  try {
+    const draft = await loadDraft(req.params.draftId, req.user.email);
+    if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+
+    const ti = Number(req.params.topicIndex);
+    const ii = Number(req.params.itemIndex);
+    const topic = Number.isInteger(ti) ? draft.topics[ti] : null;
+    const type = topicType(topic);
+    const list = type === 'case' ? topic?.cases : topic?.questions;
+    if (!topic || type === 'code' || !Number.isInteger(ii) || !Array.isArray(list) || !list[ii]) {
+      return res.status(400).json({ error: 'That question does not exist.' });
+    }
+
+    const { item, error } = editedItem(type, list[ii], req.body || {});
+    if (error) return res.status(400).json({ error });
+
+    list[ii] = item;
+    await saveDraft(draft);
+    const view = draftView(draft).topics[ti];
+    res.json({ topicIndex: ti, itemIndex: ii, item: (type === 'case' ? view.cases : view.questions)[ii] });
+  } catch (err) {
+    console.error('[draft edit]', err);
+    res.status(500).json({ error: 'Could not save that change. Try again.' });
+  }
+});
 
 /* ── Rounds ────────────────────────────────────────────────────────────── */
 

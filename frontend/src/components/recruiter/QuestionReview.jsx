@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { recruiterAPI } from '../../api.js';
-import { Badge, Button, Spinner, SparkIcon, CheckIcon, CodeIcon, AlertIcon, XIcon } from '../ui/index.jsx';
+import { Badge, Button, Spinner, SparkIcon, CheckIcon, CodeIcon, AlertIcon, XIcon, PencilIcon } from '../ui/index.jsx';
 
 /**
  * The review step between generating and publishing an assessment.
@@ -33,19 +33,159 @@ function RichText({ text, className = '' }) {
   );
 }
 
-const QUICK_ASKS = [
-  'Make them tougher',
-  'Make them easier',
-  'More code-based questions',
-  'More real-world scenarios',
-  'Shorter, clearer wording',
-];
+// One-click instructions for the skill-level box, by what the skill holds.
+const QUICK_ASKS = {
+  mcq: ['Make them tougher', 'Make them easier', 'More code-based questions', 'More real-world scenarios', 'Shorter, clearer wording'],
+  case: ['Make them tougher', 'Make them easier', 'More numbers and data', 'More real-world scenarios', 'Shorter, clearer wording'],
+  written: ['Make them tougher', 'Make them easier', 'More situational questions', 'More real-world scenarios', 'Shorter, clearer wording'],
+  all: ['Make them tougher', 'Make them easier', 'More real-world scenarios', 'Shorter, clearer wording'],
+};
 const QUICK_ASKS_ONE = ['Make it tougher', 'Make it easier', 'Turn it into a code question', 'Clearer wording'];
 
-function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerName, onRegenerate, onRefine }) {
+// Skills the AI wrote, and so can rewrite. Coding challenges come from the
+// curated bank with tested cases.
+const REFINABLE = new Set(['mcq', 'case', 'written']);
+const typeOf = (t) => t?.type || 'mcq';
+
+const EDIT_BUTTON = 'inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-50';
+const lines = (text) => String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+
+/** Save and Cancel, plus whatever the server said was wrong. */
+function EditorActions({ problem, saving, onCancel }) {
+  return (
+    <>
+      {problem && (
+        <p className="flex items-start gap-2 text-sm font-medium text-fail-600">
+          <AlertIcon className="mt-0.5 h-4 w-4 flex-shrink-0" /> {problem}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel} disabled={saving}>Cancel</Button>
+        <Button type="submit" size="sm" loading={saving}>Save</Button>
+      </div>
+    </>
+  );
+}
+
+/** The recruiter's own wording for a multiple-choice question. */
+function McqEditor({ q, saving, onSave, onCancel }) {
+  const [question, setQuestion] = useState(q.question);
+  const [options, setOptions] = useState(q.options);
+  const [correct, setCorrect] = useState(q.correct);
+  const [explanation, setExplanation] = useState(q.explanation || '');
+  const [problem, setProblem] = useState('');
+
+  async function save(e) {
+    e.preventDefault();
+    setProblem('');
+    const err = await onSave({ question, options, correct, explanation });
+    if (err) setProblem(err);
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-3">
+      <label className="block">
+        <span className="label">Question</span>
+        <textarea value={question} onChange={e => setQuestion(e.target.value)} rows={3} maxLength={2000} className="input text-sm" disabled={saving} />
+      </label>
+      <fieldset>
+        <legend className="label">Options <span className="font-normal text-ink-400">- tick the correct one</span></legend>
+        <div className="grid gap-2">
+          {options.map((opt, i) => (
+            <div key={i} className={`flex items-center gap-2 rounded-lg border p-2 ${correct === i ? 'border-pass-500 bg-pass-50' : 'border-ink-100'}`}>
+              <input
+                type="radio"
+                name={`correct-${q.id}`}
+                checked={correct === i}
+                onChange={() => setCorrect(i)}
+                disabled={saving}
+                aria-label={`Option ${letter(i)} is the correct answer`}
+                className="h-4 w-4 accent-green-600"
+              />
+              <span className="w-4 font-mono text-xs font-semibold text-ink-500">{letter(i)}</span>
+              <input
+                value={opt}
+                onChange={e => setOptions(prev => prev.map((o, j) => (j === i ? e.target.value : o)))}
+                maxLength={500}
+                disabled={saving}
+                aria-label={`Option ${letter(i)}`}
+                className="input flex-1 bg-white text-sm"
+              />
+            </div>
+          ))}
+        </div>
+      </fieldset>
+      <label className="block">
+        <span className="label">Explanation <span className="font-normal text-ink-400">(optional)</span></span>
+        <textarea value={explanation} onChange={e => setExplanation(e.target.value)} rows={2} maxLength={2000} className="input text-sm" disabled={saving} />
+      </label>
+      <EditorActions problem={problem} saving={saving} onCancel={onCancel} />
+    </form>
+  );
+}
+
+/** The recruiter's own wording for an essay question or a case study. */
+function OpenEditor({ item, isCase, saving, onSave, onCancel }) {
+  const [title, setTitle] = useState(item.title || '');
+  const [text, setText] = useState(isCase ? item.scenario || '' : item.question || '');
+  const [tasks, setTasks] = useState((item.tasks || []).join('\n'));
+  const [ideal, setIdeal] = useState(isCase ? item.idealApproach || '' : item.idealAnswer || '');
+  const [points, setPoints] = useState((item.keyPoints || []).join('\n'));
+  const [problem, setProblem] = useState('');
+
+  async function save(e) {
+    e.preventDefault();
+    setProblem('');
+    const err = await onSave(isCase
+      ? { title, scenario: text, tasks: lines(tasks), idealApproach: ideal }
+      : { question: text, idealAnswer: ideal, keyPoints: lines(points) });
+    if (err) setProblem(err);
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-3">
+      {isCase && (
+        <label className="block">
+          <span className="label">Title</span>
+          <input value={title} onChange={e => setTitle(e.target.value)} maxLength={160} className="input text-sm" disabled={saving} />
+        </label>
+      )}
+      <label className="block">
+        <span className="label">{isCase ? 'Scenario' : 'Question'}</span>
+        <textarea value={text} onChange={e => setText(e.target.value)} rows={isCase ? 7 : 3} maxLength={isCase ? 5000 : 1500} className="input text-sm" disabled={saving} />
+      </label>
+      {isCase && (
+        <label className="block">
+          <span className="label">Tasks <span className="font-normal text-ink-400">- one per line</span></span>
+          <textarea value={tasks} onChange={e => setTasks(e.target.value)} rows={4} className="input text-sm" disabled={saving} />
+        </label>
+      )}
+      <label className="block">
+        <span className="label">Strong answer <span className="font-normal text-ink-400">- the AI marks against this</span></span>
+        <textarea value={ideal} onChange={e => setIdeal(e.target.value)} rows={3} maxLength={isCase ? 3000 : 2500} className="input text-sm" disabled={saving} />
+      </label>
+      {!isCase && (
+        <label className="block">
+          <span className="label">Key points <span className="font-normal text-ink-400">- one per line</span></span>
+          <textarea value={points} onChange={e => setPoints(e.target.value)} rows={3} className="input text-sm" disabled={saving} />
+        </label>
+      )}
+      <EditorActions problem={problem} saving={saving} onCancel={onCancel} />
+    </form>
+  );
+}
+
+function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerName, onRegenerate, onRefine, onEdit, saving }) {
   const [showWhy, setShowWhy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [ask, setAsk] = useState('');
+  const [editing, setEditing] = useState(false);
+
+  async function saveEdit(data) {
+    const err = await onEdit(data);
+    if (!err) setEditing(false);
+    return err;
+  }
 
   async function submitAsk(text) {
     const instruction = (text ?? ask).trim();
@@ -77,9 +217,18 @@ function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerNa
         <div className="ml-auto flex gap-1.5">
           <button
             type="button"
+            onClick={() => { setEditing(true); setAsking(false); }}
+            disabled={disabled || editing}
+            className={EDIT_BUTTON}
+            title="Change the question, options or answer yourself"
+          >
+            <PencilIcon className="h-3.5 w-3.5" /> Edit
+          </button>
+          <button
+            type="button"
             onClick={() => setAsking(v => !v)}
-            disabled={disabled}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={disabled || editing}
+            className={EDIT_BUTTON}
             title="Tell the AI how to change this question"
           >
             Ask AI
@@ -87,7 +236,7 @@ function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerNa
           <button
             type="button"
             onClick={onRegenerate}
-            disabled={disabled}
+            disabled={disabled || editing}
             className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-700 transition hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-50"
             title="Replace this question with a new one of the same difficulty"
           >
@@ -127,6 +276,10 @@ function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerNa
         </form>
       )}
 
+      {editing ? (
+        <McqEditor q={q} saving={saving} onSave={saveEdit} onCancel={() => setEditing(false)} />
+      ) : (
+      <>
       <RichText text={q.question} className="text-[0.9375rem] font-medium leading-relaxed text-ink-900" />
 
       <ol className="mt-3 grid gap-2">
@@ -167,15 +320,120 @@ function QuestionItem({ q, index, busy, busyLabel, disabled, updated, providerNa
           )}
         </div>
       )}
+      </>
+      )}
     </article>
   );
 }
 
-/** A case study or essay question, with the marking notes the AI will use. */
-function OpenItem({ item, index, isCase }) {
-  const [showGuide, setShowGuide] = useState(false);
+/**
+ * "Tell the AI what to change", in the recruiter's own words, for the skill on
+ * screen or for every AI-written skill at once.
+ */
+function RefineBox({
+  topic, providerName, instruction, setInstruction, scopeAll, setScopeAll, showScope,
+  locked, refining, refinements, onRefine,
+}) {
+  const type = typeOf(topic);
+  const asks = QUICK_ASKS[scopeAll ? 'all' : type] || QUICK_ASKS.mcq;
+  const cases = topic.cases?.length || 0;
+  const what = type === 'case'
+    ? (cases === 1 ? 'this case study' : 'these case studies')
+    : 'these questions';
+  const placeholder = type === 'case'
+    ? 'e.g. Make the case tougher - add a budget cut and an unhappy key customer.'
+    : type === 'written'
+      ? 'e.g. Make these questions more about handling difficult customers.'
+      : `e.g. These ${topic.questions?.length || 10} questions are too simple - make them tougher, with more scenario-based code.`;
+
   return (
-    <article className="rounded-xl border border-ink-200 bg-white p-4 shadow-xs sm:p-5">
+    <form
+      onSubmit={(e) => { e.preventDefault(); onRefine(); }}
+      className="mb-5 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4"
+    >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor="refine-ask" className="flex items-center gap-1.5 text-sm font-semibold text-violet-900">
+          <SparkIcon className="h-4 w-4" /> Ask {providerName} to change {scopeAll ? 'all skills' : what}
+        </label>
+        {showScope && (
+          <div className="inline-flex rounded-lg border border-violet-200 bg-white p-0.5 text-xs font-medium">
+            {[[false, 'This skill'], [true, 'All skills']].map(([all, label]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setScopeAll(all)}
+                className={`rounded-md px-2.5 py-1 ${scopeAll === all ? 'bg-violet-600 text-white' : 'text-violet-700 hover:bg-violet-50'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <textarea
+        id="refine-ask"
+        value={instruction}
+        onChange={e => setInstruction(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onRefine(); }}
+        rows={2}
+        maxLength={600}
+        disabled={locked}
+        placeholder={placeholder}
+        className="input resize-none bg-white text-sm"
+      />
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {asks.map(s => (
+          <button
+            key={s}
+            type="button"
+            disabled={locked}
+            onClick={() => onRefine(s)}
+            className="rounded-full border border-violet-200 bg-white px-3 py-1 text-xs font-medium text-violet-700 transition hover:bg-violet-100 disabled:opacity-50"
+          >
+            {s}
+          </button>
+        ))}
+        <Button
+          type="submit"
+          variant="ai"
+          size="sm"
+          className="ml-auto"
+          loading={refining}
+          disabled={locked || instruction.trim().length < 3}
+        >
+          Apply{scopeAll ? ' to all skills' : ''}
+        </Button>
+      </div>
+      {refinements?.length > 0 && (
+        <div className="mt-3 border-t border-violet-100 pt-2">
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-violet-500">Applied so far</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {refinements.slice(-5).map((r, i) => (
+              <li key={i} className="rounded-md bg-white px-2 py-0.5 text-[11px] text-ink-600 ring-1 ring-violet-100" title={`${r.scope} · ${r.providerLabel}`}>
+                “{r.instruction.length > 60 ? `${r.instruction.slice(0, 60)}…` : r.instruction}”
+                <span className="text-ink-400"> · {r.scope === 'all' ? 'all skills' : r.scope}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </form>
+  );
+}
+
+/** A case study or essay question, with the marking notes the AI will use. */
+function OpenItem({ item, index, isCase, updated, disabled, saving, onEdit }) {
+  const [showGuide, setShowGuide] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  async function saveEdit(data) {
+    const err = await onEdit(data);
+    if (!err) setEditing(false);
+    return err;
+  }
+
+  return (
+    <article className={`rounded-xl border bg-white p-4 shadow-xs sm:p-5 ${updated ? 'border-pass-500 ring-1 ring-pass-100' : 'border-ink-200'}`}>
       <header className="mb-2 flex flex-wrap items-center gap-2">
         <span className="flex h-7 min-w-[1.75rem] items-center justify-center rounded-full bg-ink-900 px-2 font-mono text-xs font-semibold text-white">
           {index + 1}
@@ -183,7 +441,21 @@ function OpenItem({ item, index, isCase }) {
         {isCase
           ? <span className="font-semibold text-ink-900">{item.title}</span>
           : item.kind && <Badge tone={item.kind === 'situational' ? 'yellow' : 'blue'}>{item.kind}</Badge>}
+        {updated && <Badge tone="green">Updated</Badge>}
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          disabled={disabled || editing}
+          className={`ml-auto ${EDIT_BUTTON}`}
+          title={isCase ? 'Change the case study yourself' : 'Change the question yourself'}
+        >
+          <PencilIcon className="h-3.5 w-3.5" /> Edit
+        </button>
       </header>
+      {editing ? (
+        <OpenEditor item={item} isCase={isCase} saving={saving} onSave={saveEdit} onCancel={() => setEditing(false)} />
+      ) : (
+      <>
       {isCase ? (
         <>
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-700">{item.scenario}</p>
@@ -219,6 +491,8 @@ function OpenItem({ item, index, isCase }) {
           )}
         </div>
       )}
+      </>
+      )}
     </article>
   );
 }
@@ -245,7 +519,7 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
   const [recent, setRecent] = useState(() => new Set());
 
   const topic = draft.topics[active] || draft.topics[0];
-  const mcqTopics = draft.topics.filter(t => t.type === 'mcq');
+  const refinableTopics = draft.topics.filter(t => REFINABLE.has(typeOf(t)));
   // Everything the AI wrote: MCQ, case studies and written questions.
   const aiTopics = draft.topics.filter(t => t.type !== 'code');
   const totalQuestions = draft.topics.reduce(
@@ -279,9 +553,17 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
   function markChanged(before, after) {
     const changed = new Set();
     after.topics.forEach((t, ti) => {
-      if (t.type !== 'mcq') return;
-      t.questions.forEach((q, qi) => {
-        if (before.topics[ti]?.questions?.[qi]?.question !== q.question) changed.add(`${ti}:${qi}`);
+      const old = before.topics[ti];
+      if (t.type === 'case') {
+        (t.cases || []).forEach((c, i) => {
+          const was = old?.cases?.[i];
+          if (was?.title !== c.title || was?.scenario !== c.scenario) changed.add(`${ti}:${i}`);
+        });
+        return;
+      }
+      if (t.type !== 'mcq' && t.type !== 'written') return;
+      (t.questions || []).forEach((q, qi) => {
+        if (old?.questions?.[qi]?.question !== q.question) changed.add(`${ti}:${qi}`);
       });
     });
     setRecent(changed);
@@ -365,6 +647,31 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
     }
   }
 
+  /**
+   * Saves the recruiter's own wording for one question or case. Returns the
+   * problem to show in the editor, or null when it was saved.
+   */
+  async function editItem(topicIndex, itemIndex, data) {
+    setError('');
+    setBusy({ kind: 'edit', topic: topicIndex, question: itemIndex });
+    try {
+      const res = await recruiterAPI.editDraftItem(draft.id, topicIndex, itemIndex, data);
+      const topics = draft.topics.map((t, i) => {
+        if (i !== topicIndex) return t;
+        const key = t.type === 'case' ? 'cases' : 'questions';
+        return { ...t, [key]: t[key].map((x, j) => (j === itemIndex ? res.item : x)) };
+      });
+      onDraftChange({ ...draft, topics });
+      setRecent(new Set([`${topicIndex}:${itemIndex}`]));
+      setNotice(`${draft.topics[topicIndex].type === 'case' ? 'Case study' : 'Question'} ${itemIndex + 1} saved.`);
+      return null;
+    } catch (err) {
+      return err.response?.data?.error || 'Could not save that change. Try again.';
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function publish() {
     setError('');
     setPublishing(true);
@@ -381,6 +688,21 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
     || ((busy.kind === 'topic' || busy.kind === 'refine') && busy.topic === active)
   );
   const refining = busy?.kind === 'refine' || busy?.kind === 'refine-all';
+  const refineBox = REFINABLE.has(typeOf(topic)) && (
+    <RefineBox
+      topic={topic}
+      providerName={providerName}
+      instruction={instruction}
+      setInstruction={setInstruction}
+      scopeAll={scopeAll}
+      setScopeAll={setScopeAll}
+      showScope={refinableTopics.length > 1}
+      locked={locked}
+      refining={refining}
+      refinements={draft.refinements}
+      onRefine={refineSkill}
+    />
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-ink-900/50 backdrop-blur-sm animate-fade-in sm:p-4 lg:p-8">
@@ -508,9 +830,19 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
                     Regenerate this skill
                   </Button>
                 </div>
+                {refineBox}
                 <div className="grid gap-3">
                   {(topic.type === 'case' ? topic.cases : topic.questions).map((item, i) => (
-                    <OpenItem key={`${i}-${(item.title || item.question || '').slice(0, 20)}`} item={item} index={i} isCase={topic.type === 'case'} />
+                    <OpenItem
+                      key={`${i}-${(item.title || item.question || '').slice(0, 20)}`}
+                      item={item}
+                      index={i}
+                      isCase={topic.type === 'case'}
+                      updated={recent.has(`${active}:${i}`)}
+                      disabled={locked}
+                      saving={busy?.kind === 'edit' && busy.topic === active && busy.question === i}
+                      onEdit={(data) => editItem(active, i, data)}
+                    />
                   ))}
                 </div>
               </div>
@@ -555,78 +887,7 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
                   </Button>
                 </div>
 
-                {/* Tell the AI what to change, in the recruiter's own words. */}
-                <form
-                  onSubmit={(e) => { e.preventDefault(); refineSkill(); }}
-                  className="mb-5 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4"
-                >
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <label htmlFor="refine-ask" className="flex items-center gap-1.5 text-sm font-semibold text-violet-900">
-                      <SparkIcon className="h-4 w-4" /> Ask {providerName} to change these questions
-                    </label>
-                    {mcqTopics.length > 1 && (
-                      <div className="inline-flex rounded-lg border border-violet-200 bg-white p-0.5 text-xs font-medium">
-                        {[[false, 'This skill'], [true, 'All skills']].map(([all, label]) => (
-                          <button
-                            key={label}
-                            type="button"
-                            onClick={() => setScopeAll(all)}
-                            className={`rounded-md px-2.5 py-1 ${scopeAll === all ? 'bg-violet-600 text-white' : 'text-violet-700 hover:bg-violet-50'}`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <textarea
-                    id="refine-ask"
-                    value={instruction}
-                    onChange={e => setInstruction(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) refineSkill(); }}
-                    rows={2}
-                    maxLength={600}
-                    disabled={locked}
-                    placeholder={`e.g. These ${topic.questions.length} questions are too simple - make them tougher, with more scenario-based code.`}
-                    className="input resize-none bg-white text-sm"
-                  />
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {QUICK_ASKS.map(s => (
-                      <button
-                        key={s}
-                        type="button"
-                        disabled={locked}
-                        onClick={() => refineSkill(s)}
-                        className="rounded-full border border-violet-200 bg-white px-3 py-1 text-xs font-medium text-violet-700 transition hover:bg-violet-100 disabled:opacity-50"
-                      >
-                        {s}
-                      </button>
-                    ))}
-                    <Button
-                      type="submit"
-                      variant="ai"
-                      size="sm"
-                      className="ml-auto"
-                      loading={refining}
-                      disabled={locked || instruction.trim().length < 3}
-                    >
-                      Apply{scopeAll ? ' to all skills' : ''}
-                    </Button>
-                  </div>
-                  {draft.refinements?.length > 0 && (
-                    <div className="mt-3 border-t border-violet-100 pt-2">
-                      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-violet-500">Applied so far</p>
-                      <ul className="flex flex-wrap gap-1.5">
-                        {draft.refinements.slice(-5).map((r, i) => (
-                          <li key={i} className="rounded-md bg-white px-2 py-0.5 text-[11px] text-ink-600 ring-1 ring-violet-100" title={`${r.scope} · ${r.providerLabel}`}>
-                            “{r.instruction.length > 60 ? `${r.instruction.slice(0, 60)}…` : r.instruction}”
-                            <span className="text-ink-400"> · {r.scope === 'all' ? 'all skills' : r.scope}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </form>
+                {refineBox}
 
                 <div className="grid gap-3">
                   {topic.questions.map((q, qi) => {
@@ -643,6 +904,8 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
                         providerName={providerName}
                         onRegenerate={() => regenerateOne(active, qi)}
                         onRefine={(ask) => refineOne(active, qi, ask)}
+                        onEdit={(data) => editItem(active, qi, data)}
+                        saving={busy?.kind === 'edit' && thisOne}
                       />
                     );
                   })}
