@@ -251,13 +251,13 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
     }
 
     // Invite-only: never send a code to an address the recruiter didn't invite.
-    if (!(await findInvite(assessment, email))) {
+    const [invited, prior] = await Promise.all([findInvite(assessment, email), findAttempt(assessment, email)]);
+    if (!invited) {
       return res.status(403).json({ error: NOT_INVITED_MESSAGE, notInvited: true });
     }
 
     // One attempt per email - tell a returning candidate up front, before they
     // spend a code verifying. Session start enforces this authoritatively too.
-    const prior = await findAttempt(assessment, email);
     if (prior) {
       return res.status(409).json({
         error: prior.status === 'completed'
@@ -385,7 +385,12 @@ router.post('/:id/sessions', async (req, res) => {
     // enforce it here too so a direct API call can't bypass it.
     // The candidate's name comes from the recruiter's invite - they were already
     // named when invited, so we don't ask the candidate for it again.
-    const invite = await findInvite(assessment, email);
+    // The three checks below are independent, so they are read in one go.
+    const [invite, verified, prior] = await Promise.all([
+      findInvite(assessment, email),
+      store.isVerified(email, assessment.id),
+      findAttempt(assessment, email),
+    ]);
     if (!invite) {
       return res.status(403).json({ error: NOT_INVITED_MESSAGE, notInvited: true });
     }
@@ -393,7 +398,7 @@ router.post('/:id/sessions', async (req, res) => {
 
     // The OTP step was previously advisory: this endpoint was public, so calling
     // it directly started a session with no verification at all.
-    if (!(await store.isVerified(email, assessment.id))) {
+    if (!verified) {
       return res.status(403).json({
         error: 'Verify your email before starting. Request a new code.',
         needsVerification: true,
@@ -404,7 +409,6 @@ router.post('/:id/sessions', async (req, res) => {
     // so any existing session (in progress or completed) means this email has
     // already used its single attempt. This is the authoritative check; the
     // frontend and OTP step only surface it earlier for a better message.
-    const prior = await findAttempt(assessment, email);
     if (prior) {
       return res.status(409).json({
         error: prior.status === 'completed'
@@ -530,10 +534,10 @@ router.post('/:id/sessions/:sessionId/proctor', requireCandidate, async (req, re
 router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandidate, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;
-    const assessment = await store.getAssessmentDoc(id);
+    // Read together: one round trip to the database instead of two.
+    const [assessment, session] = await Promise.all([store.getAssessmentDoc(id), store.getSession(id, sessionId)]);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
 
-    const session = await store.getSession(id, sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const idx = parseInt(topicIndex, 10);
@@ -638,10 +642,10 @@ router.get('/:id/sessions/:sessionId/topics/:topicIndex/questions', requireCandi
 router.post('/:id/sessions/:sessionId/topics/:topicIndex/run', requireCandidate, runCodeLimiter, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;
-    const assessment = await store.getAssessmentDoc(id);
+    // Read together: one round trip to the database instead of two.
+    const [assessment, session] = await Promise.all([store.getAssessmentDoc(id), store.getSession(id, sessionId)]);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
 
-    const session = await store.getSession(id, sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const idx = parseInt(topicIndex, 10);
@@ -684,9 +688,9 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/run', requireCandidate,
 router.post('/:id/sessions/:sessionId/topics/:topicIndex/images', requireCandidate, answerImageLimiter, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;
-    const assessment = await store.getAssessmentDoc(id);
+    // Read together: one round trip to the database instead of two.
+    const [assessment, session] = await Promise.all([store.getAssessmentDoc(id), store.getSession(id, sessionId)]);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
-    const session = await store.getSession(id, sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const shut = await enforceWindow(assessment, session);
@@ -728,10 +732,10 @@ router.post('/:id/sessions/:sessionId/topics/:topicIndex/images', requireCandida
 router.post('/:id/sessions/:sessionId/topics/:topicIndex/submit', requireCandidate, async (req, res) => {
   try {
     const { id, sessionId, topicIndex } = req.params;
-    const assessment = await store.getAssessmentDoc(id);
+    // Read together: one round trip to the database instead of two.
+    const [assessment, session] = await Promise.all([store.getAssessmentDoc(id), store.getSession(id, sessionId)]);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
 
-    const session = await store.getSession(id, sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const idx = parseInt(topicIndex, 10);

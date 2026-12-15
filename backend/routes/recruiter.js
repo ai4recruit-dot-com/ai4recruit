@@ -1497,8 +1497,10 @@ router.get('/:id', async (req, res) => {
     // Marking that stopped when the server restarted is picked up again here,
     // which is when somebody would notice it had not finished.
     if (!summary) healPendingGrades(assessment);
-    const links = await roundLinks(assessment, req.user.email);
-    const counts = await store.countsFor(assessment);
+    const [links, counts] = await Promise.all([
+      roundLinks(assessment, req.user.email),
+      store.countsFor(assessment),
+    ]);
 
     res.json({
       id: assessment.id,
@@ -1828,7 +1830,7 @@ const MAX_DECISION_BATCH = 1000;
 /** Shortlist, reject or clear the mark on several finished attempts. */
 router.post('/:id/sessions/decision', async (req, res) => {
   try {
-    const assessment = await store.getAssessment(req.params.id);
+    const assessment = await store.getAssessmentDoc(req.params.id);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
@@ -1862,7 +1864,7 @@ router.post('/:id/sessions/decision', async (req, res) => {
  */
 router.post('/:id/rounds/advance', async (req, res) => {
   try {
-    const source = await store.getAssessment(req.params.id);
+    const source = await store.getAssessmentDoc(req.params.id);
     if (!source) return res.status(404).json({ error: 'Assessment not found' });
     if (source.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
@@ -1883,7 +1885,8 @@ router.post('/:id/rounds/advance', async (req, res) => {
     }
 
     const wanted = new Set(sessionIds.map(String));
-    const picked = (source.sessions || []).filter(s => wanted.has(s.id));
+    // Only the attempts picked are read, not every attempt on the assessment.
+    const picked = (await Promise.all([...wanted].map(sid => store.getSession(source.id, sid)))).filter(Boolean);
     if (picked.length !== wanted.size || picked.some(s => s.status !== 'completed' || s.decision !== 'shortlisted')) {
       return res.status(400).json({
         error: 'Only shortlisted candidates who have finished this assessment can move to the next round.',
@@ -1898,13 +1901,9 @@ router.post('/:id/rounds/advance', async (req, res) => {
       }
       await linkNextRound(source.id, target.id);
       const at = new Date().toISOString();
-      await store.updateAssessment(source.id, (a) => {
-        for (const s of a.sessions || []) {
-          if (wanted.has(s.id) && emails.has(normEmail(s.candidateEmail))) {
-            s.advancedTo = { assessmentId: target.id, at };
-          }
-        }
-      }, { invites: false });
+      await Promise.all(picked
+        .filter(p => emails.has(normEmail(p.candidateEmail)))
+        .map(p => store.updateSession(source.id, p.id, (s) => { s.advancedTo = { assessmentId: target.id, at }; })));
     };
 
     const rows = picked.map(s => ({ name: s.candidateName || s.candidateEmail, email: s.candidateEmail }));

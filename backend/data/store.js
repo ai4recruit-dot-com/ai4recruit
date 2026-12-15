@@ -201,6 +201,24 @@ const isSplit = (doc) => doc?.storage === STORAGE_VERSION;
 /** Arrays still inside the record: the old layout, or a write from an older server. */
 const hasInlineParts = (doc) => Array.isArray(doc?.sessions) || Array.isArray(doc?.invites);
 
+// Settings and questions of recently read assessments, for a few seconds.
+// Every candidate request reads them, and they change rarely; a change made
+// through this process clears its entry at once, one made by another server
+// shows within DOC_CACHE_MS. Only split records are kept (they are small).
+const DOC_CACHE_MS = 3000;
+const docCache = new Map();
+function cachedDoc(id) {
+  const hit = docCache.get(id);
+  if (!hit) return null;
+  if (Date.now() - hit.at > DOC_CACHE_MS) { docCache.delete(id); return null; }
+  return structuredClone(hit.doc);
+}
+function rememberDoc(doc) {
+  if (docCache.size > 500) docCache.clear();
+  docCache.set(doc.id, { doc: structuredClone(doc), at: Date.now() });
+}
+const forgetDoc = (id) => docCache.delete(id);
+
 // Assessments this process has seen split. A split record never goes back,
 // so the check is skipped for them afterwards.
 const knownSplit = new Set();
@@ -282,6 +300,7 @@ async function splitRecord(doc) {
   await writeParts(doc.id, sessions || [], invites || [], { onlyNew: true });
   rest.storage = STORAGE_VERSION;
   await redis.set(assessmentKey(doc.id), rest);
+  forgetDoc(doc.id);
   knownSplit.add(doc.id);
   return rest;
 }
@@ -367,8 +386,14 @@ export const store = {
    */
   async getAssessment(id, { sessions = true, invites = true } = {}) {
     if (!id) return null;
+    const settingsOnly = !sessions && !invites;
+    if (settingsOnly) {
+      const hit = cachedDoc(id);
+      if (hit) return hit;
+    }
     const doc = await redis.get(assessmentKey(id));
     if (!doc || !isSplit(doc)) return doc;
+    if (settingsOnly && !hasInlineParts(doc)) rememberDoc(doc);
     const inline = { sessions: doc.sessions, invites: doc.invites };
     delete doc.sessions;
     delete doc.invites;
@@ -396,6 +421,7 @@ export const store = {
     await writeParts(assessment.id, sessions || [], invites || [], { onlyNew: true });
     doc.storage = STORAGE_VERSION;
     await redis.set(assessmentKey(assessment.id), doc);
+    forgetDoc(assessment.id);
     knownSplit.add(assessment.id);
     await redis.sadd(INDEX_KEY, assessment.id);
     if (assessment.recruiterId) {
@@ -414,7 +440,13 @@ export const store = {
     const ids = await redis.smembers(`assessments:${owner}`);
     if (!ids.length) return [];
 
-    const docs = (await readMany(ids.map(id => assessmentKey(id)))).filter(Boolean);
+    // The records and their status counts are read at the same time.
+    const [found, statusList] = await Promise.all([
+      readMany(ids.map(id => assessmentKey(id))),
+      Promise.all(ids.map(id => redis.hgetall(statusKey(id)))),
+    ]);
+    const statusOf = new Map(ids.map((id, i) => [id, statusList[i]]));
+    const docs = found.filter(Boolean);
     await Promise.all(docs.map(async (doc) => {
       if (!isSplit(doc)) {
         doc.sessionCount = (doc.sessions || []).length;
@@ -424,7 +456,7 @@ export const store = {
       const inline = doc.sessions;
       delete doc.sessions;
       delete doc.invites;
-      const statuses = { ...((await redis.hgetall(statusKey(doc.id))) || {}) };
+      const statuses = { ...(statusOf.get(doc.id) || {}) };
       for (const s of Array.isArray(inline) ? inline : []) {
         if (s?.id && !(s.id in statuses)) statuses[s.id] = s.status;
       }
@@ -440,6 +472,7 @@ export const store = {
     const assessment = await redis.get(assessmentKey(id));
     await redis.del(assessmentKey(id), sessionsKey(id), attemptsKey(id), invitesKey(id), statusKey(id));
     knownSplit.delete(id);
+    forgetDoc(id);
     await redis.srem(INDEX_KEY, id);
     if (assessment?.recruiterId) {
       await redis.srem(`assessments:${norm(assessment.recruiterId)}`, id);
@@ -531,7 +564,10 @@ export const store = {
 
         const { sessions: _s, invites: _i, ...rest } = doc;
         rest.storage = STORAGE_VERSION;
-        if (JSON.stringify(rest) !== docBefore) await redis.set(assessmentKey(id), rest);
+        if (JSON.stringify(rest) !== docBefore) {
+          await redis.set(assessmentKey(id), rest);
+          forgetDoc(id);
+        }
         return { done: true, value: result === undefined ? doc : result };
       });
       if (outcome.done) return outcome.value;
@@ -542,11 +578,11 @@ export const store = {
   // ── Attempts (one candidate's session each) ────────────────────────────
   async addSession(assessmentId, session) {
     if (!(await ensureSplit(assessmentId))) return null;
-    await redis.hset(sessionsKey(assessmentId), { [session.id]: session });
-    await redis.hset(statusKey(assessmentId), { [session.id]: session.status || 'in-progress' });
-    if (session.candidateEmail) {
-      await redis.hset(attemptsKey(assessmentId), { [norm(session.candidateEmail)]: session.id });
-    }
+    await Promise.all([
+      redis.hset(sessionsKey(assessmentId), { [session.id]: session }),
+      redis.hset(statusKey(assessmentId), { [session.id]: session.status || 'in-progress' }),
+      session.candidateEmail ? redis.hset(attemptsKey(assessmentId), { [norm(session.candidateEmail)]: session.id }) : null,
+    ]);
     return session;
   },
 
@@ -566,8 +602,10 @@ export const store = {
       return { conflict: { completed: existing?.status === 'completed' } };
     }
     try {
-      await redis.hset(sessionsKey(assessmentId), { [session.id]: session });
-      await redis.hset(statusKey(assessmentId), { [session.id]: session.status || 'in-progress' });
+      await Promise.all([
+        redis.hset(sessionsKey(assessmentId), { [session.id]: session }),
+        redis.hset(statusKey(assessmentId), { [session.id]: session.status || 'in-progress' }),
+      ]);
     } catch (err) {
       // Without the attempt, the claim would turn the candidate away for
       // good as "already started". Give the email back so they can retry.
@@ -597,7 +635,7 @@ export const store = {
     if (!(await ensureSplit(assessmentId))) return null;
     const at = new Date().toISOString();
     const changed = [];
-    await inChunks([...new Set(sessionIds)], 100, batch => Promise.all(batch.map(async (sid) => {
+    await inChunks([...new Set(sessionIds)], 500, batch => Promise.all(batch.map(async (sid) => {
       let marked = false;
       await changeSession(assessmentId, sid, (s) => {
         marked = s.status === 'completed';
@@ -648,7 +686,7 @@ export const store = {
    */
   async countsFor(doc) {
     if (!doc) return { inviteCount: 0, sessionCount: 0, completedCount: 0 };
-    if (!isSplit(doc)) {
+    if (!isSplit(doc) || (Array.isArray(doc.sessions) && Array.isArray(doc.invites))) {
       return {
         inviteCount: (doc.invites || []).length,
         sessionCount: (doc.sessions || []).length,
