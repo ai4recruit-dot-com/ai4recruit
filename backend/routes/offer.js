@@ -14,8 +14,10 @@ import {
 } from '../domain/identity/offerIdentity.js';
 import { env, primaryFrontendUrl } from '../config/env.js';
 import { smartLink } from '../config/appLinks.js';
+import { pageOf, wantsPage, textFilter } from '../shared/paging.js';
 import { currentLogo, currentLogoMarker } from '../domain/branding/currentLogo.js';
 import { inspectLogo, fitWithin } from '../domain/branding/logo.js';
+import { storeImage, readImage } from '../services/media.js';
 
 const router = Router();
 const FRONTEND_URL = primaryFrontendUrl;
@@ -47,7 +49,15 @@ function emailLogoHtml(offer, marker) {
 router.get('/', requireAuth, async (req, res) => {
   try {
     const offers = await store.getOffers(req.user.email);
-    res.json(offers);
+    if (!wantsPage(req.query)) return res.json(offers);
+    // A page of one status (?status=sent|signed|declined), searched by
+    // candidate, email or position, with the count of every status for the tabs.
+    const counts = { all: offers.length, sent: 0, signed: 0, declined: 0 };
+    for (const o of offers) if (counts[o.status] !== undefined) counts[o.status] += 1;
+    const status = ['sent', 'signed', 'declined'].includes(req.query.status) ? req.query.status : null;
+    const keep = textFilter(req.query.q);
+    const list = offers.filter(o => (!status || o.status === status) && keep(o.candidateName, o.candidateEmail, o.position));
+    res.json({ ...pageOf(list, req.query), counts });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch offers' });
@@ -375,12 +385,16 @@ publicOfferRouter.post('/:id/sign', async (req, res) => {
     if (offer.status === 'declined') return res.status(409).json({ error: 'This offer was declined' });
 
     const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+    // A drawn signature is an image: it goes to Cloudinary and the offer keeps the URL.
+    const value = signatureType === 'draw'
+      ? await storeImage(String(signatureValue), `offers/${offer.id}`)
+      : signatureValue;
 
     const updated = await store.updateOffer(req.params.id, (o) => {
       o.status = 'signed';
       o.signature = {
         type: signatureType === 'draw' ? 'draw' : 'type',
-        value: signatureValue,   // typed name or data-URL of drawn signature
+        value,   // typed name, or the drawn signature's image URL (data URL if Cloudinary was unavailable)
         fullName: fullName.trim(),
         signedAt: new Date().toISOString(),
         ip,
@@ -482,6 +496,8 @@ publicOfferRouter.get('/:id/document.pdf', async (req, res) => {
     const storedLogo = await currentLogo(offer.recruiterId);
     const logoBytes = storedLogo ? Buffer.from(storedLogo.data, 'base64') : null;
     const logo = logoBytes && !inspectLogo(logoBytes, storedLogo.mime).error ? logoBytes : null;
+    // A drawn signature, as a data URL whether it is stored inline or on Cloudinary.
+    const drawnSignature = offer.signature?.type === 'draw' ? await readImage(String(offer.signature.value)) : null;
 
     /*
      * Laid out with an explicit cursor.
@@ -613,11 +629,15 @@ publicOfferRouter.get('/:id/document.pdf', async (req, res) => {
       // block's top rather than from the cursor.
       const ruleY = sigTop + 48;
 
-      if (offer.signature.type === 'draw' && String(offer.signature.value).startsWith('data:image')) {
-        try {
-          const b64 = String(offer.signature.value).split(',')[1];
-          doc.image(Buffer.from(b64, 'base64'), M + 5, sigTop, { fit: [200, 44] });
-        } catch { /* a corrupt data URL must not cost the whole letter */ }
+      if (offer.signature.type === 'draw') {
+        // An image that cannot be read leaves the line blank; the "Signed by"
+        // text below still records who signed and when.
+        if (drawnSignature?.startsWith('data:image')) {
+          try {
+            const b64 = drawnSignature.split(',')[1];
+            doc.image(Buffer.from(b64, 'base64'), M + 5, sigTop, { fit: [200, 44] });
+          } catch { /* a corrupt data URL must not cost the whole letter */ }
+        }
       } else {
         doc.fontSize(20).font('Helvetica-Oblique').fillColor('#111827')
           .text(pdfSafe(offer.signature.value || ''), M + 5, sigTop + 14, {

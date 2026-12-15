@@ -1,5 +1,6 @@
 /**
- * Full snapshot of the Upstash Redis database to a JSON file.
+ * Full snapshot of the database to a JSON file: PostgreSQL when DATABASE_URL
+ * is set, otherwise the older Upstash Redis database.
  *
  *   node scripts/dbBackup.js [outputDir]
  *
@@ -14,6 +15,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { Redis } from '@upstash/redis';
 import dotenv from 'dotenv';
+import { createPostgresRequester } from '../data/postgres/client.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(here, '..', '.env') });
@@ -21,7 +23,23 @@ dotenv.config({ path: path.join(here, '..', '.env') });
 export const DEFAULT_BACKUP_DIR =
   process.env.BACKUP_DIR || path.resolve(here, '..', '..', '..', '..', 'backup', 'ai4recruit-DB');
 
+/** Where rawRedis() reads from, for the backup file's `source` field. */
+export const backupSource = () => (process.env.DATABASE_URL
+  ? `postgres:${process.env.DATABASE_SCHEMA || 'app'}`
+  : process.env.UPSTASH_REDIS_REST_URL);
+
 export function rawRedis() {
+  if (process.env.DATABASE_URL) {
+    const client = new Redis(createPostgresRequester({
+      url: process.env.DATABASE_URL,
+      setupUrl: process.env.DIRECT_URL || process.env.DATABASE_URL,
+      schema: process.env.DATABASE_SCHEMA || 'app',
+      max: 4,
+    }));
+    // Values exactly as stored, without JSON parsing.
+    client.opts = { automaticDeserialization: false };
+    return client;
+  }
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN missing in backend/.env');
@@ -66,7 +84,7 @@ export async function backupDatabase(outDir = DEFAULT_BACKUP_DIR, label = 'full'
   const file = path.join(outDir, `ai4recruit-db-${label}-${stamp}.json`);
   fs.writeFileSync(file, JSON.stringify({
     createdAt: new Date().toISOString(),
-    source: process.env.UPSTASH_REDIS_REST_URL,
+    source: backupSource(),
     keyCount: entries.length,
     entries,
   }, null, 1));

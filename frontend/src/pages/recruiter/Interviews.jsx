@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { interviewAPI, errorMessage } from '../../api.js';
 import { useAccountStatus } from '../../lib/accountStatus.js';
 import { useToast } from '../../lib/toast.jsx';
 import AppShell from '../../components/recruiter/AppShell.jsx';
 import { ReadOnlyNotice } from '../../components/recruiter/AccountStatusBanner.jsx';
-import { PlusIcon } from '../../components/ui/index.jsx';
+import { PlusIcon, Pagination } from '../../components/ui/index.jsx';
+import { usePagedList } from '../../lib/usePagedList.js';
 
 // Moved into AppShell so this screen has the same sidebar, account block and
 // help widget as Billing and Offers, rather than its own one-off header with a
@@ -12,8 +13,10 @@ import { PlusIcon } from '../../components/ui/index.jsx';
 // unchanged.
 
 export default function Interviews() {
-  const [interviews, setInterviews] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // A page at a time from the API, newest first.
+  const list = usePagedList(p => interviewAPI.list(p));
+  const interviews = list.items;
+  const loading = list.loading && !interviews.length && !list.searching;
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ candidateName: '', candidateEmail: '', scheduledAt: '', notes: '' });
   const [creating, setCreating] = useState(false);
@@ -25,13 +28,6 @@ export default function Interviews() {
   // new one is the write, and that is what stops.
   const { readOnly } = useAccountStatus();
 
-  useEffect(() => {
-    interviewAPI.list()
-      .then(setInterviews)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
-
   async function handleCreate(e) {
     e.preventDefault();
     // Enter in a text field submits a form even when the button is disabled.
@@ -40,7 +36,8 @@ export default function Interviews() {
     try {
       const data = await interviewAPI.create(form);
       setCreated(data);
-      setInterviews(prev => [{ ...form, id: data.id, roomId: data.roomId, status: 'scheduled', createdAt: new Date().toISOString() }, ...prev]);
+      list.setPage(1);
+      list.reload();
       setShowForm(false);
       setForm({ candidateName: '', candidateEmail: '', scheduledAt: '', notes: '' });
     } catch (err) {
@@ -149,15 +146,30 @@ export default function Interviews() {
 
         {/* Interview list */}
         <div className="card">
-          <h2 className="font-semibold text-ink-900 mb-4">Scheduled Interviews ({interviews.length})</h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-ink-900">Scheduled Interviews ({list.total.toLocaleString()})</h2>
+            {(list.total > 10 || list.query) && (
+              <input
+                type="search"
+                value={list.query}
+                onChange={e => list.setQuery(e.target.value)}
+                placeholder="Search name or email"
+                aria-label="Search interviews"
+                className="input h-9 max-w-xs py-1.5 text-sm"
+              />
+            )}
+          </div>
+          {list.error && <p className="mb-3 text-sm text-fail-600">{list.error}</p>}
           {loading ? (
             <div className="flex justify-center py-8">
               <div className="animate-spin w-8 h-8 border-4 border-cobalt-600 border-t-transparent rounded-full" />
             </div>
           ) : interviews.length === 0 ? (
-            <p className="text-ink-500 text-sm text-center py-8">No interviews scheduled yet.</p>
+            <p className="text-ink-500 text-sm text-center py-8">
+              {list.searching ? `No interview matches “${list.query.trim()}”.` : 'No interviews scheduled yet.'}
+            </p>
           ) : (
-            <div className="space-y-3">
+            <div className={`space-y-3 transition-opacity ${list.loading ? 'opacity-60' : ''}`}>
               {interviews.map(iv => (
                 <div key={iv.id} className="flex flex-col gap-3 rounded-xl border border-ink-200 p-4 transition-colors hover:border-cobalt-200 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
@@ -182,6 +194,15 @@ export default function Interviews() {
                   </div>
                 </div>
               ))}
+              <Pagination
+                page={list.page}
+                pages={list.pages}
+                total={list.total}
+                pageSize={list.pageSize}
+                onPage={list.setPage}
+                onPageSize={list.setPageSize}
+                disabled={list.loading}
+              />
             </div>
           )}
         </div>

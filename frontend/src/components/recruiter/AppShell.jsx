@@ -9,7 +9,7 @@ import TrialBanner from './TrialBanner.jsx';
 import { useAccountStatus } from '../../lib/accountStatus.js';
 import {
   Logo, Button, ClipboardIcon, VideoIcon, FileTextIcon, SettingsIcon,
-  LogOutIcon, MenuIcon, XIcon, PlusIcon, CardIcon,
+  LogOutIcon, MenuIcon, XIcon, PlusIcon, CardIcon, BriefcaseIcon,
 } from '../ui/index.jsx';
 
 // Every recruiter screen previously carried its own bespoke header, so there
@@ -17,6 +17,8 @@ import {
 // account settings without typing a URL.
 const NAV = [
   { to: '/recruiter', label: 'Assessments', Icon: ClipboardIcon, end: true },
+  // Job openings: resumes in, ranked against the job description, shortlist out.
+  { to: '/recruiter/jobs', label: 'Jobs', Icon: BriefcaseIcon },
   { to: '/recruiter/interviews', label: 'Interviews', Icon: VideoIcon },
   { to: '/recruiter/offers', label: 'Offer Letters', Icon: FileTextIcon },
   // Invoices and the renewal date. Previously there was nowhere to find either,

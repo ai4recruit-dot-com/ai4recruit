@@ -1,7 +1,8 @@
 // Central environment handling. Validates on boot so the server fails loudly
 // at startup instead of throwing 500s on the first request.
 
-const REQUIRED = ['JWT_SECRET', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'];
+// Plus a database: DATABASE_URL (PostgreSQL), or the older Upstash pair. See assertEnv.
+const REQUIRED = ['JWT_SECRET'];
 
 /**
  * Reads an environment variable, tolerating a value that still has its own
@@ -54,6 +55,16 @@ export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   jwtSecret: process.env.JWT_SECRET || '',
 
+  // PostgreSQL holds all data. DATABASE_URL is the runtime connection (Supabase
+  // transaction pooler, port 6543); DIRECT_URL creates the tables (session
+  // pooler, port 5432). When DATABASE_URL is blank the app falls back to Upstash.
+  databaseUrl: process.env.DATABASE_URL || '',
+  directUrl: process.env.DIRECT_URL || '',
+  databaseSchema: process.env.DATABASE_SCHEMA || 'app',
+  databasePoolMax: Number(process.env.DATABASE_POOL_MAX) || 10,
+
+  // Upstash Redis. With DATABASE_URL set it is only a cache in front of
+  // PostgreSQL, and the app keeps working from the database when it is down.
   redisUrl: process.env.UPSTASH_REDIS_REST_URL || '',
   redisToken: process.env.UPSTASH_REDIS_REST_TOKEN || '',
 
@@ -292,6 +303,9 @@ export const isProd = env.nodeEnv === 'production';
 /** Throws if anything required is missing. Called once from server.js. */
 export function assertEnv() {
   const missing = REQUIRED.filter(k => !process.env[k]);
+  if (!process.env.DATABASE_URL && !(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN)) {
+    missing.push('DATABASE_URL');
+  }
   if (missing.length) {
     throw new Error(
       `Missing required environment variables: ${missing.join(', ')}\n` +

@@ -7,38 +7,43 @@
 // thing to ask, so the parsed list is editable here: remove a row, or add a
 // person the file did not have.
 //
-// Shared by both upload panels - the one on the create form and the one on the
-// assessment page - so the list behaves the same in both, and there is one
-// place to fix when it does not.
+// Shown a page at a time (10, 25, 50 or 100 rows) because a file can hold
+// hundreds of people. Rows are numbered by their place in the list, from 1:
+// remove row 3 and row 4 becomes row 3.
+//
+// Used by the invite panel on both the create form and the assessment page,
+// so the list behaves the same in both, and there is one place to fix when it
+// does not.
 
 import { useState } from 'react';
+import { Pagination } from '../ui/index.jsx';
+import { reviewRows } from '../../lib/candidateSheet.js';
+import { useLocalPage } from '../../lib/useLocalPage.js';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+const Number_ = ({ n }) => (
+  <span className="w-8 flex-shrink-0 text-right font-mono text-xs tabular-nums text-ink-400">{n}</span>
+);
 
-function Row({ row, onRemove, disabled }) {
+function Row({ n, row, onRemove, disabled }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-ink-100 bg-white px-3 py-1.5 text-sm">
-      <div className="min-w-0 truncate">
-        <span className="font-medium text-ink-800">{row.name}</span>
-        <span className="text-ink-400"> · {row.email}</span>
+      <div className="flex min-w-0 items-center gap-3">
+        <Number_ n={n} />
+        <div className="min-w-0 truncate">
+          <span className="font-medium text-ink-800">{row.name}</span>
+          <span className="text-ink-400"> · {row.email}</span>
+        </div>
       </div>
-      <div className="flex flex-shrink-0 items-center gap-2">
-        {/* Only rows that came from a file have a line number. One typed in
-            here has nothing to point at, so it says where it came from. */}
-        <span className="text-xs text-ink-400">
-          {Number.isInteger(row.row) ? `row ${row.row}` : 'added by hand'}
-        </span>
-        <button
-          type="button"
-          onClick={() => onRemove(row.email)}
-          disabled={disabled}
-          aria-label={`Remove ${row.email}`}
-          title={`Remove ${row.email}`}
-          className="rounded p-0.5 leading-none text-ink-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
-        >
-          ×
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => onRemove(row.email)}
+        disabled={disabled}
+        aria-label={`Remove ${row.email}`}
+        title={`Remove ${row.email}`}
+        className="flex-shrink-0 rounded p-0.5 leading-none text-ink-300 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+      >
+        ×
+      </button>
     </div>
   );
 }
@@ -54,18 +59,33 @@ function reasonSummary(problems) {
 }
 
 /** One skipped row, tinted by whether it is a fault or just already done. */
-function SkippedRow({ row, tone }) {
+function SkippedRow({ n, row, tone }) {
   const styles = tone === 'problem'
     ? { box: 'border-red-100 bg-red-50/60', reason: 'text-red-700' }
     : { box: 'border-amber-100 bg-amber-50/60', reason: 'text-amber-800' };
 
   return (
     <div className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-1.5 text-sm ${styles.box}`}>
-      <span className="min-w-0 truncate">
-        <span className="font-medium text-ink-800">{row.name || <em className="text-ink-400">no name</em>}</span>
-        <span className="text-ink-400"> · {row.email || <em>no email</em>}</span>
+      <span className="flex min-w-0 items-center gap-3">
+        <Number_ n={n} />
+        <span className="min-w-0 truncate">
+          <span className="font-medium text-ink-800">{row.name || <em className="text-ink-400">no name</em>}</span>
+          <span className="text-ink-400"> · {row.email || <em>no email</em>}</span>
+        </span>
       </span>
-      <span className={`flex-shrink-0 text-xs ${styles.reason}`}>{row.reason}</span>
+      <span className={`flex-shrink-0 text-right text-xs ${styles.reason}`}>{row.reason}</span>
+    </div>
+  );
+}
+
+function SkippedList({ rows, tone }) {
+  const paging = useLocalPage(rows);
+  return (
+    <div className="mt-2 space-y-1">
+      {paging.items.map((r, i) => (
+        <SkippedRow key={`${r.row}-${r.email}-${i}`} n={paging.start + i + 1} row={r} tone={tone} />
+      ))}
+      <Pagination {...paging.pager} className="mt-2" />
     </div>
   );
 }
@@ -76,11 +96,13 @@ export default function CandidateList({
   problems = [],
   duplicates = [],
   disabled = false,
+  allowAdd = true,
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
+  const paging = useLocalPage(rows);
 
   const remove = (target) => onChange(rows.filter(r => r.email !== target));
 
@@ -89,15 +111,16 @@ export default function CandidateList({
     e.preventDefault();
     e.stopPropagation();
 
-    const cleanName = name.trim();
+    const cleanName = name.trim().slice(0, 120);
     const cleanEmail = email.trim().toLowerCase();
-
     if (!cleanName) return setError('Enter a name.');
     if (!cleanEmail) return setError('Enter an email address.');
-    if (!EMAIL_RE.test(cleanEmail)) return setError('That is not a valid email address.');
     if (rows.some(r => r.email === cleanEmail)) return setError('That address is already on the list.');
+    // The same rules as a row from the file.
+    const { problems: bad } = reviewRows([{ name: cleanName, email: cleanEmail }]);
+    if (bad.length) return setError(bad[0].reason);
 
-    onChange([...rows, { name: cleanName.slice(0, 120), email: cleanEmail }]);
+    onChange([...rows, { name: cleanName, email: cleanEmail }]);
     setName('');
     setEmail('');
     setError('');
@@ -107,10 +130,11 @@ export default function CandidateList({
   return (
     <div className="space-y-2">
       {rows.length > 0 && (
-        <div className="max-h-56 space-y-1 overflow-y-auto">
-          {rows.map(r => (
-            <Row key={r.email} row={r} onRemove={remove} disabled={disabled} />
+        <div className="space-y-1">
+          {paging.items.map((r, i) => (
+            <Row key={r.email} n={paging.start + i + 1} row={r} onRemove={remove} disabled={disabled} />
           ))}
+          <Pagination {...paging.pager} className="mt-2" />
         </div>
       )}
 
@@ -126,9 +150,7 @@ export default function CandidateList({
               ({reasonSummary(problems)})
             </span>
           </summary>
-          <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
-            {problems.map(r => <SkippedRow key={`${r.row}-${r.email}-p`} row={r} tone="problem" />)}
-          </div>
+          <SkippedList rows={problems} tone="problem" />
         </details>
       )}
 
@@ -140,14 +162,12 @@ export default function CandidateList({
           <summary className="cursor-pointer text-sm font-medium text-amber-800">
             {duplicates.length} already invited - they will not be emailed again
           </summary>
-          <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
-            {duplicates.map(r => <SkippedRow key={`${r.row}-${r.email}-d`} row={r} tone="duplicate" />)}
-          </div>
+          <SkippedList rows={duplicates} tone="duplicate" />
         </details>
       )}
 
       {/* Adding someone the file did not have. */}
-      {adding ? (
+      {allowAdd && (adding ? (
         <div className="space-y-2 rounded-lg border border-ink-200 bg-white p-3">
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
@@ -190,7 +210,7 @@ export default function CandidateList({
         >
           + Add someone not in the file
         </button>
-      )}
+      ))}
     </div>
   );
 }

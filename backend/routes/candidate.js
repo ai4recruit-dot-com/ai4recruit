@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import { store } from '../data/store.js';
+import { storeImage, deleteImage } from '../services/media.js';
 import { fixedOtpFor, isTestAccount } from '../domain/identity/testMode.js';
 import {
   topicAccessError, topicAllowanceSeconds, lateness, nextTopicDue,
@@ -499,14 +500,20 @@ router.post('/:id/sessions/:sessionId/proctor', requireCandidate, async (req, re
   try {
     const { id, sessionId } = req.params;
     const { snapshot, event } = req.body; // snapshot: dataURL, event: { type }
+    // The picture goes to Cloudinary first (outside the record lock); the
+    // session keeps its URL. If that fails it is kept inline, as before.
+    const image = snapshot && IMAGE_DATA_URL.test(snapshot)
+      ? await storeImage(snapshot, `assessments/${id}/snapshots`)
+      : snapshot;
+    let dropped = null;
 
     const updated = await store.updateSession(id, sessionId, (s) => {
       if (!s.proctoring) s.proctoring = { enabled: true, snapshots: [], events: [], tabSwitches: 0 };
       const now = new Date().toISOString();
       if (snapshot) {
         // Keep at most 30 snapshots to bound storage size.
-        s.proctoring.snapshots.push({ at: now, image: snapshot });
-        if (s.proctoring.snapshots.length > 30) s.proctoring.snapshots.shift();
+        s.proctoring.snapshots.push({ at: now, image });
+        if (s.proctoring.snapshots.length > 30) dropped = s.proctoring.snapshots.shift();
       }
       if (event && event.type) {
         s.proctoring.events.push({ at: now, type: String(event.type).slice(0, 40) });
@@ -517,6 +524,7 @@ router.post('/:id/sessions/:sessionId/proctor', requireCandidate, async (req, re
       }
     });
 
+    if (dropped?.image) deleteImage(dropped.image).catch(() => {});
     if (!updated) return res.status(404).json({ error: 'Session not found' });
     res.json({ ok: true });
   } catch (err) {

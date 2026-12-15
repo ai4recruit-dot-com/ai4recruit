@@ -1,13 +1,36 @@
 import { Redis } from '@upstash/redis';
 import { env } from '../config/env.js';
+import { createPostgresRequester } from './postgres/client.js';
+import { storeImage, readImage, deleteImage, deleteFolder, isMediaUrl } from '../services/media.js';
 
-export const redis = new Redis({
-  url: env.redisUrl,
-  token: env.redisToken,
-  // Two quick retries rather than the default five with long backoff, so a
-  // Redis outage surfaces as a fast error instead of a hanging request.
-  retry: { retries: 2, backoff: (attempt) => attempt * 150 },
-});
+/**
+ * The data store. With DATABASE_URL set, every command runs in PostgreSQL
+ * (data/postgres/): the same client, the same calls, a different database
+ * underneath. Without it, the older Upstash REST database is used.
+ */
+function createClient() {
+  if (env.databaseUrl) {
+    const requester = createPostgresRequester({
+      url: env.databaseUrl,
+      setupUrl: env.directUrl || env.databaseUrl,
+      schema: env.databaseSchema,
+      max: env.databasePoolMax,
+    });
+    // Concurrent calls are batched into one round trip, as the Upstash client does.
+    return new Redis(requester).autoPipeline();
+  }
+  return new Redis({
+    url: env.redisUrl,
+    token: env.redisToken,
+    // Two quick retries rather than the default five with long backoff, so a
+    // Redis outage surfaces as a fast error instead of a hanging request.
+    retry: { retries: 2, backoff: (attempt) => attempt * 150 },
+  });
+}
+
+export const redis = createClient();
+/** Which database is behind `redis`, for the health check and logs. */
+export const databaseKind = env.databaseUrl ? 'postgres' : 'upstash';
 
 /** Rejects if a Redis call outlives `ms`, so no request can hang on the store. */
 function withTimeout(promise, ms, label) {
@@ -91,7 +114,11 @@ export class LockBusyError extends Error {
  * colliding. Exponential backoff with jitter spreads them out, so a burst
  * settles into a queue instead of a scramble.
  */
-async function acquireLock(key, ttlMs = 5000, waitMs = 8000) {
+// PostgreSQL is a further round trip away than Upstash's edge was, so a
+// waiter in a queue of ten needs longer before it gives up.
+const LOCK_WAIT_MS = env.databaseUrl ? 15000 : 8000;
+
+async function acquireLock(key, ttlMs = 5000, waitMs = LOCK_WAIT_MS) {
   const lockKey = `lock:${key}`;
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const deadline = Date.now() + waitMs;
@@ -110,6 +137,11 @@ async function acquireLock(key, ttlMs = 5000, waitMs = 8000) {
 
 async function releaseLock(key, token) {
   const lockKey = `lock:${key}`;
+  // PostgreSQL checks the token and deletes in one round trip.
+  if (databaseKind === 'postgres') {
+    await redis.exec(['DELIFEQ', lockKey, token]);
+    return;
+  }
   const current = await redis.get(lockKey);
   if (current === token) await redis.del(lockKey);
 }
@@ -186,6 +218,18 @@ export const store = {
     if (assessment?.recruiterId) {
       await redis.srem(`assessments:${norm(assessment.recruiterId)}`, id);
     }
+    // Everything kept under the assessment's id goes with it: case-study
+    // photos and verification codes in the database, and its snapshots and
+    // photos on Cloudinary (in the background).
+    for (const pattern of [`answer-image:${id}:*`, `otp:${id}:*`, `verified:${id}:*`]) {
+      let cursor = '0';
+      do {
+        const [next, keys] = await redis.scan(cursor, { match: pattern, count: 1000 });
+        if (keys.length) await redis.del(...keys);
+        cursor = String(next);
+      } while (cursor !== '0');
+    }
+    deleteFolder(`assessments/${id}`).catch(() => {});
   },
 
   /** Mutate an assessment under lock. `updater` receives the live document. */
@@ -868,18 +912,32 @@ export const store = {
   // need. The user keeps a small `branding` marker instead - see
   // routes/branding.js.
 
+  // The image itself is on Cloudinary (`url`); callers still get `data` as
+  // base64, read back from there, so nothing that draws a logo changed.
   async getLogo(email) {
     if (!email) return null;
-    return redis.get(`logo:${norm(email)}`);
+    const logo = await redis.get(`logo:${norm(email)}`);
+    if (logo && !logo.data && logo.url) {
+      const dataUrl = await readImage(logo.url);
+      if (!dataUrl) return null;
+      return { ...logo, data: dataUrl.slice(dataUrl.indexOf(',') + 1) };
+    }
+    return logo;
   },
 
   async saveLogo(email, logo) {
-    await redis.set(`logo:${norm(email)}`, logo);
+    const previous = await redis.get(`logo:${norm(email)}`);
+    const url = logo?.data ? await storeImage(`data:${logo.mime};base64,${logo.data}`, 'logos') : null;
+    const record = url && isMediaUrl(url) ? { ...logo, data: undefined, url } : logo;
+    await redis.set(`logo:${norm(email)}`, record);
+    if (previous?.url && previous.url !== record.url) deleteImage(previous.url).catch(() => {});
     return logo;
   },
 
   async deleteLogo(email) {
+    const previous = await redis.get(`logo:${norm(email)}`);
     await redis.del(`logo:${norm(email)}`);
+    if (previous?.url) deleteImage(previous.url).catch(() => {});
   },
 
   // ── Photos attached to case-study answers ──────────────────────────────
@@ -888,14 +946,21 @@ export const store = {
   // few photos of a hand-drawn plan would make every one of those reads
   // megabytes. The answer keeps only the ids.
 
+  // The photo itself is on Cloudinary (`url`); readers still get `dataUrl`.
   async saveAnswerImage(assessmentId, imageId, record, ttlSeconds = 400 * 24 * 60 * 60) {
-    await redis.set(`answer-image:${assessmentId}:${imageId}`, record, { ex: ttlSeconds });
+    const url = record?.dataUrl ? await storeImage(record.dataUrl, `assessments/${assessmentId}/answers`) : null;
+    const stored = url && isMediaUrl(url) ? { ...record, dataUrl: undefined, url } : record;
+    await redis.set(`answer-image:${assessmentId}:${imageId}`, stored, { ex: ttlSeconds });
     return record;
   },
 
   async getAnswerImage(assessmentId, imageId) {
     if (!assessmentId || !imageId) return null;
-    return redis.get(`answer-image:${assessmentId}:${imageId}`);
+    const record = await redis.get(`answer-image:${assessmentId}:${imageId}`);
+    if (record && !record.dataUrl && record.url) {
+      return { ...record, dataUrl: await readImage(record.url) };
+    }
+    return record;
   },
 
   // ── Invoices and the payment ledger ────────────────────────────────────

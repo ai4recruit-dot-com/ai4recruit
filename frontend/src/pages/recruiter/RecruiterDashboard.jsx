@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { recruiterAPI, errorMessage } from '../../api.js';
 import { useAccountStatus } from '../../lib/accountStatus.js';
@@ -6,8 +6,9 @@ import { useToast } from '../../lib/toast.jsx';
 import AppShell from '../../components/recruiter/AppShell.jsx';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import {
-  Alert, Badge, Card, EmptyState, LoadingScreen, PlusIcon, TrashIcon,
+  Alert, Badge, Card, EmptyState, LoadingScreen, Pagination, PlusIcon, TrashIcon,
 } from '../../components/ui/index.jsx';
+import { usePagedList } from '../../lib/usePagedList.js';
 
 // This screen used to carry its own header - its own logo, its own sign-out,
 // its own "New assessment" button - while Billing, Offers and Settings sat
@@ -23,9 +24,11 @@ export default function RecruiterDashboard() {
   const upgraded = searchParams.get('upgraded') === '1';
   const toast = useToast();
 
-  const [assessments, setAssessments] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  // A page at a time from the API, newest first.
+  const list = usePagedList(p => recruiterAPI.listAssessments(p));
+  const assessments = list.items;
+  const loading = list.loading && !assessments.length && !list.searching;
+  const error = list.error;
   const [deleting, setDeleting] = useState(null);
   // The assessment awaiting confirmation, or null. Replaces window.confirm().
   const [pendingDelete, setPendingDelete] = useState(null);
@@ -34,18 +37,11 @@ export default function RecruiterDashboard() {
   // rule, so this is the explanation rather than the barrier.
   const { readOnly } = useAccountStatus();
 
-  useEffect(() => {
-    recruiterAPI.listAssessments()
-      .then(setAssessments)
-      .catch(() => setError('Failed to load assessments'))
-      .finally(() => setLoading(false));
-  }, []);
-
   async function handleDelete(assessment) {
     setDeleting(assessment.id);
     try {
       await recruiterAPI.deleteAssessment(assessment.id);
-      setAssessments(prev => prev.filter(a => a.id !== assessment.id));
+      list.reload();
       setPendingDelete(null);
       toast.success(`“${assessment.position}” deleted.`);
     } catch (err) {
@@ -76,7 +72,7 @@ export default function RecruiterDashboard() {
 
       {loading ? (
         <LoadingScreen label="Loading assessments" />
-      ) : assessments.length === 0 ? (
+      ) : list.total === 0 && !list.searching ? (
         <EmptyState
           title="No assessments yet"
           description="Create your first assessment to start evaluating candidates."
@@ -90,9 +86,24 @@ export default function RecruiterDashboard() {
         />
       ) : (
         <div className="space-y-4">
-          <p className="text-sm text-ink-500">
-            {assessments.length} assessment{assessments.length !== 1 ? 's' : ''}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-ink-500">
+              {list.total.toLocaleString()} assessment{list.total !== 1 ? 's' : ''}
+            </p>
+            {(list.total > 10 || list.query) && (
+              <input
+                type="search"
+                value={list.query}
+                onChange={e => list.setQuery(e.target.value)}
+                placeholder="Search by title"
+                aria-label="Search assessments"
+                className="input h-9 max-w-xs py-1.5 text-sm"
+              />
+            )}
+          </div>
+          {!list.loading && list.searching && list.total === 0 && (
+            <p className="py-6 text-center text-sm text-ink-400">No assessment matches “{list.query.trim()}”.</p>
+          )}
 
           {assessments.map(a => (
             <Card key={a.id} className="transition-shadow hover:shadow-md">
@@ -141,6 +152,15 @@ export default function RecruiterDashboard() {
               </div>
             </Card>
           ))}
+          <Pagination
+            page={list.page}
+            pages={list.pages}
+            total={list.total}
+            pageSize={list.pageSize}
+            onPage={list.setPage}
+            onPageSize={list.setPageSize}
+            disabled={list.loading}
+          />
         </div>
       )}
 

@@ -9,6 +9,7 @@ import { sendEmail, emailShell, button } from '../services/mailer.js';
 import { asyncRoute, requireEmail, requireString, optionalString, optionalDate, escapeHtml } from '../shared/validate.js';
 import { env, primaryFrontendUrl } from '../config/env.js';
 import { smartLink } from '../config/appLinks.js';
+import { pageOf, wantsPage, textFilter } from '../shared/paging.js';
 
 const router = Router();
 
@@ -145,7 +146,10 @@ router.post('/', requireAuth, asyncRoute(async (req, res) => {
 
 // ── List / read / update (recruiter) ─────────────────────────────────────
 router.get('/', requireAuth, asyncRoute(async (req, res) => {
-  res.json(await store.getInterviews(req.user.email));
+  const interviews = await store.getInterviews(req.user.email);
+  if (!wantsPage(req.query)) return res.json(interviews);
+  const keep = textFilter(req.query.q);
+  res.json(pageOf(interviews.filter(i => keep(i.candidateName, i.candidateEmail)), req.query));
 }));
 
 router.get('/:id', requireAuth, asyncRoute(async (req, res) => {

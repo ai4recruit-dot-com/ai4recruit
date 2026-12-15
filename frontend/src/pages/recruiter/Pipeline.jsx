@@ -8,8 +8,9 @@ import { useToast } from '../../lib/toast.jsx';
 import { usePlanFeatures } from '../../lib/planFeatures.js';
 import AppShell, { PageBack } from '../../components/recruiter/AppShell.jsx';
 import {
-  LoadingScreen, EmptyState, Select, Input, Badge, ListIcon, MailIcon, ClockIcon, ArrowRightIcon,
+  LoadingScreen, EmptyState, Select, Input, Badge, ListIcon, MailIcon, ClockIcon, ArrowRightIcon, Pagination,
 } from '../../components/ui/index.jsx';
+import { useLocalPage } from '../../lib/useLocalPage.js';
 import AnswerKey from '../../components/recruiter/AnswerKey.jsx';
 import SendReports from '../../components/recruiter/SendReports.jsx';
 import OfferLogoNote from '../../components/recruiter/OfferLogoNote.jsx';
@@ -949,6 +950,20 @@ function CandidateCard({ session, assessmentId, position, onChanged, selected = 
   );
 }
 
+/**
+ * A column's cards a page at a time. The whole list stays loaded - "Top N",
+ * "Score ≥" and "Select all" work across every candidate, not just this page.
+ */
+function PagedCards({ list, resetKey, render }) {
+  const { items, start, pager } = useLocalPage(list, resetKey);
+  return (
+    <>
+      {items.map((item, i) => render(item, start + i))}
+      <Pagination {...pager} />
+    </>
+  );
+}
+
 function Column({ title, color, count, children }) {
   return (
     <div className="flex-1 min-w-0">
@@ -1268,7 +1283,7 @@ export default function Pipeline() {
               onClick={() => setSelected(allPicked ? new Set() : new Set(completed.map(s => s.id)))}
               className="font-medium text-cobalt-600 hover:underline"
             >
-              {allPicked ? 'Clear selection' : 'Select all'}
+              {allPicked ? 'Clear selection' : `Select all ${completed.length}`}
             </button>
             <span className="text-ink-400">{picked.length} selected</span>
           </div>
@@ -1312,38 +1327,45 @@ export default function Pipeline() {
 
       <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
         <Column title="Invited" color="bg-ink-400" count={invited.length + inProgress.length}>
-          {invited.map((inv, i) => (
-            <div key={`inv-${i}`} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
-              <p className="font-semibold text-ink-900 text-sm">{inv.candidateName}</p>
-              <p className="text-xs text-ink-500">{inv.candidateEmail}</p>
-              <p className="text-xs text-ink-400 mt-2">Invited {new Date(inv.invitedAt).toLocaleDateString()} · awaiting start</p>
-            </div>
-          ))}
-          {inProgress.map(s => (
-            <div key={s.id} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
-              <p className="font-semibold text-ink-900 text-sm">{s.candidateName}</p>
-              <p className="text-xs text-ink-500">{s.candidateEmail}</p>
-              <p className="text-xs text-amber-600 mt-2 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                In progress · started {new Date(s.startedAt).toLocaleDateString()}
-              </p>
-            </div>
-          ))}
+          {/* People part-way through first: they are the ones to watch. */}
+          <PagedCards
+            list={[...inProgress, ...invited]}
+            render={(c, i) => (c.status === 'in-progress' ? (
+              <div key={c.id} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
+                <p className="font-semibold text-ink-900 text-sm">{c.candidateName}</p>
+                <p className="text-xs text-ink-500">{c.candidateEmail}</p>
+                <p className="text-xs text-amber-600 mt-2 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  In progress · started {new Date(c.startedAt).toLocaleDateString()}
+                </p>
+              </div>
+            ) : (
+              <div key={`inv-${c.candidateEmail}-${i}`} className="bg-white border border-ink-200 rounded-xl shadow-sm p-4">
+                <p className="font-semibold text-ink-900 text-sm">{c.candidateName}</p>
+                <p className="text-xs text-ink-500">{c.candidateEmail}</p>
+                <p className="text-xs text-ink-400 mt-2">Invited {new Date(c.invitedAt).toLocaleDateString()} · awaiting start</p>
+              </div>
+            ))}
+          />
         </Column>
 
         <Column title="Completed" color="bg-green-500" count={completed.length}>
-          {completed.map(s => (
-            <CandidateCard
-              key={s.id}
-              session={s}
-              assessmentId={id}
-              position={assessment.position}
-              onChanged={reload}
-              selected={selected.has(s.id)}
-              onToggleSelect={() => toggle(s.id)}
-              nextRoundNo={s.advancedTo ? roundNoById[s.advancedTo.assessmentId] : undefined}
-            />
-          ))}
+          <PagedCards
+            list={completed}
+            resetKey={`${filter}|${sort}`}
+            render={s => (
+              <CandidateCard
+                key={s.id}
+                session={s}
+                assessmentId={id}
+                position={assessment.position}
+                onChanged={reload}
+                selected={selected.has(s.id)}
+                onToggleSelect={() => toggle(s.id)}
+                nextRoundNo={s.advancedTo ? roundNoById[s.advancedTo.assessmentId] : undefined}
+              />
+            )}
+          />
         </Column>
       </div>
     </AppShell>

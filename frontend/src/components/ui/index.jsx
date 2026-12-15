@@ -402,6 +402,47 @@ export function Tabs({ tabs, value, onChange, className = '' }) {
   );
 }
 
+/* ─── Pagination ─────────────────────────────────────────────────────────── */
+
+export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
+
+/**
+ * Controls for a long list: rows per page, which rows are showing, and
+ * first / previous / next / last. A list that fits in the smallest page (10
+ * rows or fewer) needs no controls, so none are shown.
+ */
+export function Pagination({ page, pages, total, pageSize, onPage, onPageSize, disabled = false, className = '' }) {
+  if (!total || total <= PAGE_SIZE_OPTIONS[0]) return null;
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
+  const step = 'inline-flex h-8 min-w-[2rem] items-center justify-center rounded-lg border border-ink-200 bg-white px-2 text-sm text-ink-700 transition hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-40';
+  return (
+    <div className={`flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 pt-3 text-sm text-ink-600 ${className}`}>
+      <label className="flex items-center gap-2">
+        <span className="text-xs text-ink-500">Rows per page</span>
+        <select
+          value={pageSize}
+          onChange={e => onPageSize(Number(e.target.value))}
+          disabled={disabled}
+          className="h-8 rounded-lg border border-ink-200 bg-white pl-2 pr-7 text-sm"
+        >
+          {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      <div className="flex items-center gap-1.5">
+        <span className="mr-2 text-xs tabular-nums text-ink-500">
+          {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()}
+        </span>
+        <button type="button" className={step} onClick={() => onPage(1)} disabled={disabled || page <= 1} aria-label="First page">«</button>
+        <button type="button" className={step} onClick={() => onPage(page - 1)} disabled={disabled || page <= 1} aria-label="Previous page">‹</button>
+        <span className="px-1.5 text-xs tabular-nums text-ink-600">Page {page} of {pages}</span>
+        <button type="button" className={step} onClick={() => onPage(page + 1)} disabled={disabled || page >= pages} aria-label="Next page">›</button>
+        <button type="button" className={step} onClick={() => onPage(pages)} disabled={disabled || page >= pages} aria-label="Last page">»</button>
+      </div>
+    </div>
+  );
+}
+
 /* ─── Icons ──────────────────────────────────────────────────────────────── */
 // Inline strokes rather than an icon dependency, sized to the 16px text grid.
 
@@ -447,6 +488,7 @@ export const ListIcon = icon(<><path d="M8 6h13" /><path d="M8 12h13" /><path d=
 export const WifiIcon = icon(<><path d="M2 8.5a16 16 0 0 1 20 0" /><path d="M5 12.5a11 11 0 0 1 14 0" /><path d="M8.5 16.5a6 6 0 0 1 7 0" /><path d="M12 20h.01" /></>);
 export const WindowIcon = icon(<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /><path d="M7 6.5h.01" /><path d="M10 6.5h.01" /></>);
 export const CameraOffIcon = icon(<><path d="M2 2l20 20" /><path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-.4 1.2" /><path d="M18 18H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1" /><path d="M9.9 10.1a3 3 0 0 0 4.1 4.2" /></>);
+export const BriefcaseIcon = icon(<><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /><path d="M2 13h20" /></>);
 export const CardIcon = icon(<><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /><path d="M6 15h4" /></>);
 export const EyeIcon = icon(<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></>);
 export const EyeOffIcon = icon(<><path d="M2 2l20 20" /><path d="M6.7 6.7C4.1 8.3 2 12 2 12s3.6 7 10 7c2 0 3.7-.7 5.1-1.6" /><path d="M9.9 5.2A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-2.3 3.2" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>);

@@ -38,6 +38,7 @@ import {
 import { gradeInBackground, healPendingGrades, retotal } from '../services/answerGrading.js';
 import { regradeLimiter } from '../middleware/rateLimit.js';
 import { smartLink } from '../config/appLinks.js';
+import { pageOf, wantsPage, textFilter } from '../shared/paging.js';
 
 const FRONTEND_URL = primaryFrontendUrl;
 
@@ -46,8 +47,17 @@ router.use(requireAuth);
 
 router.get('/', async (req, res) => {
   try {
-    const mine = await store.getAssessmentsByRecruiter(req.user.email);
-    res.json(mine.map(a => ({
+    let mine = await store.getAssessmentsByRecruiter(req.user.email);
+    // The dashboard asks for a page (?page=, ?pageSize=, ?q= on the title);
+    // a dropdown that needs every assessment asks without, as before.
+    const paged = wantsPage(req.query);
+    let page = null;
+    if (paged) {
+      const keep = textFilter(req.query.q);
+      page = pageOf(mine.filter(a => keep(a.position)), req.query);
+      mine = page.items;
+    }
+    const rows = mine.map(a => ({
       id: a.id,
       position: a.position,
       yearsOfExperience: a.yearsOfExperience ?? null,
@@ -59,7 +69,8 @@ router.get('/', async (req, res) => {
       round: a.round || null,
       sessionCount: (a.sessions || []).length,
       completedCount: (a.sessions || []).filter(s => s.status === 'completed').length,
-    })));
+    }));
+    res.json(paged ? { ...page, items: rows } : rows);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch assessments' });
@@ -123,6 +134,13 @@ const clampInt = (v, min, max, fallback) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 const cleanFocus = (f) => (typeof f === 'string' && f.trim() ? f.trim().slice(0, 500) : undefined);
+// The link's expiry as an instant. Something that does not parse is no expiry,
+// rather than a string the candidate routes cannot compare against.
+const expiryFrom = (v) => {
+  if (v === undefined || v === null || v === '') return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
 // A weight is only stored when the assessment is weighted.
 const weightOf = (t) => (Number.isInteger(t?.weight) ? { weight: t.weight } : {});
 
@@ -339,7 +357,7 @@ function parseAssessmentInput(body, account) {
           : Math.min(100, Math.max(0, Number(passingScore))),
       cameraEnabled: cameraEnabled !== false,
       varied: varyQuestions === true,
-      expiresAt: expiresAt || null,
+      expiresAt: expiryFrom(expiresAt),
       aiProvider: typeof aiProvider === 'string' ? aiProvider : '',
     },
   };
@@ -366,6 +384,8 @@ function assessmentFromInput(input, topicsWithQuestions, recruiterEmail, aiProvi
     varyQuestions: input.varied,
     // Which AI wrote the questions, for the AI disclosure document.
     aiProvider: aiProvider || null,
+    // Kept so questions generated again after an edit are steered the same way.
+    jobDescription: input.jd || null,
     window: input.schedule,
     sessions: [],
     createdAt: new Date().toISOString(),
@@ -557,6 +577,7 @@ async function buildDraftTopic(t, position, defaults, { varied, provider, avoid 
 function draftView(draft) {
   return {
     id: draft.id,
+    editOf: draft.editOf || null,
     position: draft.input.position,
     varied: draft.input.varied,
     aiProvider: draft.aiProvider,
@@ -1108,6 +1129,9 @@ router.post(
     try {
       const draft = await loadDraft(req.params.draftId, req.user.email);
       if (!draft) return res.status(404).json({ error: 'This draft has expired. Generate the questions again.', code: 'DRAFT_NOT_FOUND' });
+      if (draft.editOf) {
+        return res.status(400).json({ error: 'These are changes to an existing assessment. Save them from the review.', code: 'EDIT_DRAFT' });
+      }
       req.draft = draft;
       req.previousRoundId = req.body?.previousRoundId || null;
       // The plan gates read the topic types from the body; the plan may have
@@ -1154,6 +1178,263 @@ router.delete('/drafts/:draftId', async (req, res) => {
     res.status(500).json({ error: 'Could not discard the draft.' });
   }
 });
+
+/* ── Editing an assessment that already exists ────────────────────────────
+ *
+ * Everything the create form sets can be changed afterwards, in two ways:
+ *
+ *  - Settings that do not change what is asked - title, expiry, window,
+ *    passing score, instructions, camera, weightage and time limits - are
+ *    saved straight away with PATCH /:id.
+ *  - Anything that changes the questions - skills added or removed, focus
+ *    area, number of questions, difficulty, experience, another AI - goes
+ *    through the same review as creating. POST /:id/edit-draft builds a draft
+ *    in which unchanged skills keep their questions and only changed ones are
+ *    generated again; POST /drafts/:draftId/apply saves it over the original.
+ *
+ * Once any candidate has started, the questions and time limits are locked:
+ * changing them would mark people on different papers. The other settings
+ * stay editable.
+ */
+
+const startedCount = (a) => (a?.sessions || []).length;
+const lockedPaperError = (n) => ({
+  error: `${n} candidate${n === 1 ? ' has' : 's have'} already started this assessment, so its questions and time `
+    + 'limits are locked - changing them now would mark people on different papers. The title, weightage, '
+    + 'passing score, instructions, expiry and camera can still be changed.',
+  code: 'PAPER_LOCKED',
+  started: n,
+});
+
+/** How many questions (or cases, or challenges) one candidate gets from a stored skill. */
+function perSetCount(t) {
+  const sets = t.caseSets || t.questionSets || t.challengeSets;
+  if (Array.isArray(sets)) return (sets[0] || []).length;
+  return (t.questions || t.challenges || []).length;
+}
+
+/** Every distinct item across a skill's sets - the pool a varied paper was drawn from. */
+function distinctItems(sets) {
+  const seen = new Set();
+  const out = [];
+  for (const set of sets || []) {
+    for (const item of set || []) {
+      const key = item.question || item.title || JSON.stringify(item);
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+/** A stored skill in the shape a draft holds, its questions as they are. Weight and timing come from the form. */
+function draftTopicFromStored(t, varied) {
+  const type = topicType(t);
+  if (type === 'code') {
+    const challenges = (Array.isArray(t.challengeSets) ? t.challengeSets[0] : t.challenges) || [];
+    return { name: t.name, type: 'code', challengeCount: challenges.length || 1, challenges };
+  }
+  if (type === 'case') {
+    const cases = (t.caseSets?.[0] || []).map((c, i) => ({ ...c, id: i + 1 }));
+    return { name: t.name, type: 'case', focusArea: t.focusArea || null, count: cases.length, cases };
+  }
+  const sets = Array.isArray(t.questionSets) ? t.questionSets : [t.questions || []];
+  const questions = (varied ? distinctItems(sets) : sets[0] || []).map((q, i) => ({ ...q, id: i + 1 }));
+  const base = { name: t.name, type, focusArea: t.focusArea || null, count: perSetCount(t), questions };
+  if (type === 'written') return base;
+  return { ...base, difficulty: t.difficulty || null, fromJobDescription: t.fromJobDescription || undefined };
+}
+
+/** A skill's time settings from the form, as they are stored. */
+function timingFrom(t) {
+  if (t.type === 'code') return { timeLimit: clampInt(t.timeLimit, 5 * 60, 3 * 60 * 60, 45 * 60) };
+  if (t.type === 'case') return { timeLimit: caseSettings(t).timeLimit };
+  if (t.type === 'written') return { timePerQuestion: writtenSettings(t).timePerQuestion };
+  return { timePerQuestion: clampInt(t.timePerQuestion, 10, 30 * 60, 60) };
+}
+
+/**
+ * Whether a skill from the form can keep the questions it has: same type,
+ * name, focus and number of questions. Time and weightage do not change what
+ * is asked, so they do not count.
+ */
+function keepsQuestions(input, stored) {
+  if (!stored) return false;
+  const type = topicType(stored);
+  if ((input.type || 'mcq') !== type) return false;
+  if (String(input.name || '').trim().toLowerCase() !== String(stored.name || '').trim().toLowerCase()) return false;
+  if (type !== 'code' && (cleanFocus(input.focusArea) || '') !== (stored.focusArea || '')) return false;
+  const have = perSetCount(stored);
+  if (type === 'code') return Math.max(1, Number(input.challengeCount) || 3) === have;
+  if (type === 'case') return caseSettings(input).count === have;
+  if (type === 'written') return writtenSettings(input).count === have;
+  const d = normalizeDifficulty(input.difficulty);
+  if (!d) return false;
+  const s = stored.difficulty;
+  return s ? d.easy === s.easy && d.medium === s.medium && d.hard === s.hard : d.easy + d.medium + d.hard === have;
+}
+
+/**
+ * Opens an existing assessment's questions for review, with the form's
+ * changes applied. Skills whose questions are unaffected keep them; the rest
+ * are generated again. Nothing is saved until /drafts/:draftId/apply.
+ */
+router.post(
+  '/:id/edit-draft',
+  generateLimiter,
+  singleFlight('assessment-create', {
+    ttlSeconds: 180,
+    message: 'Questions are already being generated on this account. Wait for that to finish.',
+  }),
+  requireTopicFeatures,
+  async (req, res) => {
+    try {
+      const assessment = await store.getAssessment(req.params.id);
+      if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+      if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+      const started = startedCount(assessment);
+      if (started) return res.status(409).json(lockedPaperError(started));
+
+      const account = req.account || await store.getUser(req.user.email);
+      if (!account) return res.status(401).json({ error: 'This account no longer exists.' });
+      const ended = trialExpiredError(account);
+      if (ended) {
+        const { status, ...body } = ended;
+        return res.status(status).json(body);
+      }
+
+      // No window in the request means "leave it as it is": an account whose
+      // plan has since lost the window must not clear one by editing a skill.
+      const keepWindow = req.body?.window === undefined;
+      const parsed = parseAssessmentInput(req.body, account);
+      if (parsed.refusal) return res.status(parsed.refusal.status).json(parsed.refusal.body);
+      const { input } = parsed;
+      if (keepWindow) input.schedule = assessment.window || null;
+      if (!input.jd && assessment.jobDescription) input.jd = assessment.jobDescription;
+
+      // Another seniority, or a switch between one paper and many, changes
+      // every skill's questions. Otherwise each skill is judged on its own.
+      const varied = assessment.varyQuestions === true;
+      // "Write every question again" asks for the lot, with the chosen AI.
+      const regenerateAll = req.body?.regenerateAll === true;
+      const sameAudience = !regenerateAll
+        && input.years === (assessment.yearsOfExperience ?? null) && input.varied === varied;
+      const kept = input.topics.map((t) => {
+        const from = Number.isInteger(t.from) ? assessment.topics[t.from] : null;
+        return sameAudience && keepsQuestions(t, from) ? from : null;
+      });
+      const generating = input.topics.some((t, i) => !kept[i] && t.type !== 'code');
+
+      // The review's "regenerate" uses this AI too, so it is resolved even
+      // when every skill is kept; only a needed one is allowed to fail.
+      const wanted = input.aiProvider || assessment.aiProvider;
+      let provider = null;
+      if (hasMcq(input.topics)) {
+        provider = generating
+          ? await resolveProvider(wanted)
+          : await resolveProvider(wanted).catch(() => assessment.aiProvider || null);
+      }
+
+      const draft = {
+        id: uuidv4(),
+        recruiterId: req.user.email,
+        editOf: assessment.id,
+        input,
+        aiProvider: provider,
+        createdAt: new Date().toISOString(),
+      };
+      const defaults = draftDefaults(draft);
+      draft.topics = await Promise.all(input.topics.map((t, i) => (kept[i]
+        ? { ...draftTopicFromStored(kept[i], varied), ...weightOf(t), ...timingFrom(t) }
+        : buildDraftTopic(t, input.position, defaults, { varied: input.varied, provider }))));
+      draft.input = { ...input, topics: undefined };
+
+      await saveDraft(draft);
+      res.status(201).json({
+        draft: draftView(draft),
+        kept: kept.filter(Boolean).length,
+        generated: kept.filter(k => !k).length,
+      });
+    } catch (err) {
+      generationErrorResponse(res, err);
+    }
+  }
+);
+
+/** Saves a reviewed edit draft over the assessment it was made from. */
+router.post(
+  '/drafts/:draftId/apply',
+  singleFlight('assessment-create', {
+    ttlSeconds: 60,
+    message: 'These changes are already being saved.',
+  }),
+  async (req, res, next) => {
+    try {
+      const draft = await loadDraft(req.params.draftId, req.user.email);
+      if (!draft) {
+        return res.status(404).json({ error: 'This draft has expired. Open the edit form and try again.', code: 'DRAFT_NOT_FOUND' });
+      }
+      if (!draft.editOf) return res.status(400).json({ error: 'This draft is a new assessment. Publish it instead.' });
+      req.draft = draft;
+      // The plan gates read the topic types from the body, as on publish.
+      req.body = { topics: draft.topics.map(t => ({ name: t.name, type: t.type })) };
+      next();
+    } catch (err) {
+      next(err);
+    }
+  },
+  requireTopicFeatures,
+  async (req, res) => {
+    try {
+      const { draft } = req;
+      const { input } = draft;
+      const current = await store.getAssessment(draft.editOf);
+      if (!current || current.recruiterId !== req.user.email) return res.status(404).json({ error: 'Assessment not found' });
+
+      const windowChanged = JSON.stringify(input.schedule || null) !== JSON.stringify(current.window || null);
+      if (windowChanged && input.schedule) {
+        const account = req.account || await store.getUser(req.user.email);
+        if (!hasFeature(account, 'timed-window')) {
+          const refusal = featureUpgradeError(account, 'timed-window');
+          return res.status(403).json({ ...refusal, error: `${refusal.error} Remove the window, or upgrade.` });
+        }
+      }
+
+      const topics = topicsFromDraft(draft);
+      const outcome = await store.updateAssessment(draft.editOf, (a) => {
+        // Checked again under the lock: someone may have started since the
+        // review opened, and their paper must not change under them.
+        const started = startedCount(a);
+        if (started) return { started };
+        a.position = input.position;
+        a.yearsOfExperience = input.years;
+        a.experienceLevel = input.bucket || null;
+        a.instructions = input.instructions;
+        a.passingScore = input.passingScore;
+        a.cameraEnabled = input.cameraEnabled;
+        a.varyQuestions = input.varied;
+        a.setCount = input.varied ? NUM_SETS : SINGLE_SET;
+        a.aiProvider = draft.aiProvider || a.aiProvider || null;
+        a.jobDescription = input.jd || a.jobDescription || null;
+        a.window = input.schedule;
+        a.expiresAt = input.expiresAt;
+        a.topics = topics;
+        a.updatedAt = new Date().toISOString();
+        return { saved: true };
+      });
+      if (!outcome) return res.status(404).json({ error: 'Assessment not found' });
+      if (outcome.started) return res.status(409).json(lockedPaperError(outcome.started));
+
+      await redis.del(draftKey(draft.id)).catch(() => {});
+      res.json({ id: draft.editOf, message: 'Changes saved' });
+    } catch (err) {
+      console.error('[draft apply]', err);
+      res.status(500).json({ error: `Could not save the changes: ${err.message}` });
+    }
+  }
+);
 
 /**
  * Read a job description and propose the assessment to build from it.
@@ -1211,6 +1492,9 @@ router.get('/:id', async (req, res) => {
     // which is when somebody would notice it had not finished.
     healPendingGrades(assessment);
     const links = await roundLinks(assessment, req.user.email);
+    // A page that lists people a page at a time asks for the summary: the
+    // assessment without its invites and attempts, which can run to thousands.
+    const summary = req.query.view === 'summary';
 
     res.json({
       id: assessment.id,
@@ -1222,6 +1506,9 @@ router.get('/:id', async (req, res) => {
       instructions: assessment.instructions || null,
       passingScore: assessment.passingScore ?? null,
       cameraEnabled: assessment.cameraEnabled !== false,
+      expiresAt: assessment.expiresAt || null,
+      aiProvider: assessment.aiProvider || null,
+      updatedAt: assessment.updatedAt || null,
       // Whether everyone sits the same paper, and the scheduled sitting if one
       // was set. The pipeline needs both: the first decides whether a single
       // answer key means anything, the second whether the link is live yet.
@@ -1253,8 +1540,11 @@ router.get('/:id', async (req, res) => {
                 : undefined,
         setCount: assessment.setCount || t.setCount || 1,
       })),
-      invites: assessment.invites || [],
-      sessions: (assessment.sessions || []).map(s => ({
+      inviteCount: (assessment.invites || []).length,
+      sessionCount: (assessment.sessions || []).length,
+      completedCount: (assessment.sessions || []).filter(s => s.status === 'completed').length,
+      invites: summary ? undefined : assessment.invites || [],
+      sessions: summary ? undefined : (assessment.sessions || []).map(s => ({
         id: s.id,
         candidateName: s.candidateName,
         candidateEmail: s.candidateEmail,
@@ -1291,6 +1581,213 @@ router.get('/:id', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch assessment' });
+  }
+});
+
+/* ── Long lists, a page at a time ─────────────────────────────────────────
+ *
+ * An assessment can have thousands of invites and attempts. These answer one
+ * page of each, newest first, so the browser never receives the whole list.
+ * The paging rules themselves are in shared/paging.js.
+ */
+
+async function ownedAssessment(req, res) {
+  const assessment = await store.getAssessment(req.params.id);
+  if (!assessment) {
+    res.status(404).json({ error: 'Assessment not found' });
+    return null;
+  }
+  if (assessment.recruiterId !== req.user.email) {
+    res.status(403).json({ error: 'Forbidden' });
+    return null;
+  }
+  return assessment;
+}
+
+/** Invited candidates, newest first. ?q= searches name and email. */
+router.get('/:id/invites', async (req, res) => {
+  try {
+    const assessment = await ownedAssessment(req, res);
+    if (!assessment) return;
+    const keep = textFilter(req.query.q);
+    const list = (assessment.invites || []).filter(i => keep(i.candidateName, i.candidateEmail)).reverse();
+    const page = pageOf(list, req.query);
+    res.json({
+      ...page,
+      items: page.items.map(i => ({ candidateName: i.candidateName, candidateEmail: i.candidateEmail, invitedAt: i.invitedAt || null })),
+    });
+  } catch (err) {
+    console.error('[invites page]', err);
+    res.status(500).json({ error: 'Could not load the invited candidates.' });
+  }
+});
+
+/** Every invited email and nothing else - what a spreadsheet upload checks for repeats. */
+router.get('/:id/invites/emails', async (req, res) => {
+  try {
+    const assessment = await ownedAssessment(req, res);
+    if (!assessment) return;
+    res.json({ emails: (assessment.invites || []).map(i => i.candidateEmail) });
+  } catch (err) {
+    console.error('[invite emails]', err);
+    res.status(500).json({ error: 'Could not load the invited emails.' });
+  }
+});
+
+/** Attempts with their scores, latest first, without proctoring data. ?q= searches name and email. */
+router.get('/:id/results', async (req, res) => {
+  try {
+    const assessment = await ownedAssessment(req, res);
+    if (!assessment) return;
+    const keep = textFilter(req.query.q);
+    const at = (s) => String(s.completedAt || s.startedAt || '');
+    const list = (assessment.sessions || [])
+      .filter(s => keep(s.candidateName, s.candidateEmail))
+      .sort((x, y) => at(y).localeCompare(at(x)));
+    const page = pageOf(list, req.query);
+    res.json({
+      ...page,
+      items: page.items.map(s => ({
+        id: s.id,
+        candidateName: s.candidateName,
+        candidateEmail: s.candidateEmail,
+        status: s.status,
+        startedAt: s.startedAt || null,
+        completedAt: s.completedAt || null,
+        totalScore: s.totalScore,
+        totalPossible: s.totalPossible,
+        score: scoreSummary(assessment, s),
+        topicResults: (s.topicResults || []).map(r => ({
+          topicIndex: r.topicIndex, topicName: r.topicName, score: r.score, total: r.total,
+        })),
+      })),
+    });
+  } catch (err) {
+    console.error('[results page]', err);
+    res.status(500).json({ error: 'Could not load the results.' });
+  }
+});
+
+/**
+ * Saves the settings that do not change what is asked: title, expiry, window,
+ * passing score, instructions, camera, weightage and time limits. Only the
+ * fields sent are changed.
+ *
+ * Weightage can change after people have finished - every result is worked out
+ * again with the new weights, the same for everyone. Time limits cannot, once
+ * anyone has started.
+ */
+router.patch('/:id', async (req, res) => {
+  try {
+    const assessment = await store.getAssessment(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
+
+    const body = req.body || {};
+    const set = {};
+
+    if (body.position !== undefined) {
+      const position = typeof body.position === 'string' ? body.position.trim().slice(0, 200) : '';
+      if (!position) return res.status(400).json({ error: 'Enter a position title.' });
+      set.position = position;
+    }
+    if (body.instructions !== undefined) {
+      set.instructions = (typeof body.instructions === 'string' && body.instructions.trim()) || null;
+    }
+    if (body.passingScore !== undefined) {
+      if (body.passingScore === null || body.passingScore === '') {
+        set.passingScore = null;
+      } else {
+        const n = Number(body.passingScore);
+        if (!Number.isFinite(n)) return res.status(400).json({ error: 'The passing score must be a number from 0 to 100.' });
+        set.passingScore = Math.min(100, Math.max(0, n));
+      }
+    }
+    if (body.cameraEnabled !== undefined) set.cameraEnabled = body.cameraEnabled !== false;
+    if (body.expiresAt !== undefined) {
+      if (body.expiresAt === null || body.expiresAt === '') {
+        set.expiresAt = null;
+      } else {
+        const when = expiryFrom(body.expiresAt);
+        if (!when) return res.status(400).json({ error: 'That expiry date is not valid.' });
+        set.expiresAt = when;
+      }
+    }
+
+    if (body.window !== undefined) {
+      const before = assessment.window || null;
+      const same = body.window === null
+        ? !before
+        : !!before && body.window?.opensAt === before.opensAt && body.window?.closesAt === before.closesAt;
+      if (!same) {
+        let schedule;
+        try {
+          schedule = normalizeWindow(body.window);
+        } catch (err) {
+          return res.status(err.status || 400).json({ error: err.message });
+        }
+        if (schedule) {
+          const account = req.account || await store.getUser(req.user.email);
+          if (!hasFeature(account, 'timed-window')) {
+            const { error, ...rest } = featureUpgradeError(account, 'timed-window');
+            return res.status(403).json({ error: `${error} Save without a window, or upgrade.`, ...rest });
+          }
+          // Same rule as /:id/schedule: a deadline does not move under
+          // someone who is part-way through.
+          const running = (assessment.sessions || []).filter(s => s.status !== 'completed').length;
+          if (running) {
+            return res.status(409).json({
+              error: `${running} candidate${running === 1 ? ' is' : 's are'} part-way through this assessment. `
+                + 'Changing the window now would move their deadline. Wait until they finish.',
+              code: 'ATTEMPTS_IN_PROGRESS',
+              inProgress: running,
+            });
+          }
+        }
+        set.window = schedule;
+      }
+    }
+
+    let topicPatch = null;
+    if (body.topics !== undefined) {
+      if (!Array.isArray(body.topics) || body.topics.length !== assessment.topics.length) {
+        return res.status(400).json({ error: 'Send the weightage and timing of every skill, in order.' });
+      }
+      const { weights, error } = readWeights(body.topics);
+      if (error) return res.status(400).json({ error });
+      const timing = assessment.topics.map((t, i) => {
+        const b = body.topics[i] || {};
+        const type = topicType(t);
+        const given = type === 'mcq' || type === 'written' ? b.timePerQuestion : b.timeLimit;
+        return given === undefined || given === null || given === '' ? null : timingFrom({ ...b, type });
+      });
+      const timingChanged = timing.some((tm, i) => tm && Object.entries(tm).some(([k, v]) => assessment.topics[i][k] !== v));
+      const started = startedCount(assessment);
+      if (timingChanged && started) return res.status(409).json(lockedPaperError(started));
+      topicPatch = { weights, timing, timingChanged };
+    }
+
+    if (!Object.keys(set).length && !topicPatch) return res.json({ message: 'Nothing to change.' });
+
+    const outcome = await store.updateAssessment(assessment.id, (a) => {
+      if (topicPatch?.timingChanged && startedCount(a)) return { started: startedCount(a) };
+      Object.assign(a, set);
+      if (topicPatch && a.topics.length === topicPatch.timing.length) {
+        a.topics = a.topics.map((t, i) => {
+          const next = { ...t, ...(topicPatch.timing[i] || {}) };
+          if (topicPatch.weights) next.weight = topicPatch.weights[i];
+          else delete next.weight;
+          return next;
+        });
+      }
+      a.updatedAt = new Date().toISOString();
+      return { saved: true };
+    });
+    if (outcome?.started) return res.status(409).json(lockedPaperError(outcome.started));
+    res.json({ message: 'Changes saved' });
+  } catch (err) {
+    console.error('[assessment edit]', err);
+    res.status(500).json({ error: 'Could not save the changes.' });
   }
 });
 

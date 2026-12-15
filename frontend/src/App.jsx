@@ -29,6 +29,9 @@ const Pipeline = lazy(() => import('./pages/recruiter/Pipeline.jsx'));
 const Interviews = lazy(() => import('./pages/recruiter/Interviews.jsx'));
 const InterviewRoom = lazy(() => import('./pages/shared/InterviewRoom.jsx'));
 const Offers = lazy(() => import('./pages/recruiter/Offers.jsx'));
+const Openings = lazy(() => import('./pages/recruiter/Openings.jsx'));
+const OpeningDetails = lazy(() => import('./pages/recruiter/OpeningDetails.jsx'));
+const Apply = lazy(() => import('./pages/public/Apply.jsx'));
 const Settings = lazy(() => import('./pages/recruiter/Settings.jsx'));
 const Billing = lazy(() => import('./pages/recruiter/Billing.jsx'));
 const Pricing = lazy(() => import('./pages/public/Pricing.jsx'));
@@ -89,6 +92,9 @@ export default function App() {
               <Route path="/recruiter/new" element={guarded(<CreateAssessment />)} />
               <Route path="/recruiter/assessments/:id" element={guarded(<AssessmentDetails />)} />
               <Route path="/recruiter/assessments/:id/pipeline" element={guarded(<Pipeline />)} />
+              <Route path="/recruiter/assessments/:id/edit" element={guarded(<CreateAssessment />)} />
+              <Route path="/recruiter/jobs" element={guarded(<Openings />)} />
+              <Route path="/recruiter/jobs/:id" element={guarded(<OpeningDetails />)} />
               <Route path="/recruiter/interviews" element={guarded(<Interviews />)} />
               <Route path="/recruiter/offers" element={guarded(<Offers />)} />
               <Route path="/recruiter/billing" element={guarded(<Billing />)} />
@@ -100,6 +106,8 @@ export default function App() {
               <Route path="/assess/:id/code" element={<TakeCodeChallenge />} />
               <Route path="/assess/:id/answer" element={<TakeOpenAnswers />} />
               <Route path="/offer/:id" element={<CandidateOffer />} />
+              {/* The apply link a recruiter pastes on a job post. No account needed. */}
+              <Route path="/apply/:id" element={<Apply />} />
 
               {/* Interview room - both participants join by link */}
               <Route path="/interview/:roomId" element={<InterviewRoom />} />

@@ -146,7 +146,8 @@ export const authAPI = {
 
 // ── Recruiter ───────────────────────────────────────────────────────────
 export const recruiterAPI = {
-  listAssessments: () => api.get('/recruiter/assessments').then(r => r.data),
+  /** Every assessment; with { page, pageSize, q } one page of them, for the dashboard. */
+  listAssessments: (params) => api.get('/recruiter/assessments', { params }).then(r => r.data),
   createAssessment: (data) => api.post('/recruiter/assessments', data).then(r => r.data),
   /**
    * Reads a job description and proposes the form to build from it.
@@ -191,6 +192,23 @@ export const recruiterAPI = {
     api.post(`/recruiter/assessments/drafts/${draftId}/publish`, options || {}).then(r => r.data),
   discardDraft: (draftId) => api.delete(`/recruiter/assessments/drafts/${draftId}`).then(r => r.data),
   getAssessment: (id) => api.get(`/recruiter/assessments/${id}`).then(r => r.data),
+  /** The assessment without its invite and attempt lists - just their counts. */
+  getAssessmentSummary: (id) =>
+    api.get(`/recruiter/assessments/${id}`, { params: { view: 'summary' } }).then(r => r.data),
+  /** One page of invited candidates: { items, total, page, pageSize, pages }. */
+  listInvites: (id, { page = 1, pageSize = 10, q = '' } = {}) =>
+    api.get(`/recruiter/assessments/${id}/invites`, { params: { page, pageSize, q: q || undefined } }).then(r => r.data),
+  invitedEmails: (id) => api.get(`/recruiter/assessments/${id}/invites/emails`).then(r => r.data.emails || []),
+  /** One page of attempts with their scores: { items, total, page, pageSize, pages }. */
+  listResults: (id, { page = 1, pageSize = 10, q = '' } = {}) =>
+    api.get(`/recruiter/assessments/${id}/results`, { params: { page, pageSize, q: q || undefined } }).then(r => r.data),
+  /** Settings that do not change the questions: title, expiry, window, pass mark, instructions, camera, weightage, timing. */
+  updateAssessment: (id, data) => api.patch(`/recruiter/assessments/${id}`, data).then(r => r.data),
+  /** Opens an existing assessment's questions for review with the form's changes; only changed skills are regenerated. */
+  editDraft: (id, data) =>
+    api.post(`/recruiter/assessments/${id}/edit-draft`, data, { timeout: 300_000 }).then(r => r.data),
+  /** Saves a reviewed edit draft over the assessment it came from. */
+  applyDraft: (draftId) => api.post(`/recruiter/assessments/drafts/${draftId}/apply`).then(r => r.data),
   deleteAssessment: (id) => api.delete(`/recruiter/assessments/${id}`).then(r => r.data),
   addTopics: (id, topics) => api.post(`/recruiter/assessments/${id}/topics`, { topics }).then(r => r.data),
   inviteCandidate: (id, candidateName, candidateEmail) =>
@@ -258,9 +276,40 @@ export const recruiterAPI = {
     ),
 };
 
+// ── Job openings (recruiter) ────────────────────────────────────────────
+// A job description, the resumes that came in for it, and a ranked list to
+// shortlist from. See backend/routes/openings.js.
+export const openingAPI = {
+  list: () => api.get('/recruiter/openings').then(r => r.data),
+  create: (data) => api.post('/recruiter/openings', data).then(r => r.data),
+  get: (id) => api.get(`/recruiter/openings/${id}`).then(r => r.data),
+  update: (id, patch) => api.patch(`/recruiter/openings/${id}`, patch).then(r => r.data),
+  remove: (id) => api.delete(`/recruiter/openings/${id}`).then(r => r.data),
+  /** At most 25 items per call: { fileName, text, name?, email?, phone? }. */
+  upload: (id, items, source) => api.post(`/recruiter/openings/${id}/applicants`, { items, source }).then(r => r.data),
+  /** One page: { page, pageSize, q, view, source, sort }. */
+  applicants: (id, params) => api.get(`/recruiter/openings/${id}/applicants`, { params }).then(r => r.data),
+  applicant: (id, applicantId) => api.get(`/recruiter/openings/${id}/applicants/${applicantId}`).then(r => r.data),
+  removeApplicant: (id, applicantId) => api.delete(`/recruiter/openings/${id}/applicants/${applicantId}`).then(r => r.data),
+  /** The ids a quick selection picks: { top, minScore, view }. */
+  pickIds: (id, params) => api.get(`/recruiter/openings/${id}/applicants/ids`, { params }).then(r => r.data.ids),
+  decide: (id, ids, decision) => api.post(`/recruiter/openings/${id}/applicants/decision`, { ids, decision }).then(r => r.data),
+  rescreen: (id, mode) => api.post(`/recruiter/openings/${id}/rescreen`, { mode }).then(r => r.data),
+  shortlist: (id) => api.get(`/recruiter/openings/${id}/shortlist`).then(r => r.data),
+  markInvited: (id, assessmentId, emails) =>
+    api.post(`/recruiter/openings/${id}/applicants/invited`, { assessmentId, emails }).then(r => r.data),
+};
+
+// ── Applying for a job (public) ─────────────────────────────────────────
+export const applyAPI = {
+  get: (id) => api.get(`/apply/${id}`).then(r => r.data),
+  send: (id, payload) => api.post(`/apply/${id}`, payload).then(r => r.data),
+};
+
 // ── Offers (recruiter side) ─────────────────────────────────────────────
 export const offerAPI = {
-  list: () => api.get('/recruiter/offers').then(r => r.data),
+  /** Every offer; with { page, pageSize, q, status } one page of them plus the count per status. */
+  list: (params) => api.get('/recruiter/offers', { params }).then(r => r.data),
   create: (data) => api.post('/recruiter/offers', data).then(r => r.data),
   get: (id) => api.get(`/recruiter/offers/${id}`).then(r => r.data),
 };
@@ -455,7 +504,8 @@ export const adminAPI = {
 
 // ── Interviews ──────────────────────────────────────────────────────────
 export const interviewAPI = {
-  list: () => api.get('/recruiter/interviews').then(r => r.data),
+  /** Every interview; with { page, pageSize, q } one page of them. */
+  list: (params) => api.get('/recruiter/interviews', { params }).then(r => r.data),
   create: (data) => api.post('/recruiter/interviews', data).then(r => r.data),
   get: (id) => api.get(`/recruiter/interviews/${id}`).then(r => r.data),
   updateStatus: (id, patch) => api.patch(`/recruiter/interviews/${id}`, patch).then(r => r.data),

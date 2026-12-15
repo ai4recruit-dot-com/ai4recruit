@@ -20,6 +20,7 @@ import brandingRoutes from './routes/branding.js';
 import adminRoutes from './routes/admin.js';
 import supportRoutes, { adminSupportRouter } from './routes/support.js';
 import appLinkRoutes, { wellKnownRouter } from './routes/appLinks.js';
+import openingRoutes, { publicApplyRouter } from './routes/openings.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -66,6 +67,8 @@ app.use('/api/billing/razorpay/webhook', express.raw({ type: '*/*' }));
 
 // Proctoring posts base64 webcam frames; the 100kb express default is too tight.
 app.use('/api/assess', express.json({ limit: '2mb' }));
+// Resume uploads carry the text of up to 25 resumes at a time.
+app.use('/api/recruiter/openings', express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '256kb' }));
 
 // ── Brand assets ─────────────────────────────────────────────────────────
@@ -129,12 +132,16 @@ app.use('/api/recruiter/assessments', reportRoutes);
 app.use('/api/recruiter/assessments', complianceRoutes);
 app.use('/api/recruiter/interviews', interviewRoutes);
 app.use('/api/recruiter/offers', offerRoutes);
+// Job openings and the resumes that came in for them. See routes/openings.js.
+app.use('/api/recruiter/openings', openingRoutes);
 // The logo upload reads its own raw image body, so it needs no change to the
 // JSON limit above. See routes/branding.js.
 app.use('/api/recruiter/branding', brandingRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/assess', candidateRoutes);
 app.use('/api/offers', publicOfferRouter);
+// The public apply page a recruiter links to from a job post.
+app.use('/api/apply', publicApplyRouter);
 // Reached from an emailed link, so it authenticates on the link token rather
 // than a session. See routes/interview.js.
 app.use('/api/interview', publicInterviewRouter);

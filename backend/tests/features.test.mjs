@@ -414,7 +414,8 @@ check('adding refuses an address already on the list', /already on the list/i.te
 check('the add form never submits the page around it',
   /e\.preventDefault\(\);\s*\n\s*e\.stopPropagation\(\);/.test(listSrc));
 
-for (const panel of ['BulkInvite.jsx', 'CandidateSheetPicker.jsx']) {
+// One invite panel now serves the create form and the assessment page.
+for (const panel of ['InvitePanel.jsx']) {
   const src = (await import('node:fs')).readFileSync(
     new URL(`../../frontend/src/components/recruiter/${panel}`, import.meta.url), 'utf8',
   );
@@ -1081,8 +1082,7 @@ check('the scheduled-window gate no longer hardcodes a plan',
 
 // And the interface. Three panels used to name their plans in their own words.
 for (const rel of [
-  '../../frontend/src/components/recruiter/BulkInvite.jsx',
-  '../../frontend/src/components/recruiter/CandidateSheetPicker.jsx',
+  '../../frontend/src/components/recruiter/InvitePanel.jsx',
   '../../frontend/src/pages/recruiter/CreateAssessment.jsx',
 ]) {
   const src = (await import('node:fs')).readFileSync(new URL(rel, import.meta.url), 'utf8');

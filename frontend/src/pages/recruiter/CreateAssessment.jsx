@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { recruiterAPI } from '../../api.js';
+import { Link, useNavigate, useLocation, useSearchParams, useParams } from 'react-router-dom';
+import { recruiterAPI, openingAPI } from '../../api.js';
+import { extractPdfText } from '../../lib/readDocument.js';
 import QuestionReview from '../../components/recruiter/QuestionReview.jsx';
 import { useAccountStatus } from '../../lib/accountStatus.js';
 import { usePlanFeatures } from '../../lib/planFeatures.js';
 import { ReadOnlyNotice } from '../../components/recruiter/AccountStatusBanner.jsx';
 import AppShell, { PageBack } from '../../components/recruiter/AppShell.jsx';
-import CandidateSheetPicker from '../../components/recruiter/CandidateSheetPicker.jsx';
+import InvitePanel from '../../components/recruiter/InvitePanel.jsx';
 import UpgradeNotice from '../../components/common/UpgradeNotice.jsx';
+import { LoadingScreen, EmptyState } from '../../components/ui/index.jsx';
 
 // Inside AppShell like every other recruiter screen. The form, its validation
 // and the job-description flow are untouched; only the header and the page
@@ -62,24 +64,55 @@ function newWrittenSkill() {
 
 const diffSum = d => (Number(d?.easy) || 0) + (Number(d?.medium) || 0) + (Number(d?.hard) || 0);
 
+// Split a question count roughly 30% easy / 40% medium / 30% hard so it always sums exactly.
+function balancedSplit(c0) {
+  const c = Math.max(0, Number(c0) || 0);
+  const easy = Math.round(c * 0.3);
+  const hard = Math.round(c * 0.3);
+  return { easy, medium: Math.max(0, c - easy - hard), hard };
+}
+
+/** A stored skill as a form row. `from` tells the server which skill it was, so its questions can be kept. */
+function skillFromTopic(t, from) {
+  const weight = Number.isInteger(t.weight) ? t.weight : '';
+  const n = Number(t.questionCount) || 0;
+  if (t.type === 'code') return { type: 'code', name: t.name, timeLimit: t.timeLimit || 2700, challengeCount: n || 1, weight, from };
+  if (t.type === 'case') {
+    return { type: 'case', name: t.name, focusArea: t.focusArea || '', timeLimit: t.timeLimit || 1800, caseCount: n || 1, weight, from };
+  }
+  if (t.type === 'written') {
+    return { type: 'written', name: t.name, focusArea: t.focusArea || '', timePerQuestion: t.timePerQuestion || 300, questionCount: n || 1, weight, from };
+  }
+  const stored = t.difficulty && diffSum(t.difficulty) ? t.difficulty : null;
+  const difficulty = stored
+    ? { easy: Number(stored.easy) || 0, medium: Number(stored.medium) || 0, hard: Number(stored.hard) || 0 }
+    : balancedSplit(n);
+  return {
+    type: 'mcq', name: t.name, focusArea: t.focusArea || '', timePerQuestion: t.timePerQuestion || 60,
+    count: diffSum(difficulty) || n, difficulty, weight, from,
+  };
+}
+
+/** What decides a skill's questions - not its time or weightage. */
+function questionKey(k) {
+  const type = k.type || 'mcq';
+  const amount = type === 'mcq'
+    ? ['easy', 'medium', 'hard'].map(l => Number(k.difficulty?.[l]) || 0)
+    : Number(type === 'code' ? k.challengeCount : type === 'case' ? k.caseCount : k.questionCount) || 0;
+  return JSON.stringify([type, k.name.trim().toLowerCase(), type === 'code' ? '' : (k.focusArea || '').trim(), amount]);
+}
+
+/** An ISO instant as the value a datetime-local input shows, in the recruiter's own time zone. */
+function toLocalInput(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 const JD_MAX_CHARS = 12000;
 
-// Extract text from a PDF in the browser. pdfjs is loaded lazily so it only
-// weighs on the bundle when a recruiter actually uploads a job description.
-async function extractPdfText(file) {
-  const pdfjsLib = await import('pdfjs-dist');
-  const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
-  const data = new Uint8Array(await file.arrayBuffer());
-  const pdf = await pdfjsLib.getDocument({ data }).promise;
-  let out = '';
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const content = await page.getTextContent();
-    out += content.items.map(it => (typeof it.str === 'string' ? it.str : '')).join(' ') + '\n';
-  }
-  return out;
-}
+// PDF text is read in the browser by lib/readDocument.js, which the resume
+// upload on a job opening shares.
 
 function yearLabel(y) {
   if (y === 0) return 'Fresher (< 1 year)';
@@ -117,18 +150,18 @@ function WeightField({ value, onChange }) {
   );
 }
 
-function FocusField({ value, onChange, placeholder }) {
+function FocusField({ value, onChange, placeholder, disabled = false }) {
   return (
     <div>
       <label className="label">
         Focus Area <span className="text-ink-400 font-normal">(optional)</span>
       </label>
-      <input type="text" value={value || ''} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="input" />
+      <input type="text" value={value || ''} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="input" disabled={disabled} />
     </div>
   );
 }
 
-function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
+function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove, locked = false }) {
   const type = skill.type || 'mcq';
   const sum = diffSum(skill.difficulty);
   const count = Number(skill.count) || 0;
@@ -137,7 +170,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
 
   function setType(next) {
     // Swap to a fresh skill of the chosen type, keeping the name and weightage.
-    onChange(index, { ...FACTORY[next](), name: skill.name, weight: skill.weight });
+    onChange(index, { ...FACTORY[next](), name: skill.name, weight: skill.weight, from: skill.from });
   }
   const setField = (field, value) => onChange(index, { ...skill, [field]: value });
   const setDiff = (level, value) =>
@@ -173,6 +206,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
               key={t.id}
               type="button"
               onClick={() => setType(t.id)}
+              disabled={locked}
               className={`text-xs px-3 py-1.5 rounded-full border font-medium transition-colors ${
                 type === t.id ? t.on : `bg-white text-ink-600 border-ink-200 ${t.hover}`
               }`}
@@ -189,6 +223,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
               type="text"
               value={skill.name}
               onChange={e => setField('name', e.target.value)}
+              disabled={locked}
               placeholder={type === 'case' || type === 'written'
                 ? 'e.g., CRM, Team Leadership, Customer Handling'
                 : 'e.g., JavaScript, React, SQL'}
@@ -198,7 +233,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
           {type === 'code' && (
             <div>
               <label className="label">Time Limit</label>
-              <select value={skill.timeLimit || 2700} onChange={e => setField('timeLimit', Number(e.target.value))} className="input">
+              <select value={skill.timeLimit || 2700} onChange={e => setField('timeLimit', Number(e.target.value))} className="input" disabled={locked}>
                 {CODE_TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
@@ -206,7 +241,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
           {type === 'case' && (
             <div>
               <label className="label">Time Limit</label>
-              <select value={skill.timeLimit || 1800} onChange={e => setField('timeLimit', Number(e.target.value))} className="input">
+              <select value={skill.timeLimit || 1800} onChange={e => setField('timeLimit', Number(e.target.value))} className="input" disabled={locked}>
                 {CASE_TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
@@ -214,7 +249,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
           {type === 'written' && (
             <div>
               <label className="label">Time per Answer</label>
-              <select value={skill.timePerQuestion || 300} onChange={e => setField('timePerQuestion', Number(e.target.value))} className="input">
+              <select value={skill.timePerQuestion || 300} onChange={e => setField('timePerQuestion', Number(e.target.value))} className="input" disabled={locked}>
                 {WRITTEN_TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
@@ -222,7 +257,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
           {type === 'mcq' && (
             <div>
               <label className="label">Time per Question</label>
-              <select value={skill.timePerQuestion} onChange={e => setField('timePerQuestion', Number(e.target.value))} className="input">
+              <select value={skill.timePerQuestion} onChange={e => setField('timePerQuestion', Number(e.target.value))} className="input" disabled={locked}>
                 {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
@@ -237,6 +272,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
                 type="number" min="1" max="10"
                 value={skill.challengeCount}
                 onChange={e => setField('challengeCount', Math.max(1, Number(e.target.value) || 1))}
+                disabled={locked}
                 className="input"
               />
             </div>
@@ -249,7 +285,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">Number of Case Studies</label>
-                <select value={skill.caseCount || 1} onChange={e => setField('caseCount', Number(e.target.value))} className="input">
+                <select value={skill.caseCount || 1} onChange={e => setField('caseCount', Number(e.target.value))} className="input" disabled={locked}>
                   {[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}
                 </select>
               </div>
@@ -258,6 +294,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
             <FocusField
               value={skill.focusArea}
               onChange={v => setField('focusArea', v)}
+              disabled={locked}
               placeholder="e.g., lead conversion for vehicle loans, handling a falling sales month"
             />
           </>
@@ -272,6 +309,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
                   type="number" min="1" max="10"
                   value={skill.questionCount}
                   onChange={e => setField('questionCount', Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                  disabled={locked}
                   className="input"
                 />
               </div>
@@ -280,6 +318,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
             <FocusField
               value={skill.focusArea}
               onChange={v => setField('focusArea', v)}
+              disabled={locked}
               placeholder="e.g., working under pressure, explaining KYC to a customer"
             />
           </>
@@ -290,7 +329,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">Number of Questions</label>
-                <input type="number" min="1" max="60" value={skill.count} onChange={e => setCount(e.target.value)} className="input" />
+                <input type="number" min="1" max="60" value={skill.count} onChange={e => setCount(e.target.value)} className="input" disabled={locked} />
               </div>
               {weight}
             </div>
@@ -299,6 +338,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
               <FocusField
                 value={skill.focusArea}
                 onChange={v => setField('focusArea', v)}
+              disabled={locked}
                 placeholder="e.g., async/await & decorators - or describe what to emphasise"
               />
               <p className="text-xs text-ink-500 mt-1">Steers the AI toward specific topics within this skill.</p>
@@ -314,6 +354,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
                       type="number" min="0" max="60"
                       value={skill.difficulty[level]}
                       onChange={e => setDiff(level, e.target.value)}
+                      disabled={locked}
                       className="input py-1.5"
                     />
                   </div>
@@ -334,7 +375,7 @@ function SkillRow({ skill, index, onChange, onWeight, onRemove, canRemove }) {
           </>
         )}
       </div>
-      {canRemove && (
+      {canRemove && !locked && (
         <button
           type="button"
           onClick={() => onRemove(index)}
@@ -356,6 +397,18 @@ function equalWeights(n) {
 
 export default function CreateAssessment() {
   const navigate = useNavigate();
+  // Opened as /recruiter/assessments/:id/edit, this is the same form filled
+  // in from that assessment, and saving changes it instead of creating one.
+  const { id: editId } = useParams();
+  const editing = !!editId;
+  const [original, setOriginal] = useState(null);   // what the form was filled in with
+  const [loadError, setLoadError] = useState('');
+  const [saving, setSaving] = useState(false);
+  // Write every question again with the chosen AI, not only the changed skills.
+  const [regenerateAll, setRegenerateAll] = useState(false);
+  const [busyText, setBusyText] = useState(null);   // the overlay's words while it shows
+  const started = original?.started || 0;
+  const paperLocked = editing && started > 0;
   const [position, setPosition] = useState('');
   const [yearsOfExperience, setYearsOfExperience] = useState(3);
   const [instructions, setInstructions] = useState('');
@@ -417,19 +470,52 @@ export default function CreateAssessment() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextRoundFrom]);
 
+  // Opened from a job opening: its description builds the assessment, and
+  // the applicants shortlisted there are already on the invite list.
+  const fromOpening = searchParams.get('fromOpening') || '';
+  const [opening, setOpening] = useState(null);   // { id, title, invitedFrom: number }
+  const [openingError, setOpeningError] = useState('');
+
+  useEffect(() => {
+    if (!fromOpening || editId) return undefined;
+    let alive = true;
+    Promise.all([openingAPI.get(fromOpening), openingAPI.shortlist(fromOpening)])
+      .then(([o, { people }]) => {
+        if (!alive) return;
+        const wanted = Array.isArray(location.state?.applicantIds) ? new Set(location.state.applicantIds) : null;
+        const rows = (people || [])
+          .filter(p => p.email && !p.invitedTo && (!wanted || wanted.has(p.id)))
+          .map(p => ({ name: p.name || p.email.split('@')[0], email: p.email }));
+        setOpening({ id: o.id, title: o.title, invitedFrom: rows.length });
+        setPosition(prev => prev || o.title || '');
+        setCandidateRows(rows);
+        const jd = String(o.description || '').slice(0, JD_MAX_CHARS);
+        if (jd.trim().length >= 30) {
+          setJobDescription(jd);
+          setJdFileName(`Job opening: ${o.title}`);
+          setSkills(prev => prev.filter(k => k.name.trim()));
+          autofillFrom(jd);
+        }
+      })
+      .catch(() => { if (alive) setOpeningError('The job opening could not be loaded, so its shortlist was not added.'); });
+    return () => { alive = false; };
+    // location.state is read once, when the page opens from the job opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromOpening]);
+
   useEffect(() => {
     let alive = true;
     recruiterAPI.aiProviders()
       .then(({ providers, defaultProvider }) => {
         if (!alive) return;
         setAiProviders(providers || []);
-        setAiProvider(defaultProvider || providers?.[0]?.id || '');
+        setAiProvider(prev => ((providers || []).some(p => p.id === prev) ? prev : defaultProvider || providers?.[0]?.id || ''));
       })
       .catch(() => { /* the server falls back to its default if none is sent */ });
     return () => { alive = false; };
   }, []);
 
-  const { lacks, planName } = usePlanFeatures();
+  const { has, lacks, planName } = usePlanFeatures();
   const lacksWindow = lacks('timed-window');
 
   // Checked here as well as on the server so the recruiter finds out before
@@ -440,7 +526,8 @@ export default function CreateAssessment() {
     if (!windowOpensAt && !windowClosesAt) return '';
     if (!windowOpensAt || !windowClosesAt) return 'Set both a start and an end, or leave both blank.';
     if (new Date(windowClosesAt) <= new Date(windowOpensAt)) return 'The window must end after it starts.';
-    if (new Date(windowClosesAt) <= new Date()) return 'That window has already closed. Pick a time in the future.';
+    const unchanged = editing && original && windowOpensAt === original.opensAt && windowClosesAt === original.closesAt;
+    if (!unchanged && new Date(windowClosesAt) <= new Date()) return 'That window has already closed. Pick a time in the future.';
     return '';
   })();
 
@@ -504,6 +591,47 @@ export default function CreateAssessment() {
   const updateSkill = (idx, next) => setSkills(prev => prev.map((k, i) => (i === idx ? next : k)));
   const addSkill = () => setSkills(prev => [...prev, newMcqSkill()]);
   const removeSkill = idx => setSkills(prev => prev.filter((_, i) => i !== idx));
+
+  useEffect(() => {
+    if (!editId) return undefined;
+    let alive = true;
+    recruiterAPI.getAssessmentSummary(editId)
+      .then((a) => {
+        if (!alive) return;
+        const filled = (a.topics || []).map((t, i) => skillFromTopic(t, i));
+        const years = a.yearsOfExperience !== null && Number.isFinite(Number(a.yearsOfExperience)) ? Number(a.yearsOfExperience) : 3;
+        const opensAt = a.window?.configured ? toLocalInput(a.window.opensAt) : '';
+        const closesAt = a.window?.configured ? toLocalInput(a.window.closesAt) : '';
+        setPosition(a.position || '');
+        setYearsOfExperience(years);
+        setInstructions(a.instructions || '');
+        setPassingScore(a.passingScore === null || a.passingScore === undefined ? '' : String(a.passingScore));
+        setCameraEnabled(a.cameraEnabled !== false);
+        setExpiresAt(a.expiresAt ? toLocalInput(a.expiresAt) : '');
+        setVaryQuestions(a.varyQuestions === true);
+        setWindowOpensAt(opensAt);
+        setWindowClosesAt(closesAt);
+        setSkills(filled);
+        // The stored weightage is the recruiter's; it is not split again.
+        setWeightsTouched(true);
+        if (a.aiProvider) setAiProvider(prev => a.aiProvider || prev);
+        setOriginal({
+          years, varied: a.varyQuestions === true, opensAt, closesAt, skills: filled,
+          started: a.sessionCount || 0, aiProvider: a.aiProvider || '',
+        });
+      })
+      .catch((err) => { if (alive) setLoadError(err.response?.data?.error || 'This assessment could not be loaded.'); });
+    return () => { alive = false; };
+  }, [editId]);
+
+  /** Whether the form changes any skill's questions, so they must be generated and reviewed. */
+  function changesQuestions(filled) {
+    if (!original) return false;
+    if (regenerateAll) return true;
+    if (Number(yearsOfExperience) !== original.years || varyQuestions !== original.varied) return true;
+    if (filled.length !== original.skills.length) return true;
+    return filled.some((k, i) => k.from !== i || questionKey(k) !== questionKey(original.skills[i]));
+  }
 
   async function handleJdFile(e) {
     const file = e.target.files?.[0];
@@ -631,14 +759,14 @@ export default function CreateAssessment() {
     }
   }
 
-  async function handleSubmit(e) {
+  async function handleSubmit(e, { review = false } = {}) {
     e.preventDefault();
     setError('');
     setUpgradeUrl(null);
 
     if (readOnly) {
       return setError(
-        'This account is deactivated, so new assessments cannot be created. '
+        `This account is deactivated, so assessments cannot be ${editing ? 'changed' : 'created'}. `
         + 'Settle the outstanding invoice from Billing, then ask us to reactivate it.'
       );
     }
@@ -675,15 +803,30 @@ export default function CreateAssessment() {
     }
 
     // Weightage: the named skills' shares must make 100%. Untouched, they
-    // are an equal split of exactly that.
-    const weights = weightsTouched
-      ? filledSkills.map(k => Number(k.weight) || 0)
-      : equalWeights(filledSkills.length);
-    const weightSum = weights.reduce((s, w) => s + w, 0);
+    // are an equal split of exactly that. An assessment made before weightage
+    // existed may stay without it: every question then counts the same.
+    const unweighted = editing && filledSkills.every(k => k.weight === '' || k.weight === null || k.weight === undefined);
+    const weights = unweighted
+      ? null
+      : weightsTouched
+        ? filledSkills.map(k => Number(k.weight) || 0)
+        : equalWeights(filledSkills.length);
+    const weightSum = weights ? weights.reduce((s, w) => s + w, 0) : 100;
     if (weightSum !== 100) {
       return setError(`The skill weightages add up to ${weightSum}%. Make them add up to exactly 100%.`);
     }
 
+    // datetime-local gives a wall-clock time with no zone; sent as an instant
+    // so the link expires at the hour the recruiter picked, wherever the
+    // server runs.
+    const expiry = expiresAt ? new Date(expiresAt).toISOString() : null;
+    const windowValue = windowOpensAt && windowClosesAt
+      ? { opensAt: new Date(windowOpensAt).toISOString(), closesAt: new Date(windowClosesAt).toISOString() }
+      : null;
+
+    if (editing) return saveEdits({ filledSkills, weights, expiry, windowValue, review });
+
+    setBusyText(null);
     setLoading(true);
     try {
       const topics = filledSkills.map((k, i) => {
@@ -707,7 +850,7 @@ export default function CreateAssessment() {
         jobDescription: jobDescription || undefined,
         cameraEnabled,
         topics,
-        expiresAt: expiresAt || null,
+        expiresAt: expiry,
         varyQuestions,
         // datetime-local gives a local wall-clock string with no zone. Sending
         // it as-is would have the server read 15:00 as 15:00 UTC - the drive
@@ -730,8 +873,92 @@ export default function CreateAssessment() {
     }
   }
 
+  /** A form row as the topic the server reads. */
+  function topicFrom(k, weight) {
+    const base = { name: k.name.trim(), ...(weight === undefined ? {} : { weight }), ...(Number.isInteger(k.from) ? { from: k.from } : {}) };
+    const focusArea = k.focusArea?.trim() || undefined;
+    if (k.type === 'code') return { ...base, type: 'code', timeLimit: k.timeLimit, challengeCount: k.challengeCount };
+    if (k.type === 'case') return { ...base, type: 'case', timeLimit: k.timeLimit, caseCount: k.caseCount, focusArea };
+    if (k.type === 'written') return { ...base, type: 'written', timePerQuestion: k.timePerQuestion, questionCount: k.questionCount, focusArea };
+    return { ...base, type: 'mcq', timePerQuestion: k.timePerQuestion, focusArea, difficulty: { ...k.difficulty } };
+  }
+
+  /**
+   * Editing: settings alone are saved straight away. Anything that changes
+   * the questions - or the "Review questions" button - opens the review,
+   * where only changed skills have new questions.
+   */
+  async function saveEdits({ filledSkills, weights, expiry, windowValue, review }) {
+    const windowChanged = !lacksWindow
+      && (windowOpensAt !== original.opensAt || windowClosesAt !== original.closesAt);
+    const changed = changesQuestions(filledSkills);
+    if (paperLocked && changed) {
+      return setError('Candidates have already started, so the skills and questions cannot change. Undo those changes to save the rest.');
+    }
+
+    if (!changed && !review) {
+      setSaving(true);
+      try {
+        await recruiterAPI.updateAssessment(editId, {
+          position: position.trim(),
+          instructions: instructions.trim() || null,
+          passingScore: passingScore === '' ? null : Number(passingScore),
+          cameraEnabled,
+          expiresAt: expiry,
+          ...(windowChanged ? { window: windowValue } : {}),
+          topics: filledSkills.map((k, i) => ({
+            weight: weights ? weights[i] : '',
+            ...(k.type === 'mcq' || k.type === 'written' ? { timePerQuestion: k.timePerQuestion } : { timeLimit: k.timeLimit }),
+          })),
+        });
+        navigate(`/recruiter/assessments/${editId}?updated=1`);
+      } catch (err) {
+        const data = err.response?.data;
+        setError(data?.error || 'Could not save the changes. Try again.');
+        setUpgradeUrl(data?.upgradeUrl || null);
+        setSaving(false);
+      }
+      return undefined;
+    }
+
+    const model = aiProviders.find(p => p.id === aiProvider)?.label || 'AI';
+    setBusyText(changed
+      ? { title: `Generating questions with ${model}…`, detail: 'Only the skills you changed get new questions. You will review them next.' }
+      : { title: 'Opening the questions…', detail: 'Nothing changes until you save.' });
+    setLoading(true);
+    try {
+      const { draft: generated } = await recruiterAPI.editDraft(editId, {
+        aiProvider: aiProvider || undefined,
+        position: position.trim(),
+        yearsOfExperience: Number(yearsOfExperience),
+        instructions: instructions.trim() || undefined,
+        passingScore: passingScore === '' ? undefined : Number(passingScore),
+        cameraEnabled,
+        topics: filledSkills.map((k, i) => topicFrom(k, weights ? weights[i] : undefined)),
+        expiresAt: expiry,
+        varyQuestions,
+        regenerateAll,
+        // Left out when unchanged, so a closed window is not checked again.
+        ...(windowChanged ? { window: windowValue } : {}),
+      });
+      setReviewDraft(generated);
+    } catch (err) {
+      const data = err.response?.data;
+      setError(data?.error || 'Could not open the questions. Try again, or pick another AI model.');
+      setUpgradeUrl(data?.upgradeUrl || null);
+    } finally {
+      setLoading(false);
+    }
+    return undefined;
+  }
+
   /** Step 2 of 2: the reviewed draft becomes the assessment. Throws to the review on failure. */
   async function publishReviewed() {
+    if (editing) {
+      await recruiterAPI.applyDraft(reviewDraft.id);
+      navigate(`/recruiter/assessments/${editId}?updated=1`);
+      return;
+    }
     let data;
     try {
       data = await recruiterAPI.publishDraft(
@@ -770,19 +997,38 @@ export default function CreateAssessment() {
           || 'The assessment was created, but the shortlisted candidates could not be invited.';
       }
     } else if (candidateRows.length) {
-      try {
-        // Just the two fields the API wants. The rows also carry the
-        // spreadsheet line number, which exists so the preview can point at
-        // a row and means nothing to the server.
-        const result = await recruiterAPI.inviteBulk(
-          data.id,
-          candidateRows.map(r => ({ name: r.name, email: r.email })),
-        );
-        invited = result.queued || 0;
-      } catch (err) {
-        inviteFailed = err.response?.data?.error
-          || 'The assessment was created, but the invitations could not be sent.';
+      // Just the two fields the API wants. The rows also carry the
+      // spreadsheet line number, which exists so the preview can point at
+      // a row and means nothing to the server.
+      const people = candidateRows.map(r => ({ name: r.name, email: r.email }));
+      if (has('bulk-invite')) {
+        try {
+          const result = await recruiterAPI.inviteBulk(data.id, people);
+          invited = result.queued || 0;
+        } catch (err) {
+          inviteFailed = err.response?.data?.error
+            || 'The assessment was created, but the invitations could not be sent.';
+        }
+      } else {
+        // A plan without bulk invites can still add people one at a time,
+        // so they are sent the same way: one at a time.
+        for (const p of people) {
+          try {
+            await recruiterAPI.inviteCandidate(data.id, p.name, p.email);
+            invited += 1;
+          } catch (err) {
+            inviteFailed = err.response?.data?.error
+              || 'The assessment was created, but some invitations could not be sent.';
+            break;
+          }
+        }
       }
+    }
+
+    // The job opening is told who went where, so its list shows them as
+    // invited and they are not offered for a second invitation.
+    if (opening && invited && !inviteFailed) {
+      await openingAPI.markInvited(opening.id, data.id, candidateRows.map(r => r.email)).catch(() => {});
     }
 
     const params = new URLSearchParams({ created: '1' });
@@ -809,18 +1055,40 @@ export default function CreateAssessment() {
     .filter(Boolean)
     .join(' · ');
 
+  if (editing && !original) {
+    return (
+      <AppShell title="Edit assessment">
+        {loadError ? (
+          <EmptyState
+            title="Assessment not found"
+            description={loadError}
+            action={<Link to="/recruiter" className="btn-primary">Back to assessments</Link>}
+          />
+        ) : (
+          <LoadingScreen label="Loading assessment" />
+        )}
+      </AppShell>
+    );
+  }
+
+  const needsReview = editing && changesQuestions(skills.filter(k => k.name.trim()));
+
   return (
     <AppShell
-      title="Create assessment"
-      description="Pick the role, the skills and how long each question gets"
+      title={editing ? 'Edit assessment' : 'Create assessment'}
+      description={editing ? 'Change the details, the skills or the questions' : 'Pick the role, the skills and how long each question gets'}
     >
       <div className="mx-auto max-w-3xl">
-        <PageBack to="/recruiter" label="All assessments" />
+        {editing
+          ? <PageBack to={`/recruiter/assessments/${editId}`} label="Back to assessment" />
+          : <PageBack to="/recruiter" label="All assessments" />}
 
-        <ReadOnlyNotice action="Creating an assessment" className="mb-6" />
+        <ReadOnlyNotice action={editing ? 'Editing an assessment' : 'Creating an assessment'} className="mb-6" />
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Job description - first, because it fills in everything below it. */}
+          {/* Job description - first, because it fills in everything below it.
+              Not offered when editing: it would refill the skills. */}
+          {!editing && (
           <div className="card border-cobalt-200 ring-1 ring-cobalt-100">
             <div className="mb-1 flex items-center gap-2">
               <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-cobalt-600 text-xs font-bold text-white">
@@ -878,7 +1146,7 @@ export default function CreateAssessment() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between p-3 bg-ink-50 rounded-lg border border-ink-200 text-sm">
                   <span className="text-ink-700 truncate">
-                    📄 {jdFileName} <span className="text-ink-400">· PDF Analyse</span>
+                    📄 {jdFileName}{/\.pdf$/i.test(jdFileName) && <span className="text-ink-400"> · PDF Analyse</span>}
                   </span>
                   <button type="button" onClick={clearJd} className="flex-shrink-0 text-ink-400 hover:text-fail-500 transition-colors text-lg" title="Remove PDF">×</button>
                 </div>
@@ -947,13 +1215,16 @@ export default function CreateAssessment() {
             )}
             {jdError && <p className="text-sm text-fail-600 mt-2">{jdError}</p>}
           </div>
+          )}
 
           {/* Position - filled in from the description above when there is one. */}
           <div className="card">
             <div className="mb-4 flex items-center gap-2">
-              <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-ink-200 text-xs font-bold text-ink-700">
-                2
-              </span>
+              {!editing && (
+                <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-ink-200 text-xs font-bold text-ink-700">
+                  2
+                </span>
+              )}
               <h2 className="font-semibold text-ink-900">Position Details</h2>
               {draft && <span className="badge-blue">filled from the JD</span>}
             </div>
@@ -976,6 +1247,7 @@ export default function CreateAssessment() {
                     value={yearsOfExperience}
                     onChange={e => setYearsOfExperience(Number(e.target.value))}
                     className="input"
+                    disabled={paperLocked}
                   >
                     {Array.from({ length: MAX_YEARS + 1 }, (_, y) => (
                       <option key={y} value={y}>{yearLabel(y)}</option>
@@ -1000,6 +1272,13 @@ export default function CreateAssessment() {
               </div>
               <span className="text-sm text-ink-500">{summary}</span>
             </div>
+            {paperLocked && (
+              <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+                {started} candidate{started === 1 ? ' has' : 's have'} already started this assessment, so its skills and
+                questions are locked - changing them now would mark people on different papers. The weightage can still
+                change; every result is worked out again with it.
+              </p>
+            )}
             {skills.length > 0 && (
               <div className="space-y-3">
                 {skills.map((k, i) => (
@@ -1011,20 +1290,26 @@ export default function CreateAssessment() {
                     onWeight={updateWeight}
                     onRemove={removeSkill}
                     canRemove={skills.length > 1}
+                    locked={paperLocked}
                   />
                 ))}
               </div>
             )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm">
-              <span className={weightTotal === 100 ? 'font-medium text-pass-700' : 'font-medium text-fail-600'}>
-                Total weightage: {weightTotal}%{weightTotal === 100 ? ' ✓' : ' - must be 100%'}
-              </span>
+              {editing && namedSkills.length > 0 && namedSkills.every(k => k.weight === '' || k.weight === null || k.weight === undefined) ? (
+                <span className="font-medium text-ink-500">No weightage - every question counts the same</span>
+              ) : (
+                <span className={weightTotal === 100 ? 'font-medium text-pass-700' : 'font-medium text-fail-600'}>
+                  Total weightage: {weightTotal}%{weightTotal === 100 ? ' ✓' : ' - must be 100%'}
+                </span>
+              )}
               {weightsTouched && (
                 <button type="button" onClick={() => setWeightsTouched(false)} className="text-xs font-medium text-cobalt-600 hover:underline">
                   Split equally
                 </button>
               )}
             </div>
+            {!paperLocked && (
             <button
               type="button"
               onClick={addSkill}
@@ -1032,6 +1317,7 @@ export default function CreateAssessment() {
             >
               + Add {skills.length > 0 ? 'Another ' : ''}Skill
             </button>
+            )}
           </div>
 
           {/* Assessment settings */}
@@ -1099,7 +1385,8 @@ export default function CreateAssessment() {
                   aria-checked={!varyQuestions}
                   aria-label="Same questions for every candidate"
                   onClick={() => setVaryQuestions(v => !v)}
-                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
+                  disabled={paperLocked}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     !varyQuestions ? 'bg-cobalt-600' : 'bg-ink-300'
                   }`}
                 >
@@ -1142,7 +1429,7 @@ export default function CreateAssessment() {
               value={expiresAt}
               onChange={e => setExpiresAt(e.target.value)}
               className="input max-w-xs"
-              min={new Date().toISOString().slice(0, 16)}
+              min={editing ? undefined : new Date().toISOString().slice(0, 16)}
             />
           </div>
 
@@ -1174,7 +1461,7 @@ export default function CreateAssessment() {
                       value={windowOpensAt}
                       onChange={e => setWindowOpensAt(e.target.value)}
                       className="input"
-                      min={new Date().toISOString().slice(0, 16)}
+                      min={editing ? undefined : new Date().toISOString().slice(0, 16)}
                     />
                   </div>
                   <div className="flex-1">
@@ -1185,7 +1472,7 @@ export default function CreateAssessment() {
                       value={windowClosesAt}
                       onChange={e => setWindowClosesAt(e.target.value)}
                       className="input"
-                      min={windowOpensAt || new Date().toISOString().slice(0, 16)}
+                      min={windowOpensAt || (editing ? undefined : new Date().toISOString().slice(0, 16))}
                     />
                   </div>
                 </div>
@@ -1208,15 +1495,27 @@ export default function CreateAssessment() {
           {/* AI model. Shown only when the server has at least one provider;
               with a single one there is nothing to choose, but naming it still
               tells the recruiter who is writing their questions. */}
-          {aiProviders.length > 0 && (
+          {aiProviders.length > 0 && !paperLocked && (
             <div className="card border-violet-100 ring-1 ring-violet-50">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <h2 className="font-semibold text-ink-900 mb-1">AI model for the questions</h2>
                   <p className="text-xs text-ink-500">
-                    The questions are written by the model you pick. You review every one before the
-                    assessment is created, and can regenerate any of them - with this model or another.
+                    {editing
+                      ? 'Skills you add or change are written by this model; the rest keep their questions. You review everything before it is saved.'
+                      : 'The questions are written by the model you pick. You review every one before the assessment is created, and can regenerate any of them - with this model or another.'}
                   </p>
+                  {editing && (
+                    <label className="mt-3 flex items-center gap-2 text-sm text-ink-800">
+                      <input
+                        type="checkbox"
+                        checked={regenerateAll}
+                        onChange={e => setRegenerateAll(e.target.checked)}
+                        className="h-4 w-4 rounded border-ink-300 text-violet-600"
+                      />
+                      Write every question again with this model
+                    </label>
+                  )}
                 </div>
                 <select
                   value={aiProvider}
@@ -1246,11 +1545,15 @@ export default function CreateAssessment() {
               <div className="w-full max-w-md rounded-2xl bg-white px-6 py-10 text-center shadow-lg">
                 <div className="animate-spin w-12 h-12 border-4 border-cobalt-600 border-t-transparent rounded-full mx-auto mb-5" />
                 <p className="font-display text-lg font-semibold text-ink-900">
-                  Generating questions with {aiProviders.find(p => p.id === aiProvider)?.label || 'AI'}…
+                  {busyText?.title || `Generating questions with ${aiProviders.find(p => p.id === aiProvider)?.label || 'AI'}…`}
                 </p>
                 <p className="text-sm text-ink-500 mt-2">
-                  Creating {summary.replace(/^JD · /, '')}
-                  {hasJd ? ', shaped by the job description' : ''}. You will review them next.
+                  {busyText?.detail || (
+                    <>
+                      Creating {summary.replace(/^JD · /, '')}
+                      {hasJd ? ', shaped by the job description' : ''}. You will review them next.
+                    </>
+                  )}
                 </p>
               </div>
             </div>,
@@ -1261,7 +1564,7 @@ export default function CreateAssessment() {
               Last, because it is the only part that acts on the outside world:
               everything above describes the assessment, this decides who is
               emailed the moment it exists. */}
-          {nextRound?.candidates.length ? (
+          {editing ? null : nextRound?.candidates.length ? (
           <div className="card">
             <h2 className="font-semibold text-ink-900 mb-1">
               Round {nextRound.number} candidates
@@ -1284,15 +1587,24 @@ export default function CreateAssessment() {
           ) : (
           <div className="card">
             {nextRoundError && <p className="mb-2 text-sm text-amber-700">{nextRoundError}</p>}
+            {openingError && <p className="mb-2 text-sm text-amber-700">{openingError}</p>}
+            {opening && (
+              <p className="mb-3 rounded-lg bg-cobalt-50 px-3 py-2 text-sm text-cobalt-800">
+                {opening.invitedFrom} shortlisted applicant{opening.invitedFrom === 1 ? '' : 's'} from{' '}
+                <Link to={`/recruiter/jobs/${opening.id}`} className="font-medium underline">{opening.title}</Link>{' '}
+                {opening.invitedFrom === 1 ? 'is' : 'are'} on the list below. Remove anyone you do not want to invite.
+              </p>
+            )}
             <h2 className="font-semibold text-ink-900 mb-1">
               Invite Candidates <span className="text-ink-400 font-normal text-sm">(optional)</span>
             </h2>
             <p className="text-xs text-ink-500 mb-3">
-              Upload a spreadsheet and everyone on it is emailed a link as soon as the assessment is created.
-              Skip this and you can invite people later - one at a time or from a file - on the assessment page.
+              Everyone you add here is emailed a link as soon as the assessment is created.
+              Skip this and you can invite people later on the assessment page.
             </p>
 
-            <CandidateSheetPicker
+            <InvitePanel
+              mode="collect"
               value={candidateRows}
               onChange={setCandidateRows}
               disabled={readOnly || loading}
@@ -1315,15 +1627,27 @@ export default function CreateAssessment() {
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm text-ink-500">{summary}</span>
-              <div className="flex gap-3">
-                <Link to="/recruiter" className="btn-secondary">Cancel</Link>
+              <div className="flex flex-wrap gap-3">
+                <Link to={editing ? `/recruiter/assessments/${editId}` : '/recruiter'} className="btn-secondary">Cancel</Link>
+                {editing && !paperLocked && !needsReview && (
+                  <button
+                    type="button"
+                    onClick={e => handleSubmit(e, { review: true })}
+                    disabled={loading || saving || readOnly}
+                    className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Review questions
+                  </button>
+                )}
                 <button
                   type="submit"
-                  disabled={loading || readOnly}
-                  title={readOnly ? 'Creating assessments is paused while this account is deactivated' : undefined}
+                  disabled={loading || saving || readOnly}
+                  title={readOnly ? 'Changes are paused while this account is deactivated' : undefined}
                   className="btn-primary px-8 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {loading ? 'Generating…' : 'Generate & review'}
+                  {editing
+                    ? saving ? 'Saving…' : needsReview ? 'Review & save' : 'Save changes'
+                    : loading ? 'Generating…' : 'Generate & review'}
                 </button>
               </div>
             </div>
@@ -1338,6 +1662,7 @@ export default function CreateAssessment() {
           onDraftChange={setReviewDraft}
           onPublish={publishReviewed}
           onBack={closeReview}
+          mode={editing ? 'edit' : 'create'}
         />
       )}
     </AppShell>

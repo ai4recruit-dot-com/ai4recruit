@@ -504,7 +504,12 @@ const TYPE_TAG = {
   mcq: { cls: 'bg-violet-100 text-violet-700', label: (t) => `${t.questions?.length || 0} question${t.questions?.length !== 1 ? 's' : ''}` },
 };
 
-export default function QuestionReview({ draft, providers = [], onDraftChange, onPublish, onBack }) {
+/**
+ * `mode` is 'create' for a new assessment, or 'edit' when the draft holds
+ * changes to one that exists - then saving updates it instead of publishing.
+ */
+export default function QuestionReview({ draft, providers = [], onDraftChange, onPublish, onBack, mode = 'create' }) {
+  const editing = mode === 'edit';
   const [active, setActive] = useState(0);
   const [aiProvider, setAiProvider] = useState(draft.aiProvider || providers[0]?.id || '');
   // What is running right now: { kind: 'all' | 'topic' | 'question', topic, question }.
@@ -716,13 +721,13 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
         <div className="border-b border-ink-100 bg-white px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">Step 2 of 2 · Review</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">{editing ? 'Review changes' : 'Step 2 of 2 · Review'}</p>
               <h2 className="mt-0.5 truncate font-display text-lg font-semibold text-ink-900 sm:text-xl">
                 {draft.position}
               </h2>
               <p className="mt-0.5 text-sm text-ink-500">
                 {totalQuestions} question{totalQuestions !== 1 ? 's' : ''} across {draft.topics.length} skill
-                {draft.topics.length !== 1 ? 's' : ''}. Check each one - nothing is saved until you publish.
+                {draft.topics.length !== 1 ? 's' : ''}. Check each one - nothing is saved until you {editing ? 'save' : 'publish'}.
               </p>
             </div>
             <button
@@ -937,9 +942,11 @@ export default function QuestionReview({ draft, providers = [], onDraftChange, o
               ← Back to edit the form
             </button>
             <div className="flex items-center gap-3">
-              <span className="hidden text-xs text-ink-400 sm:inline">Looks right? Publishing creates the assessment.</span>
+              <span className="hidden text-xs text-ink-400 sm:inline">
+                {editing ? 'Looks right? Saving updates the assessment.' : 'Looks right? Publishing creates the assessment.'}
+              </span>
               <Button onClick={publish} loading={publishing} disabled={locked} className="px-6">
-                {!publishing && <CheckIcon className="h-4 w-4" />} Publish assessment
+                {!publishing && <CheckIcon className="h-4 w-4" />} {editing ? 'Save changes' : 'Publish assessment'}
               </Button>
             </div>
           </div>

@@ -4,8 +4,9 @@ import { recruiterAPI, errorMessage } from '../../api.js';
 import { useAccountStatus } from '../../lib/accountStatus.js';
 import { ReadOnlyNotice } from '../../components/recruiter/AccountStatusBanner.jsx';
 import AppShell, { PageBack } from '../../components/recruiter/AppShell.jsx';
-import { LoadingScreen, EmptyState } from '../../components/ui/index.jsx';
-import BulkInvite from '../../components/recruiter/BulkInvite.jsx';
+import { LoadingScreen, EmptyState, Pagination, PencilIcon } from '../../components/ui/index.jsx';
+import InvitePanel from '../../components/recruiter/InvitePanel.jsx';
+import { usePagedList } from '../../lib/usePagedList.js';
 
 // Rendered inside AppShell so the sidebar, account block, status banner and
 // help widget are the same here as on every other recruiter screen. The
@@ -22,6 +23,27 @@ function ScoreBadge({ score, total, summary }) {
   return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">{text}</span>;
 }
 
+/** Search box above a paged list, shown once there is more than one page's worth. */
+function ListSearch({ list, label }) {
+  return (
+    <input
+      type="search"
+      value={list.query}
+      onChange={e => list.setQuery(e.target.value)}
+      placeholder="Search name or email"
+      aria-label={label}
+      className="input h-9 max-w-xs py-1.5 text-sm"
+    />
+  );
+}
+
+function expiryLabel(iso) {
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return null;
+  const text = when.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return when < new Date() ? `Link expired ${text}` : `Link expires ${text}`;
+}
+
 const TOPIC_PACE = {
   code: () => 'code',
   case: (t) => `case study · ${Math.round((t.timeLimit || 1800) / 60)} min`,
@@ -32,6 +54,7 @@ export default function AssessmentDetails() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const justCreated = searchParams.get('created') === '1';
+  const justUpdated = searchParams.get('updated') === '1';
   // Carried over from the create form, which invites from a spreadsheet the
   // moment the assessment exists - so the outcome of that send is reported on
   // the page the recruiter lands on rather than on the form they just left.
@@ -49,40 +72,23 @@ export default function AssessmentDetails() {
   const [audit, setAudit] = useState(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteMode, setInviteMode] = useState('one'); // 'one' | 'sheet'
-  const [inviteName, setInviteName] = useState('');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteMsg, setInviteMsg] = useState('');
-  const [inviteLoading, setInviteLoading] = useState(false);
   // Read-only: the results, the topics, the fairness report and the disclosure
   // PDF are all reads and all stay. Inviting and adding topics do not.
   const { readOnly } = useAccountStatus();
 
+  // The assessment arrives without its invite and attempt lists; those come a
+  // page at a time below, so a drive of thousands loads as fast as one of ten.
+  const loadSummary = () => recruiterAPI.getAssessmentSummary(id).then(setAssessment);
   useEffect(() => {
-    recruiterAPI.getAssessment(id)
-      .then(setAssessment)
-      .finally(() => setLoading(false));
+    loadSummary().catch(() => setAssessment(null)).finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  const invites = usePagedList(p => recruiterAPI.listInvites(id, p), { deps: [id] });
+  const results = usePagedList(p => recruiterAPI.listResults(id, p), { deps: [id] });
 
-  async function handleInvite(e) {
-    e.preventDefault();
-    setInviteMsg('');
-    if (!inviteName.trim() || !inviteEmail.trim()) return;
-    setInviteLoading(true);
-    try {
-      const res = await recruiterAPI.inviteCandidate(id, inviteName.trim(), inviteEmail.trim());
-      const updated = await recruiterAPI.getAssessment(id);
-      setAssessment(updated);
-      setInviteMsg(res.emailSent
-        ? `✓ Invite emailed to ${inviteEmail.trim()}`
-        : `Saved. Email not sent (server email not configured).`);
-      setInviteName('');
-      setInviteEmail('');
-    } catch (err) {
-      setInviteMsg(err.response?.data?.error || 'Failed to invite candidate');
-    } finally {
-      setInviteLoading(false);
-    }
+  async function afterInvite() {
+    invites.reload();
+    await loadSummary();
   }
 
   async function handleAddTopics(e) {
@@ -92,8 +98,7 @@ export default function AssessmentDetails() {
     setAddLoading(true);
     try {
       await recruiterAPI.addTopics(id, newTopics);
-      const updated = await recruiterAPI.getAssessment(id);
-      setAssessment(updated);
+      await loadSummary();
       setAddingTopics(false);
       setNewTopics([{ name: '', timePerQuestion: 60 }]);
     } catch (err) {
@@ -145,15 +150,22 @@ export default function AssessmentDetails() {
       title={assessment.position}
       description="Assessment details"
       actions={
-        <Link to={`/recruiter/assessments/${id}/pipeline`} className="btn-primary btn-sm">
-          Review <span aria-hidden="true">→</span>
-        </Link>
+        <div className="flex items-center gap-2">
+          {!readOnly && (
+            <Link to={`/recruiter/assessments/${id}/edit`} className="btn-secondary btn-sm">
+              <PencilIcon className="mr-1.5 h-3.5 w-3.5" /> Edit
+            </Link>
+          )}
+          <Link to={`/recruiter/assessments/${id}/pipeline`} className="btn-primary btn-sm">
+            Review <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       }
     >
       <PageBack to="/recruiter" label="All assessments" />
 
       <div className="space-y-6">
-        {(assessment.round || assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null) && (
+        {(assessment.round || assessment.yearsOfExperience != null || assessment.experienceLevel || assessment.focusArea || assessment.passingScore != null || assessment.expiresAt) && (
           <div className="flex flex-wrap items-center gap-2">
             {assessment.round && (
               assessment.round.previousAssessmentId ? (
@@ -188,6 +200,18 @@ export default function AssessmentDetails() {
                 Pass ≥ {assessment.passingScore}%
               </span>
             )}
+            {assessment.expiresAt && expiryLabel(assessment.expiresAt) && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">
+                {expiryLabel(assessment.expiresAt)}
+              </span>
+            )}
+          </div>
+        )}
+
+        {justUpdated && (
+          <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-green-700 flex items-center gap-3">
+            <span className="text-xl">✅</span>
+            <strong>Changes saved.</strong>
           </div>
         )}
 
@@ -237,67 +261,45 @@ export default function AssessmentDetails() {
 
           {inviteOpen && !readOnly && (
             <div className="mb-4">
-              {/* One at a time, or a whole list. Same section, because they are
-                  the same job - which one you want depends only on how many
-                  people you have. */}
-              <div className="mb-3 flex gap-1 rounded-lg bg-ink-50 p-1 w-fit">
-                {[
-                  { id: 'one', label: 'One at a time' },
-                  { id: 'sheet', label: 'From a spreadsheet' },
-                ].map(mode => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => setInviteMode(mode.id)}
-                    className={`rounded-md px-3 py-1.5 text-sm transition ${
-                      inviteMode === mode.id
-                        ? 'bg-white font-medium text-ink-900 shadow-sm'
-                        : 'text-ink-500 hover:text-ink-800'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
-              </div>
-
-              {inviteMode === 'one' ? (
-                <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text" value={inviteName} onChange={e => setInviteName(e.target.value)}
-                    placeholder="Candidate name" className="input flex-1" required
-                  />
-                  <input
-                    type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)}
-                    placeholder="candidate@email.com" className="input flex-1" required
-                  />
-                  <button type="submit" disabled={inviteLoading} className="btn-primary text-sm py-2 px-4 whitespace-nowrap">
-                    {inviteLoading ? 'Sending...' : 'Send Invite'}
-                  </button>
-                </form>
-              ) : (
-                <BulkInvite
-                  assessmentId={id}
-                  alreadyInvited={(assessment.invites || []).map(i => i.candidateEmail)}
-                  onInvited={async () => setAssessment(await recruiterAPI.getAssessment(id))}
-                  disabled={readOnly}
-                />
-              )}
+              {/* The same panel as on the create form; here it sends at once. */}
+              <InvitePanel mode="send" assessmentId={id} onInvited={afterInvite} disabled={readOnly} />
             </div>
           )}
-          {inviteMsg && <p className="text-sm text-ink-600 mb-3">{inviteMsg}</p>}
 
-          {assessment.invites && assessment.invites.length > 0 ? (
+          {assessment.inviteCount > 0 ? (
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-ink-500 uppercase tracking-wide">Invited ({assessment.invites.length})</p>
-              {assessment.invites.map((inv, i) => (
-                <div key={i} className="flex items-center justify-between text-sm py-1.5 px-3 bg-ink-50 rounded-lg border border-ink-100">
-                  <div>
-                    <span className="font-medium text-ink-800">{inv.candidateName}</span>
-                    <span className="text-ink-400"> · {inv.candidateEmail}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <p className="text-xs font-medium text-ink-500 uppercase tracking-wide">Invited ({assessment.inviteCount.toLocaleString()})</p>
+                {assessment.inviteCount > 10 && <ListSearch list={invites} label="Search invited candidates" />}
+              </div>
+              {invites.error && <p className="text-sm text-fail-600">{invites.error}</p>}
+              {invites.loading && !invites.items.length && !invites.error && (
+                <p className="py-3 text-center text-sm text-ink-400">Loading invited candidates…</p>
+              )}
+              {!invites.loading && invites.searching && invites.total === 0 && (
+                <p className="py-3 text-center text-sm text-ink-400">Nobody invited matches “{invites.query.trim()}”.</p>
+              )}
+              <div className={`space-y-1.5 transition-opacity ${invites.loading ? 'opacity-50' : ''}`}>
+                {invites.items.map(inv => (
+                  <div key={inv.candidateEmail} className="flex items-center justify-between gap-3 text-sm py-1.5 px-3 bg-ink-50 rounded-lg border border-ink-100">
+                    <div className="min-w-0 truncate">
+                      <span className="font-medium text-ink-800">{inv.candidateName}</span>
+                      <span className="text-ink-400"> · {inv.candidateEmail}</span>
+                    </div>
+                    <span className="flex-shrink-0 text-xs text-ink-400">{inv.invitedAt ? new Date(inv.invitedAt).toLocaleDateString() : ''}</span>
                   </div>
-                  <span className="text-xs text-ink-400">{new Date(inv.invitedAt).toLocaleDateString()}</span>
-                </div>
-              ))}
+                ))}
+              </div>
+              <Pagination
+                className="mt-2"
+                page={invites.page}
+                pages={invites.pages}
+                total={invites.total}
+                pageSize={invites.pageSize}
+                onPage={invites.setPage}
+                onPageSize={invites.setPageSize}
+                disabled={invites.loading}
+              />
             </div>
           ) : (
             !inviteOpen && <p className="text-sm text-ink-400">No candidates invited yet. They can also self-start via the link above.</p>
@@ -384,7 +386,7 @@ export default function AssessmentDetails() {
               onClick={() => handleTabChange(t)}
               className={`px-4 py-2 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${tab === t ? 'border-cobalt-600 text-cobalt-600' : 'border-transparent text-ink-500 hover:text-ink-700'}`}
             >
-              {t === 'fairness' ? 'Fairness Report' : 'Results'} {t === 'results' && `(${assessment.sessions.length})`}
+              {t === 'fairness' ? 'Fairness Report' : 'Results'} {t === 'results' && `(${assessment.sessionCount.toLocaleString()})`}
             </button>
           ))}
         </div>
@@ -392,12 +394,21 @@ export default function AssessmentDetails() {
         {/* Results tab */}
         {tab === 'results' && (
           <div className="card">
-            <h2 className="font-semibold text-ink-900 mb-4">Candidate Results ({assessment.sessions.length})</h2>
-            {assessment.sessions.length === 0 ? (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold text-ink-900">Candidate Results ({assessment.sessionCount.toLocaleString()})</h2>
+              {assessment.sessionCount > 10 && <ListSearch list={results} label="Search results" />}
+            </div>
+            {results.error && <p className="mb-3 text-sm text-fail-600">{results.error}</p>}
+            {assessment.sessionCount === 0 ? (
               <p className="text-ink-500 text-sm py-4 text-center">No candidates have taken this assessment yet.</p>
+            ) : !results.loading && results.searching && results.total === 0 ? (
+              <p className="text-ink-400 text-sm py-4 text-center">No result matches “{results.query.trim()}”.</p>
+            ) : results.loading && !results.items.length && !results.error ? (
+              <p className="text-ink-400 text-sm py-4 text-center">Loading results…</p>
             ) : (
-              <div className="space-y-4">
-                {assessment.sessions.map(s => (
+              <>
+              <div className={`space-y-4 transition-opacity ${results.loading ? 'opacity-50' : ''}`}>
+                {results.items.map(s => (
                   <div key={s.id} className="border border-ink-200 rounded-lg overflow-hidden">
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 bg-ink-50">
                       <div className="min-w-0">
@@ -436,6 +447,17 @@ export default function AssessmentDetails() {
                   </div>
                 ))}
               </div>
+              <Pagination
+                className="mt-4"
+                page={results.page}
+                pages={results.pages}
+                total={results.total}
+                pageSize={results.pageSize}
+                onPage={results.setPage}
+                onPageSize={results.setPageSize}
+                disabled={results.loading}
+              />
+              </>
             )}
           </div>
         )}

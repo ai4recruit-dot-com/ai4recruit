@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../../components/recruiter/AppShell.jsx';
 import OfferLogoNote from '../../components/recruiter/OfferLogoNote.jsx';
 import { offerAPI, candidateOfferAPI, errorMessage } from '../../api.js';
 import { useToast } from '../../lib/toast.jsx';
 import {
-  Card, Badge, Button, EmptyState, LoadingScreen, Alert, Tabs,
+  Card, Badge, Button, EmptyState, LoadingScreen, Alert, Tabs, Pagination,
   CopyIcon, FileTextIcon,
 } from '../../components/ui/index.jsx';
+import { usePagedList } from '../../lib/usePagedList.js';
 
 // offerAPI.list() already existed on the backend with nothing rendering it, so
 // offers were write-only: you could send one and never see it again.
@@ -77,27 +78,18 @@ function OfferRow({ offer }) {
 }
 
 export default function Offers() {
-  const toast = useToast();
-  const [offers, setOffers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [tab, setTab] = useState('all');
-
-  useEffect(() => {
-    offerAPI.list()
-      .then(setOffers)
-      .catch(err => setError(errorMessage(err, 'Offers could not be loaded.')))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const counts = useMemo(() => ({
-    all: offers.length,
-    sent: offers.filter(o => o.status === 'sent').length,
-    signed: offers.filter(o => o.status === 'signed').length,
-    declined: offers.filter(o => o.status === 'declined').length,
-  }), [offers]);
-
-  const visible = tab === 'all' ? offers : offers.filter(o => o.status === tab);
+  // One page of one tab from the API, with every tab's count alongside.
+  const list = usePagedList(
+    p => offerAPI.list({ ...p, status: tab === 'all' ? undefined : tab }),
+    { deps: [tab] },
+  );
+  // The tab counts arrive with each page; before the first one there are none.
+  const counts = list.counts || null;
+  const loading = list.loading && !counts && !list.error;
+  const error = list.error;
+  const visible = list.items;
+  const switchTab = (next) => { setTab(next); list.setPage(1); };
 
   return (
     <AppShell title="Offer Letters" description="Offer letters you have sent, and where each one stands">
@@ -105,7 +97,7 @@ export default function Offers() {
 
       {loading ? (
         <LoadingScreen label="Loading offers" />
-      ) : offers.length === 0 ? (
+      ) : !counts || counts.all === 0 ? (
         <EmptyState
           title="No offer letters sent yet"
           description="Offer letters are sent from a completed candidate in the pipeline, so the score and the offer stay linked."
@@ -117,7 +109,7 @@ export default function Offers() {
           <Tabs
             className="mb-5"
             value={tab}
-            onChange={setTab}
+            onChange={switchTab}
             tabs={[
               { value: 'all', label: 'All', count: counts.all },
               { value: 'sent', label: 'Awaiting', count: counts.sent },
@@ -126,16 +118,42 @@ export default function Offers() {
             ]}
           />
 
-          {visible.length === 0 ? (
-            <EmptyState
-              title="Nothing in this view"
-              description="No offers currently have that status."
-              action={<Button variant="secondary" onClick={() => setTab('all')}>Show all offers</Button>}
+          {(list.total > 10 || list.query) && (
+            <input
+              type="search"
+              value={list.query}
+              onChange={e => list.setQuery(e.target.value)}
+              placeholder="Search name, email or position"
+              aria-label="Search offers"
+              className="input mb-4 h-9 max-w-xs py-1.5 text-sm"
             />
+          )}
+          {!list.loading && visible.length === 0 ? (
+            list.searching ? (
+              <p className="py-6 text-center text-sm text-ink-400">No offer matches “{list.query.trim()}”.</p>
+            ) : (
+              <EmptyState
+                title="Nothing in this view"
+                description="No offers currently have that status."
+                action={<Button variant="secondary" onClick={() => switchTab('all')}>Show all offers</Button>}
+              />
+            )
           ) : (
-            <Card padded={false}>
-              {visible.map(offer => <OfferRow key={offer.id} offer={offer} />)}
-            </Card>
+            <>
+              <Card padded={false} className={list.loading ? 'opacity-60 transition-opacity' : ''}>
+                {visible.map(offer => <OfferRow key={offer.id} offer={offer} />)}
+              </Card>
+              <Pagination
+                className="mt-4"
+                page={list.page}
+                pages={list.pages}
+                total={list.total}
+                pageSize={list.pageSize}
+                onPage={list.setPage}
+                onPageSize={list.setPageSize}
+                disabled={list.loading}
+              />
+            </>
           )}
         </>
       )}

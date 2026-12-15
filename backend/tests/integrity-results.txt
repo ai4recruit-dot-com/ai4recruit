@@ -42,7 +42,7 @@ PASS  releasing a lock nobody holds is harmless
 PASS  two different accounts can generate at the same time
 PASS  the create route is guarded
 PASS  the lock runs BEFORE the quota, so a refused request spends nothing  -> flight@353 quota@600 within the route
-PASS  both topic endpoints call the gate  -> 2 call(s)
+PASS  every topic endpoint (questions, photo upload, submit) calls the gate  -> 3 call(s)
 PASS  the topic start time is written once, not on every reload
 PASS  an overrun is filed as a proctoring event
 PASS  test keys cleaned up  -> 3/3
