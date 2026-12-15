@@ -80,10 +80,16 @@ for (const { key } of await docs('user')) {
 
 // Assessments
 const keptAssessments = new Set();
+const assessmentParts = [];
 for (const { key, doc } of await docs('assessment')) {
   const id = key.slice('assessment:'.length);
+  // assessment:<id>:sessions and the like belong to their assessment.
+  if (id.includes(':')) { assessmentParts.push(key); continue; }
   if (doc && KEEP.has(norm(doc.recruiterId))) keptAssessments.add(id);
   else del.add(key);
+}
+for (const key of assessmentParts) {
+  if (!keptAssessments.has(key.split(':')[1])) del.add(key);
 }
 for (const id of await redis.smembers('assessments_index')) {
   if (!keptAssessments.has(id)) remove('assessments_index', id);

@@ -56,6 +56,7 @@ export function memoryStore(store) {
 
     // ── Assessments & sessions ──
     getAssessment: async (id) => db.assessments.get(id) || null,
+    getAssessmentDoc: async (id) => db.assessments.get(id) || null,
     saveAssessment: async (a) => { db.assessments.set(a.id, a); return a; },
     deleteAssessment: async (id) => db.assessments.delete(id),
     updateAssessment: async (id, fn) => {
@@ -65,7 +66,16 @@ export function memoryStore(store) {
       return r === undefined ? a : r;
     },
     getAssessmentsByRecruiter: async (e) =>
-      [...db.assessments.values()].filter(a => key(a.recruiterId) === key(e)),
+      [...db.assessments.values()].filter(a => key(a.recruiterId) === key(e)).map(a => ({
+        ...a,
+        sessionCount: (a.sessions || []).length,
+        completedCount: (a.sessions || []).filter(s => s.status === 'completed').length,
+      })),
+    findSessionByEmail: async (aid, e) =>
+      (db.assessments.get(aid)?.sessions || []).find(s => key(s.candidateEmail) === key(e)) || null,
+    getInvite: async (aid, e) =>
+      (db.assessments.get(aid)?.invites || []).find(i => key(i.candidateEmail) === key(e)) || null,
+    countInvites: async (aid) => (db.assessments.get(aid)?.invites || []).length,
     getSession: async (aid, sid) =>
       (db.assessments.get(aid)?.sessions || []).find(s => s.id === sid) || null,
     addSession: async (aid, s) => {
@@ -97,6 +107,25 @@ export function memoryStore(store) {
       else invites.push(invite);
       a.invites = invites;
       return invite;
+    },
+    setSessionDecisions: async (aid, ids, decision) => {
+      const a = db.assessments.get(aid);
+      if (!a) return null;
+      const wanted = new Set(ids);
+      const at = new Date().toISOString();
+      const changed = [];
+      for (const s of a.sessions || []) {
+        if (!wanted.has(s.id) || s.status !== 'completed') continue;
+        s.decision = decision || null;
+        s.decidedAt = decision ? at : null;
+        changed.push({ id: s.id, decision: s.decision });
+      }
+      return changed;
+    },
+    addInvites: async (aid, list) => {
+      if (!db.assessments.get(aid)) return null;
+      for (const invite of list) await stubs.addInvite(aid, invite);
+      return list.length;
     },
 
     // ── One-time codes ──

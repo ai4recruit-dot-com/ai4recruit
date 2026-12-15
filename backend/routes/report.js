@@ -436,11 +436,11 @@ export async function renderReportBuffer(assessment, session) {
 router.get('/:id/sessions/:sessionId/report', async (req, res) => {
   try {
     const { id, sessionId } = req.params;
-    const assessment = await store.getAssessment(id);
+    const assessment = await store.getAssessmentDoc(id);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
-    const session = (assessment.sessions || []).find(s => s.id === sessionId);
+    const session = await store.getSession(id, sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const images = await loadReportImages(assessment, session);

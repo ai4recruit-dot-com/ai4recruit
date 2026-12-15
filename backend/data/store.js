@@ -171,15 +171,232 @@ async function withLock(key, fn) {
   }
 }
 
+// ── Assessment storage ────────────────────────────────────────────────────
+//
+// An assessment is kept in parts, so that thousands of candidates do not
+// share one record:
+//
+//   assessment:<id>            settings and questions (small)
+//   assessment:<id>:sessions   hash: session id -> one candidate's attempt
+//   assessment:<id>:attempts   hash: email -> session id (one attempt each)
+//   assessment:<id>:invites    hash: email -> invitation
+//   assessment:<id>:status     hash: session id -> status (for counts)
+//
+// A candidate's save rewrites only their own attempt, with a compare-and-set,
+// so candidates no longer queue behind one lock. Before, every save locked and
+// rewrote the whole assessment with everybody in it, and the record grew with
+// each candidate.
+//
+// Records written the old way (the arrays inside) are read as they are, and
+// split into parts the first time anything in them changes.
+
+const STORAGE_VERSION = 2;
+const assessmentKey = (id) => `assessment:${id}`;
+const sessionsKey = (id) => `assessment:${id}:sessions`;
+const attemptsKey = (id) => `assessment:${id}:attempts`;
+const invitesKey = (id) => `assessment:${id}:invites`;
+const statusKey = (id) => `assessment:${id}:status`;
+
+const isSplit = (doc) => doc?.storage === STORAGE_VERSION;
+/** Arrays still inside the record: the old layout, or a write from an older server. */
+const hasInlineParts = (doc) => Array.isArray(doc?.sessions) || Array.isArray(doc?.invites);
+
+// Assessments this process has seen split. A split record never goes back,
+// so the check is skipped for them afterwards.
+const knownSplit = new Set();
+
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+function sortSessions(list) {
+  return list.sort((a, b) => byText(String(a.startedAt || ''), String(b.startedAt || '')) || byText(String(a.id), String(b.id)));
+}
+function sortInvites(list) {
+  return list.sort((a, b) => byText(String(a.invitedAt || ''), String(b.invitedAt || ''))
+    || byText(norm(a.candidateEmail), norm(b.candidateEmail)));
+}
+
+async function readSessions(id) {
+  return sortSessions(Object.values((await redis.hgetall(sessionsKey(id))) || {}));
+}
+async function readInvites(id) {
+  return sortInvites(Object.values((await redis.hgetall(invitesKey(id))) || {}));
+}
+
+/** Adds `extra` items whose key is not already in `list` (a write from an older server). */
+function withInline(list, extra, keyOf) {
+  if (!Array.isArray(extra) || !extra.length) return list;
+  const have = new Set(list.map(keyOf));
+  return [...list, ...extra.filter(x => x && !have.has(keyOf(x)))];
+}
+
+async function inChunks(items, size, fn) {
+  for (let i = 0; i < items.length; i += size) {
+    // eslint-disable-next-line no-await-in-loop
+    await fn(items.slice(i, i + size));
+  }
+}
+
+/**
+ * Writes attempts and invitations into their hashes. With `onlyNew`, what is
+ * already there wins (a record that is already split); otherwise the hashes
+ * are filled in one go (a record that never was).
+ */
+async function writeParts(id, sessions = [], invites = [], { onlyNew = false } = {}) {
+  const valid = sessions.filter(s => s?.id);
+  const firstByEmail = new Map();
+  for (const s of valid) {
+    const email = norm(s.candidateEmail);
+    if (email && !firstByEmail.has(email)) firstByEmail.set(email, s.id);
+  }
+  const inviteList = invites.filter(i => i?.candidateEmail);
+
+  if (onlyNew) {
+    await inChunks(valid, 100, batch => Promise.all(batch.flatMap(s => [
+      redis.hsetnx(sessionsKey(id), s.id, s),
+      redis.hsetnx(statusKey(id), s.id, s.status || 'in-progress'),
+    ])));
+    await inChunks([...firstByEmail], 100, batch => Promise.all(
+      batch.map(([email, sid]) => redis.hsetnx(attemptsKey(id), email, sid)),
+    ));
+    await inChunks(inviteList, 100, batch => Promise.all(
+      batch.map(inv => redis.hsetnx(invitesKey(id), norm(inv.candidateEmail), inv)),
+    ));
+    return;
+  }
+
+  await inChunks(valid, 50, batch => redis.hset(sessionsKey(id), Object.fromEntries(batch.map(s => [s.id, s]))));
+  await inChunks(valid, 500, batch => redis.hset(statusKey(id), Object.fromEntries(batch.map(s => [s.id, s.status || 'in-progress']))));
+  await inChunks([...firstByEmail], 500, batch => redis.hset(attemptsKey(id), Object.fromEntries(batch)));
+  // A re-invite updated the row in place, so the last row for an email is the live one.
+  const lastInvite = new Map(inviteList.map(inv => [norm(inv.candidateEmail), inv]));
+  await inChunks([...lastInvite], 200, batch => redis.hset(invitesKey(id), Object.fromEntries(batch)));
+}
+
+/**
+ * Moves the arrays out of a record into their hashes. Call with the
+ * assessment lock held. What is already in a hash always wins: a split that
+ * outlives its lock and runs twice must not put an older copy of an attempt
+ * over a save made in between.
+ */
+async function splitRecord(doc) {
+  const { sessions, invites, ...rest } = doc;
+  await writeParts(doc.id, sessions || [], invites || [], { onlyNew: true });
+  rest.storage = STORAGE_VERSION;
+  await redis.set(assessmentKey(doc.id), rest);
+  knownSplit.add(doc.id);
+  return rest;
+}
+
+/** Makes sure the assessment is stored in parts. False if it does not exist. */
+async function ensureSplit(id) {
+  if (knownSplit.has(id)) return true;
+  const doc = await redis.get(assessmentKey(id));
+  if (!doc) return false;
+  if (isSplit(doc) && !hasInlineParts(doc)) {
+    knownSplit.add(id);
+    return true;
+  }
+  await withLock(assessmentKey(id), async () => {
+    const fresh = await redis.get(assessmentKey(id));
+    if (fresh && (!isSplit(fresh) || hasInlineParts(fresh))) await splitRecord(fresh);
+  });
+  knownSplit.add(id);
+  return true;
+}
+
+const HCAS_LUA = "if redis.call('HGET', KEYS[1], ARGV[1]) == ARGV[2] then "
+  + "redis.call('HSET', KEYS[1], ARGV[1], ARGV[3]) return 1 else return 0 end";
+
+/** Writes one attempt only if it is still exactly `was` (both JSON text). True when written. */
+async function compareAndSetSession(id, sessionId, was, next) {
+  const written = databaseKind === 'postgres'
+    ? await redis.exec(['HCAS', sessionsKey(id), sessionId, was, next])
+    : await redis.eval(HCAS_LUA, [sessionsKey(id)], [sessionId, was, next]);
+  return Number(written) === 1;
+}
+
+/**
+ * One try at changing a stored attempt: read it, apply `change`, and write it
+ * back only if nobody else wrote it in between.
+ */
+async function tryChangeSession(id, sessionId, change) {
+  const session = await redis.hget(sessionsKey(id), sessionId);
+  if (!session) return { done: true, session: null };
+  const was = JSON.stringify(session);
+  const statusBefore = session.status;
+  change(session);
+  const next = JSON.stringify(session);
+  if (next === was) return { done: true, session };
+  if (!(await compareAndSetSession(id, sessionId, was, next))) return { done: false };
+  if (session.status !== statusBefore) {
+    await redis.hset(statusKey(id), { [sessionId]: session.status || 'in-progress' });
+  }
+  return { done: true, session };
+}
+
+/**
+ * Changes one stored attempt and returns it as written (null if there is
+ * none). `change` edits it in place and may run more than once.
+ *
+ * Most saves meet no other save and go straight through. One that collides
+ * takes this attempt's own lock, so writers to the same attempt line up
+ * instead of retrying against each other; candidates never wait on each other.
+ */
+async function changeSession(id, sessionId, change) {
+  const first = await tryChangeSession(id, sessionId, change);
+  if (first.done) return first.session;
+  return withLock(`${sessionsKey(id)}:${sessionId}`, async () => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const next = await tryChangeSession(id, sessionId, change);
+      if (next.done) return next.session;
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise(r => setTimeout(r, 5 + Math.random() * 10 * (attempt + 1)));
+    }
+    throw new LockBusyError(`${sessionsKey(id)}:${sessionId}`);
+  });
+}
+
 export const store = {
   // ── Assessments ────────────────────────────────────────────────────────
-  async getAssessment(id) {
+  // Stored in parts; see "Assessment storage" above.
+
+  /**
+   * The assessment with `sessions` and `invites` attached as arrays, as
+   * before. Leave either out ({ sessions: false }) when it is not needed: a
+   * candidate's own request has no reason to read ten thousand attempts.
+   */
+  async getAssessment(id, { sessions = true, invites = true } = {}) {
     if (!id) return null;
-    return redis.get(`assessment:${id}`);
+    const doc = await redis.get(assessmentKey(id));
+    if (!doc || !isSplit(doc)) return doc;
+    const inline = { sessions: doc.sessions, invites: doc.invites };
+    delete doc.sessions;
+    delete doc.invites;
+    const [s, i] = await Promise.all([
+      sessions ? readSessions(id) : null,
+      invites ? readInvites(id) : null,
+    ]);
+    if (s) doc.sessions = withInline(s, inline.sessions, x => x.id);
+    if (i) doc.invites = withInline(i, inline.invites, x => norm(x.candidateEmail));
+    return doc;
   },
 
+  /** Settings and questions only. A record not yet split still carries its arrays. */
+  async getAssessmentDoc(id) {
+    return this.getAssessment(id, { sessions: false, invites: false });
+  },
+
+  /**
+   * Writes the assessment. Attempts and invitations on the object are only
+   * ever added here, never overwritten: they change through updateSession and
+   * updateAssessment, which do not lose a candidate's concurrent save.
+   */
   async saveAssessment(assessment) {
-    await redis.set(`assessment:${assessment.id}`, assessment);
+    const { sessions, invites, ...doc } = assessment;
+    await writeParts(assessment.id, sessions || [], invites || [], { onlyNew: true });
+    doc.storage = STORAGE_VERSION;
+    await redis.set(assessmentKey(assessment.id), doc);
+    knownSplit.add(assessment.id);
     await redis.sadd(INDEX_KEY, assessment.id);
     if (assessment.recruiterId) {
       await redis.sadd(`assessments:${norm(assessment.recruiterId)}`, assessment.id);
@@ -188,32 +405,41 @@ export const store = {
   },
 
   /**
-   * Only this recruiter's assessments. The old implementation loaded every
-   * assessment in the database and filtered in memory, which grows linearly
-   * with total platform usage rather than with the recruiter's own data.
+   * Only this recruiter's assessments, each with `sessionCount` and
+   * `completedCount`. The attempts themselves are attached only when asked
+   * for ({ sessions: true }); a dashboard does not need them.
    */
-  async getAssessmentsByRecruiter(recruiterId) {
+  async getAssessmentsByRecruiter(recruiterId, { sessions = false } = {}) {
     const owner = norm(recruiterId);
-
     const ids = await redis.smembers(`assessments:${owner}`);
+    if (!ids.length) return [];
 
-    // No assessments for this recruiter.
-    if (!ids.length) {
-      return [];
-    }
-
-    const docs = (await readMany(
-      ids.map(id => `assessment:${id}`)
-    )).filter(Boolean);
-
-    return docs.sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-    );
+    const docs = (await readMany(ids.map(id => assessmentKey(id)))).filter(Boolean);
+    await Promise.all(docs.map(async (doc) => {
+      if (!isSplit(doc)) {
+        doc.sessionCount = (doc.sessions || []).length;
+        doc.completedCount = (doc.sessions || []).filter(s => s.status === 'completed').length;
+        return;
+      }
+      const inline = doc.sessions;
+      delete doc.sessions;
+      delete doc.invites;
+      const statuses = { ...((await redis.hgetall(statusKey(doc.id))) || {}) };
+      for (const s of Array.isArray(inline) ? inline : []) {
+        if (s?.id && !(s.id in statuses)) statuses[s.id] = s.status;
+      }
+      const values = Object.values(statuses);
+      doc.sessionCount = values.length;
+      doc.completedCount = values.filter(st => st === 'completed').length;
+      if (sessions) doc.sessions = withInline(await readSessions(doc.id), inline, x => x.id);
+    }));
+    return docs.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   },
 
   async deleteAssessment(id) {
-    const assessment = await this.getAssessment(id);
-    await redis.del(`assessment:${id}`);
+    const assessment = await redis.get(assessmentKey(id));
+    await redis.del(assessmentKey(id), sessionsKey(id), attemptsKey(id), invitesKey(id), statusKey(id));
+    knownSplit.delete(id);
     await redis.srem(INDEX_KEY, id);
     if (assessment?.recruiterId) {
       await redis.srem(`assessments:${norm(assessment.recruiterId)}`, id);
@@ -232,80 +458,229 @@ export const store = {
     deleteFolder(`assessments/${id}`).catch(() => {});
   },
 
-  /** Mutate an assessment under lock. `updater` receives the live document. */
-  async updateAssessment(id, updater) {
-    return withLock(`assessment:${id}`, async () => {
-      const assessment = await redis.get(`assessment:${id}`);
-      if (!assessment) return null;
-      const result = await updater(assessment);
-      await redis.set(`assessment:${id}`, assessment);
-      return result === undefined ? assessment : result;
-    });
+  /**
+   * Mutate an assessment under lock. `updater` receives the live document,
+   * with `sessions` and `invites` attached unless left out ({ sessions:
+   * false }, { invites: false }).
+   *
+   * Only what the updater changed is written back. Attempts and invitations
+   * can be changed or added, not removed. An attempt is written only if the
+   * candidate has not saved in the meantime; if they have, the whole update
+   * runs again on the fresh copy.
+   */
+  async updateAssessment(id, updater, { sessions = true, invites = true } = {}) {
+    for (let round = 0; round < 4; round += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const outcome = await withLock(assessmentKey(id), async () => {
+        let doc = await redis.get(assessmentKey(id));
+        if (!doc) return { done: true, value: null };
+        if (!isSplit(doc) || hasInlineParts(doc)) doc = await splitRecord(doc);
+        const docBefore = JSON.stringify(doc);
+
+        const [sessionMap, inviteMap] = await Promise.all([
+          sessions ? redis.hgetall(sessionsKey(id)) : null,
+          invites ? redis.hgetall(invitesKey(id)) : null,
+        ]);
+        const sessionsBefore = new Map();
+        const statusBefore = new Map();
+        if (sessions) {
+          doc.sessions = sortSessions(Object.values(sessionMap || {}));
+          for (const s of doc.sessions) {
+            sessionsBefore.set(s.id, JSON.stringify(s));
+            statusBefore.set(s.id, s.status);
+          }
+        }
+        const invitesBefore = new Map();
+        if (invites) {
+          doc.invites = sortInvites(Object.values(inviteMap || {}));
+          for (const inv of doc.invites) invitesBefore.set(norm(inv.candidateEmail), JSON.stringify(inv));
+        }
+
+        const result = await updater(doc);
+
+        if (sessions && Array.isArray(doc.sessions)) {
+          let stale = false;
+          await inChunks(doc.sessions.filter(s => s?.id), 100, batch => Promise.all(batch.map(async (s) => {
+            const now = JSON.stringify(s);
+            const was = sessionsBefore.get(s.id);
+            if (was === now) return;
+            if (was === undefined) {
+              await redis.hset(sessionsKey(id), { [s.id]: s });
+              if (s.candidateEmail) await redis.hsetnx(attemptsKey(id), norm(s.candidateEmail), s.id);
+            } else if (!(await compareAndSetSession(id, s.id, was, now))) {
+              stale = true;
+              return;
+            }
+            if (was === undefined || s.status !== statusBefore.get(s.id)) {
+              await redis.hset(statusKey(id), { [s.id]: s.status || 'in-progress' });
+            }
+          })));
+          // A candidate saved while this ran: start again from what they saved.
+          if (stale) return { done: false };
+        }
+
+        if (invites && Array.isArray(doc.invites)) {
+          const changed = [];
+          for (const inv of doc.invites) {
+            if (!inv?.candidateEmail) continue;
+            const key = norm(inv.candidateEmail);
+            if (invitesBefore.get(key) !== JSON.stringify(inv)) changed.push([key, inv]);
+          }
+          await inChunks(changed, 200, batch => redis.hset(invitesKey(id), Object.fromEntries(batch)));
+        }
+
+        const { sessions: _s, invites: _i, ...rest } = doc;
+        rest.storage = STORAGE_VERSION;
+        if (JSON.stringify(rest) !== docBefore) await redis.set(assessmentKey(id), rest);
+        return { done: true, value: result === undefined ? doc : result };
+      });
+      if (outcome.done) return outcome.value;
+    }
+    throw new LockBusyError(assessmentKey(id));
   },
 
-  // ── Sessions (stored inside their assessment document) ──────────────────
+  // ── Attempts (one candidate's session each) ────────────────────────────
   async addSession(assessmentId, session) {
-    return this.updateAssessment(assessmentId, (assessment) => {
-      assessment.sessions = [...(assessment.sessions || []), session];
-      return session;
-    });
+    if (!(await ensureSplit(assessmentId))) return null;
+    await redis.hset(sessionsKey(assessmentId), { [session.id]: session });
+    await redis.hset(statusKey(assessmentId), { [session.id]: session.status || 'in-progress' });
+    if (session.candidateEmail) {
+      await redis.hset(attemptsKey(assessmentId), { [norm(session.candidateEmail)]: session.id });
+    }
+    return session;
   },
 
   /**
-   * Adds a session only if no session for this email exists yet, atomically
-   * under the assessment lock. Enforces the one-attempt-per-email rule even if
-   * two starts arrive at the same instant (the pre-check in the route can race;
-   * this cannot). Returns { session } on success, or { conflict } describing the
-   * existing attempt when the email has already started.
+   * Adds a session only if no session for this email exists yet. The email is
+   * claimed atomically (HSETNX), so two starts at the same instant cannot both
+   * get an attempt, and nobody else's start waits on the claim. Returns
+   * { session } on success, or { conflict } describing the existing attempt.
    */
   async addSessionUnique(assessmentId, session) {
-    return this.updateAssessment(assessmentId, (assessment) => {
-      const target = String(session.candidateEmail || '').trim().toLowerCase();
-      const existing = (assessment.sessions || []).find(
-        s => String(s.candidateEmail || '').trim().toLowerCase() === target
-      );
-      if (existing) {
-        return { conflict: { completed: existing.status === 'completed' } };
-      }
-      assessment.sessions = [...(assessment.sessions || []), session];
-      return { session };
-    });
-  },
-
-  async updateSession(assessmentId, sessionId, updater) {
-    return this.updateAssessment(assessmentId, (assessment) => {
-      const session = (assessment.sessions || []).find(s => s.id === sessionId);
-      if (!session) return null;
-      updater(session);
-      return session;
-    });
+    if (!(await ensureSplit(assessmentId))) return null;
+    const email = norm(session.candidateEmail);
+    const claimed = await redis.hsetnx(attemptsKey(assessmentId), email, session.id);
+    if (!claimed) {
+      const existingId = await redis.hget(attemptsKey(assessmentId), email);
+      const existing = existingId ? await redis.hget(sessionsKey(assessmentId), String(existingId)) : null;
+      return { conflict: { completed: existing?.status === 'completed' } };
+    }
+    try {
+      await redis.hset(sessionsKey(assessmentId), { [session.id]: session });
+      await redis.hset(statusKey(assessmentId), { [session.id]: session.status || 'in-progress' });
+    } catch (err) {
+      // Without the attempt, the claim would turn the candidate away for
+      // good as "already started". Give the email back so they can retry.
+      const claim = await redis.hget(attemptsKey(assessmentId), email).catch(() => null);
+      if (String(claim) === session.id) await redis.hdel(attemptsKey(assessmentId), email).catch(() => {});
+      throw err;
+    }
+    return { session };
   },
 
   /**
-   * Marks many attempts at once - shortlisted, rejected, or cleared - in one
-   * write under the assessment lock, rather than one rewrite per candidate.
-   * Only finished attempts can be marked. Returns [{ id, decision }] for the
+   * Changes one attempt. `updater` edits the session in place, and may run
+   * more than once if another save lands in between. Returns the session as
+   * saved, or null if there is none.
+   */
+  async updateSession(assessmentId, sessionId, updater) {
+    if (!(await ensureSplit(assessmentId))) return null;
+    return changeSession(assessmentId, sessionId, updater);
+  },
+
+  /**
+   * Marks many attempts at once - shortlisted, rejected, or cleared. Only
+   * finished attempts can be marked. Returns [{ id, decision }] for the
    * attempts that changed, or null if the assessment is gone.
    */
   async setSessionDecisions(assessmentId, sessionIds, decision) {
-    const wanted = new Set(sessionIds);
+    if (!(await ensureSplit(assessmentId))) return null;
     const at = new Date().toISOString();
-    return this.updateAssessment(assessmentId, (assessment) => {
-      const changed = [];
-      for (const s of assessment.sessions || []) {
-        if (!wanted.has(s.id) || s.status !== 'completed') continue;
+    const changed = [];
+    await inChunks([...new Set(sessionIds)], 100, batch => Promise.all(batch.map(async (sid) => {
+      let marked = false;
+      await changeSession(assessmentId, sid, (s) => {
+        marked = s.status === 'completed';
+        if (!marked) return;
         s.decision = decision || null;
         s.decidedAt = decision ? at : null;
-        changed.push({ id: s.id, decision: s.decision });
-      }
-      return changed;
-    });
+      });
+      if (marked) changed.push({ id: sid, decision: decision || null });
+    })));
+    const order = new Map(sessionIds.map((sid, i) => [sid, i]));
+    return changed.sort((a, b) => order.get(a.id) - order.get(b.id));
   },
 
   async getSession(assessmentId, sessionId) {
-    const assessment = await this.getAssessment(assessmentId);
-    if (!assessment) return null;
-    return (assessment.sessions || []).find(s => s.id === sessionId) || null;
+    if (!assessmentId || !sessionId) return null;
+    const session = await redis.hget(sessionsKey(assessmentId), sessionId);
+    if (session) return session;
+    // Not split yet, or written by an older server: the attempt may still be
+    // inside the assessment record.
+    const doc = await redis.get(assessmentKey(assessmentId));
+    return (doc?.sessions || []).find(s => s.id === sessionId) || null;
+  },
+
+  /** This email's attempt at the assessment, or null if they have not started. */
+  async findSessionByEmail(assessmentId, email) {
+    const target = norm(email);
+    const sid = await redis.hget(attemptsKey(assessmentId), target);
+    if (sid) {
+      const session = await redis.hget(sessionsKey(assessmentId), String(sid));
+      if (session) return session;
+    }
+    const doc = await redis.get(assessmentKey(assessmentId));
+    return (doc?.sessions || []).find(s => norm(s.candidateEmail) === target) || null;
+  },
+
+  /** This email's invitation to the assessment, or null if it was not invited. */
+  async getInvite(assessmentId, email) {
+    const target = norm(email);
+    const invite = await redis.hget(invitesKey(assessmentId), target);
+    if (invite) return invite;
+    const doc = await redis.get(assessmentKey(assessmentId));
+    return (doc?.invites || []).find(i => norm(i.candidateEmail) === target) || null;
+  },
+
+  /**
+   * How many people are invited, started and finished, without reading them.
+   * Takes the record from getAssessment / getAssessmentDoc.
+   */
+  async countsFor(doc) {
+    if (!doc) return { inviteCount: 0, sessionCount: 0, completedCount: 0 };
+    if (!isSplit(doc)) {
+      return {
+        inviteCount: (doc.invites || []).length,
+        sessionCount: (doc.sessions || []).length,
+        completedCount: (doc.sessions || []).filter(x => x.status === 'completed').length,
+      };
+    }
+    const [statuses, inviteCount] = await Promise.all([
+      redis.hgetall(statusKey(doc.id)),
+      redis.hlen(invitesKey(doc.id)),
+    ]);
+    const values = Object.values(statuses || {});
+    return {
+      inviteCount: Number(inviteCount) || 0,
+      sessionCount: values.length,
+      completedCount: values.filter(st => st === 'completed').length,
+    };
+  },
+
+  /** Splits every assessment still stored the old way. Returns how many were split. */
+  async splitAllAssessments() {
+    const ids = await redis.smembers(INDEX_KEY);
+    let split = 0;
+    for (const id of ids) {
+      // eslint-disable-next-line no-await-in-loop
+      const doc = await redis.get(assessmentKey(id));
+      if (doc && (!isSplit(doc) || hasInlineParts(doc))) {
+        // eslint-disable-next-line no-await-in-loop
+        await ensureSplit(id);
+        split += 1;
+      }
+    }
+    return split;
   },
 
   // ── Users ──────────────────────────────────────────────────────────────
@@ -764,18 +1139,39 @@ export const store = {
 
   // ── Invited candidates (pre-session) ───────────────────────────────────
   async addInvite(assessmentId, invite) {
-    return this.updateAssessment(assessmentId, (assessment) => {
-      const invites = assessment.invites || [];
-      const existing = invites.findIndex(i => norm(i.candidateEmail) === norm(invite.candidateEmail));
-      if (existing !== -1) {
-        // Re-inviting refreshes the timestamp rather than duplicating the row.
-        invites[existing] = { ...invites[existing], ...invite };
-      } else {
-        invites.push(invite);
-      }
-      assessment.invites = invites;
-      return invite;
+    const saved = await this.addInvites(assessmentId, [invite]);
+    return saved ? invite : null;
+  },
+
+  /**
+   * Records many invitations in a few writes. Re-inviting an email refreshes
+   * its row rather than adding a second one. Returns the number written, or
+   * null if the assessment is gone.
+   */
+  async addInvites(assessmentId, invites) {
+    if (!(await ensureSplit(assessmentId))) return null;
+    const latest = new Map();
+    for (const inv of invites) {
+      if (inv?.candidateEmail) latest.set(norm(inv.candidateEmail), inv);
+    }
+    await inChunks([...latest], 200, async (batch) => {
+      const existing = await redis.hmget(invitesKey(assessmentId), ...batch.map(([email]) => email));
+      const rows = batch.map(([email, inv], i) => {
+        const before = Array.isArray(existing) ? existing[i] : existing?.[email];
+        return [email, before && typeof before === 'object' ? { ...before, ...inv } : inv];
+      });
+      await redis.hset(invitesKey(assessmentId), Object.fromEntries(rows));
     });
+    return latest.size;
+  },
+
+  /** How many people are invited, without reading the invitations. */
+  async countInvites(assessmentId) {
+    if (!knownSplit.has(assessmentId)) {
+      const doc = await redis.get(assessmentKey(assessmentId));
+      if (doc && !isSplit(doc)) return (doc.invites || []).length;
+    }
+    return redis.hlen(invitesKey(assessmentId));
   },
 
   // ── One-time codes for candidate email verification ────────────────────

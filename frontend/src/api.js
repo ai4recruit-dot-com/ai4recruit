@@ -192,6 +192,12 @@ export const recruiterAPI = {
     api.post(`/recruiter/assessments/drafts/${draftId}/publish`, options || {}).then(r => r.data),
   discardDraft: (draftId) => api.delete(`/recruiter/assessments/drafts/${draftId}`).then(r => r.data),
   getAssessment: (id) => api.get(`/recruiter/assessments/${id}`).then(r => r.data),
+  /** Every attempt, scored, without the answers and proctoring evidence. */
+  getAssessmentList: (id) =>
+    api.get(`/recruiter/assessments/${id}`, { params: { view: 'list' } }).then(r => r.data),
+  /** One attempt in full: answers and proctoring evidence. */
+  getSessionDetail: (id, sessionId) =>
+    api.get(`/recruiter/assessments/${id}/sessions/${sessionId}`).then(r => r.data),
   /** The assessment without its invite and attempt lists - just their counts. */
   getAssessmentSummary: (id) =>
     api.get(`/recruiter/assessments/${id}`, { params: { view: 'summary' } }).then(r => r.data),

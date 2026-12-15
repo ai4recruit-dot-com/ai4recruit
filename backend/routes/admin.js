@@ -344,7 +344,6 @@ router.get('/customers/:email', asyncRoute(async (req, res) => {
     store.getInterviews(email),
   ]);
 
-  const sessions = assessments.flatMap(a => a.sessions || []);
 
   const invoices = await store.getInvoicesFor(email);
   const paidInvoices = invoices.filter(i => i.status === 'paid');
@@ -366,8 +365,8 @@ router.get('/customers/:email', asyncRoute(async (req, res) => {
       assessments: assessments.length,
       interviews: interviews.length,
       // Candidate counts only - never who they were.
-      candidateSessions: sessions.length,
-      completedSessions: sessions.filter(s => s.status === 'completed').length,
+      candidateSessions: assessments.reduce((n, a) => n + (a.sessionCount || 0), 0),
+      completedSessions: assessments.reduce((n, a) => n + (a.completedCount || 0), 0),
       lastAssessmentAt: assessments[0]?.createdAt || null,
       lastInterviewAt: interviews[0]?.createdAt || null,
     },
@@ -377,8 +376,8 @@ router.get('/customers/:email', asyncRoute(async (req, res) => {
       position: a.position,
       createdAt: a.createdAt,
       topicCount: (a.topics || []).length,
-      sessionCount: (a.sessions || []).length,
-      completedCount: (a.sessions || []).filter(s => s.status === 'completed').length,
+      sessionCount: a.sessionCount || 0,
+      completedCount: a.completedCount || 0,
     })),
   });
 }));

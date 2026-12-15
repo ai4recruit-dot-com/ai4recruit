@@ -42,7 +42,9 @@ async function upload(dataUrl, folder, kind) {
 // Webcam snapshots, inside each assessment's sessions.
 for (const key of await keys('assessment:*')) {
   const id = key.slice('assessment:'.length);
-  const doc = await redis.get(key);
+  // assessment:<id>:sessions and the like are read with their assessment.
+  if (id.includes(':')) continue;
+  const doc = await store.getAssessment(id, { invites: false });
   const pending = [];
   for (const s of doc?.sessions || []) {
     for (const snap of s.proctoring?.snapshots || []) {

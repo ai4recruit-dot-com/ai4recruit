@@ -39,8 +39,8 @@ export async function gradeTopicResult(assessmentId, sessionId, topicIndex, { fo
   inFlight.add(key);
 
   try {
-    const assessment = await store.getAssessment(assessmentId);
-    const session = (assessment?.sessions || []).find(s => s.id === sessionId);
+    const assessment = await store.getAssessmentDoc(assessmentId);
+    const session = assessment ? await store.getSession(assessmentId, sessionId) : null;
     const result = (session?.topicResults || []).find(r => r.topicIndex === topicIndex);
     const topic = assessment?.topics?.[topicIndex];
     if (!result || !topic) return { skipped: 'missing' };

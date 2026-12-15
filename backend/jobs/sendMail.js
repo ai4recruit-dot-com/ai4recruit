@@ -21,7 +21,7 @@ export const REPORT_JOB = 'report-batch';
 /* ── Invitations ─────────────────────────────────────────────────────── */
 
 register(INVITE_JOB, async ({ assessmentId, recruiterName, recruiterEmail, rows, period }, ctx) => {
-  const assessment = await store.getAssessment(assessmentId);
+  const assessment = await store.getAssessmentDoc(assessmentId);
   if (!assessment) throw new Error('That assessment no longer exists.');
 
   // Imported here rather than at the top: routes/recruiter.js imports this
@@ -34,14 +34,11 @@ register(INVITE_JOB, async ({ assessmentId, recruiterName, recruiterEmail, rows,
   // The invite record is written before anything is sent. An invitation that
   // was emailed but never recorded would let the same person be invited twice;
   // one recorded but not emailed is visible and fixable.
-  for (const row of rows) {
-    // eslint-disable-next-line no-await-in-loop
-    await store.addInvite(assessmentId, {
-      candidateName: row.name,
-      candidateEmail: row.email,
-      invitedAt,
-    });
-  }
+  await store.addInvites(assessmentId, rows.map(row => ({
+    candidateName: row.name,
+    candidateEmail: row.email,
+    invitedAt,
+  })));
 
   ctx.progress({ total: rows.length, done: 0, sent: 0, failed: 0 });
 
@@ -74,11 +71,12 @@ register(INVITE_JOB, async ({ assessmentId, recruiterName, recruiterEmail, rows,
 /* ── Reports ─────────────────────────────────────────────────────────── */
 
 register(REPORT_JOB, async ({ assessmentId, sessionIds, recruiterEmail, recruiterName }, ctx) => {
-  const assessment = await store.getAssessment(assessmentId);
+  const assessment = await store.getAssessmentDoc(assessmentId);
   if (!assessment) throw new Error('That assessment no longer exists.');
 
-  const chosen = (assessment.sessions || [])
-    .filter(s => s.status === 'completed' && sessionIds.includes(s.id));
+  // Only the attempts asked for are read, not every one on the assessment.
+  const chosen = (await Promise.all([...new Set(sessionIds)].map(sid => store.getSession(assessmentId, sid))))
+    .filter(s => s && s.status === 'completed');
 
   ctx.progress({ total: chosen.length, done: 0, sent: 0, failed: 0 });
 

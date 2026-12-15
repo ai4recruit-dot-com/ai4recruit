@@ -251,8 +251,12 @@ const EVENT_LABELS = {
 
 function proctorSummary(proctoring) {
   const events = proctoring?.events || [];
-  const counts = {};
-  for (const e of events) counts[e.type] = (counts[e.type] || 0) + 1;
+  // The pipeline list sends counts by type; a full attempt sends the events.
+  let counts = proctoring?.eventCounts;
+  if (!counts) {
+    counts = {};
+    for (const e of events) counts[e.type] = (counts[e.type] || 0) + 1;
+  }
   const rows = Object.entries(counts)
     .map(([type, count]) => ({ type, label: EVENT_LABELS[type] || type, count }))
     .sort((a, b) => b.count - a.count);
@@ -260,32 +264,55 @@ function proctorSummary(proctoring) {
     rows,
     total: proctoring?.tabSwitches ?? events.length,
     snaps: proctoring?.snapshots || [],
+    snapCount: proctoring?.snapshotCount ?? (proctoring?.snapshots || []).length,
   };
+}
+
+/**
+ * The pipeline list leaves out each attempt's answers and proctoring
+ * evidence; this loads them for the one candidate being looked at. Returns
+ * null until they arrive.
+ */
+function useFullSession(assessmentId, session) {
+  const [full, setFull] = useState(session.topicResults ? session : null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (session.topicResults) { setFull(session); return undefined; }
+    let live = true;
+    setFailed(false);
+    recruiterAPI.getSessionDetail(assessmentId, session.id)
+      .then((detail) => { if (live) setFull(detail); })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [assessmentId, session]);
+  return { full, failed };
 }
 
 function IntegrityBadge({ proctoring }) {
   if (!proctoring) return null;
-  const { rows, total, snaps } = proctorSummary(proctoring);
-  if (total === 0 && snaps.length === 0) return null;
+  const { rows, total, snapCount } = proctorSummary(proctoring);
+  if (total === 0 && snapCount === 0) return null;
   const tip = [
     ...rows.map(r => `${r.label}: ${r.count}`),
-    `${snaps.length} snapshot(s)`,
+    `${snapCount} snapshot(s)`,
   ].join('\n');
   return (
     <span
       title={tip}
       className={`text-[10px] px-1.5 py-0.5 rounded-full ${total > 0 ? 'bg-amber-100 text-amber-700' : 'bg-ink-100 text-ink-500'}`}
     >
-      {total > 0 ? `⚠ ${total} flag${total !== 1 ? 's' : ''}` : `📷 ${snaps.length}`}
+      {total > 0 ? `⚠ ${total} flag${total !== 1 ? 's' : ''}` : `📷 ${snapCount}`}
     </span>
   );
 }
 
-function ProctoringModal({ session, onClose }) {
-  const { rows, total, snaps } = proctorSummary(session.proctoring);
+function ProctoringModal({ session, assessmentId, onClose }) {
+  const { full } = useFullSession(assessmentId, session);
+  const { rows, total, snapCount } = proctorSummary(session.proctoring);
+  const snaps = full ? proctorSummary(full.proctoring).snaps : [];
   return (
     <Modal title={`Proctoring - ${session.candidateName}`} onClose={onClose}>
-      {total === 0 && snaps.length === 0 ? (
+      {total === 0 && snapCount === 0 ? (
         <p className="text-sm text-ink-500">No integrity flags were recorded for this candidate.</p>
       ) : (
         <div className="space-y-4">
@@ -309,9 +336,9 @@ function ProctoringModal({ session, onClose }) {
             )}
           </div>
 
-          {snaps.length > 0 && (
+          {snapCount > 0 && (
             <div>
-              <p className="text-sm font-semibold text-ink-900 mb-2">Webcam snapshots ({snaps.length})</p>
+              <p className="text-sm font-semibold text-ink-900 mb-2">Webcam snapshots ({snapCount})</p>
               <div className="grid grid-cols-3 gap-2 max-h-72 overflow-y-auto">
                 {snaps.map((s, i) => (
                   <a key={i} href={s.image} target="_blank" rel="noreferrer" title={s.at ? new Date(s.at).toLocaleString() : ''}>
@@ -605,7 +632,9 @@ function QuestionReview({ r, index }) {
 }
 
 // Full, in-depth breakdown of one candidate's attempt.
-function CandidateAnalysisModal({ session, position, assessmentId, onChanged, onClose }) {
+function CandidateAnalysisModal({ session: listed, position, assessmentId, onChanged, onClose }) {
+  const { full, failed } = useFullSession(assessmentId, listed);
+  const session = full || listed;
   const p = headline(session);
   const g = grade(p);
   const weighted = !!session.score?.weighted;
@@ -653,6 +682,10 @@ function CandidateAnalysisModal({ session, position, assessmentId, onChanged, on
           )}
 
           <CompetencyTable score={session.score} />
+
+          {!full && (
+            <p className="text-xs text-ink-400">{failed ? 'The answers could not be loaded. Close and open this again.' : 'Loading answers…'}</p>
+          )}
 
           <div className="rounded-lg border border-ink-200 p-3">
             <p className="text-sm font-semibold text-ink-900 mb-1.5">Integrity</p>
@@ -917,7 +950,7 @@ function CandidateCard({ session, assessmentId, position, onChanged, selected = 
               <OfferModal session={session} assessmentId={assessmentId} position={position} onClose={() => setShowOffer(false)} />
             )}
             {showProctor && (
-              <ProctoringModal session={session} onClose={() => setShowProctor(false)} />
+              <ProctoringModal session={session} assessmentId={assessmentId} onClose={() => setShowProctor(false)} />
             )}
             {showAnalysis && (
               <CandidateAnalysisModal
@@ -935,7 +968,7 @@ function CandidateCard({ session, assessmentId, position, onChanged, selected = 
           <div className="mt-2">
             <span className="text-xs text-yellow-600 font-medium">In progress</span>
             <p className="text-xs text-ink-400 mt-0.5">
-              {session.topicResults.length} topic{session.topicResults.length !== 1 ? 's' : ''} submitted
+              {session.topicsSubmitted ?? (session.topicResults || []).length} topic{(session.topicsSubmitted ?? (session.topicResults || []).length) !== 1 ? 's' : ''} submitted
             </p>
           </div>
         )}
@@ -1002,10 +1035,10 @@ export default function Pipeline() {
   const [deciding, setDeciding] = useState(false);
   const [showNextRound, setShowNextRound] = useState(false);
 
-  const reload = () => recruiterAPI.getAssessment(id).then(setAssessment);
+  const reload = () => recruiterAPI.getAssessmentList(id).then(setAssessment);
 
   useEffect(() => {
-    recruiterAPI.getAssessment(id)
+    recruiterAPI.getAssessmentList(id)
       .then(setAssessment)
       .finally(() => setLoading(false));
   }, [id]);
@@ -1015,7 +1048,7 @@ export default function Pipeline() {
   const marking = (assessment?.sessions || []).some(s => s.score?.gradingPending);
   useEffect(() => {
     if (!marking) return undefined;
-    const t = setInterval(() => { recruiterAPI.getAssessment(id).then(setAssessment).catch(() => {}); }, 6000);
+    const t = setInterval(() => { recruiterAPI.getAssessmentList(id).then(setAssessment).catch(() => {}); }, 6000);
     return () => clearInterval(t);
   }, [marking, id]);
 
@@ -1040,9 +1073,9 @@ export default function Pipeline() {
   }
 
   const sessions = assessment.sessions || [];
-  const invited = (assessment.invites || []).filter(
-    inv => !sessions.some(s => s.candidateEmail?.toLowerCase() === inv.candidateEmail?.toLowerCase())
-  );
+  // A set, not a search per invite: ten thousand of each is otherwise a hundred million comparisons.
+  const startedEmails = new Set(sessions.map(s => s.candidateEmail?.toLowerCase()));
+  const invited = (assessment.invites || []).filter(inv => !startedEmails.has(inv.candidateEmail?.toLowerCase()));
   const inProgress = sessions.filter(s => s.status === 'in-progress');
   const allCompleted = sessions.filter(s => s.status === 'completed');
   const counts = {

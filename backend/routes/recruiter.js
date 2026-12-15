@@ -67,8 +67,8 @@ router.get('/', async (req, res) => {
       topics: a.topics.map(t => ({ name: t.name, timePerQuestion: t.timePerQuestion })),
       createdAt: a.createdAt,
       round: a.round || null,
-      sessionCount: (a.sessions || []).length,
-      completedCount: (a.sessions || []).filter(s => s.status === 'completed').length,
+      sessionCount: a.sessionCount ?? (a.sessions || []).length,
+      completedCount: a.completedCount ?? (a.sessions || []).filter(s => s.status === 'completed').length,
     }));
     res.json(paged ? { ...page, items: rows } : rows);
   } catch (err) {
@@ -1082,7 +1082,7 @@ const normEmail = (value) => String(value || '').trim().toLowerCase();
  */
 async function roundLinkFrom(previousId, recruiterEmail) {
   if (typeof previousId !== 'string' || !previousId) return null;
-  const previous = await store.getAssessment(previousId);
+  const previous = await store.getAssessmentDoc(previousId);
   if (!previous || previous.recruiterId !== recruiterEmail) return null;
   return { number: (previous.round?.number || 1) + 1, previousAssessmentId: previous.id };
 }
@@ -1092,14 +1092,14 @@ async function linkNextRound(previousId, nextId) {
   await store.updateAssessment(previousId, (a) => {
     const list = Array.isArray(a.nextRounds) ? a.nextRounds : [];
     if (!list.includes(nextId)) a.nextRounds = [...list, nextId];
-  });
+  }, { sessions: false, invites: false });
 }
 
 /** The rounds either side of an assessment, named, for its pages. */
 async function roundLinks(assessment, recruiterEmail) {
   const prevId = assessment.round?.previousAssessmentId || null;
   const ids = [prevId, ...(assessment.nextRounds || [])].filter(Boolean);
-  const docs = await Promise.all(ids.map(id => store.getAssessment(id).catch(() => null)));
+  const docs = await Promise.all(ids.map(id => store.getAssessmentDoc(id).catch(() => null)));
   const byId = new Map(docs.filter(d => d && d.recruiterId === recruiterEmail).map(d => [d.id, d]));
   return {
     round: assessment.round
@@ -1484,17 +1484,21 @@ router.post('/draft-from-jd', jdDraftLimiter, async (req, res) => {
 
 router.get('/:id', async (req, res) => {
   try {
-    const assessment = await store.getAssessment(req.params.id);
+    // A page that lists people a page at a time asks for the summary: the
+    // assessment without its invites and attempts, which can run to thousands.
+    const summary = req.query.view === 'summary';
+    // The pipeline asks for the list: every attempt, without the answers and
+    // proctoring evidence, which it loads for one candidate when opened.
+    const list = req.query.view === 'list';
+    const assessment = await store.getAssessment(req.params.id, summary ? { sessions: false, invites: false } : undefined);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
     // Marking that stopped when the server restarted is picked up again here,
     // which is when somebody would notice it had not finished.
-    healPendingGrades(assessment);
+    if (!summary) healPendingGrades(assessment);
     const links = await roundLinks(assessment, req.user.email);
-    // A page that lists people a page at a time asks for the summary: the
-    // assessment without its invites and attempts, which can run to thousands.
-    const summary = req.query.view === 'summary';
+    const counts = await store.countsFor(assessment);
 
     res.json({
       id: assessment.id,
@@ -1540,47 +1544,72 @@ router.get('/:id', async (req, res) => {
                 : undefined,
         setCount: assessment.setCount || t.setCount || 1,
       })),
-      inviteCount: (assessment.invites || []).length,
-      sessionCount: (assessment.sessions || []).length,
-      completedCount: (assessment.sessions || []).filter(s => s.status === 'completed').length,
+      inviteCount: counts.inviteCount,
+      sessionCount: counts.sessionCount,
+      completedCount: counts.completedCount,
       invites: summary ? undefined : assessment.invites || [],
-      sessions: summary ? undefined : (assessment.sessions || []).map(s => ({
-        id: s.id,
-        candidateName: s.candidateName,
-        candidateEmail: s.candidateEmail,
-        status: s.status,
-        startedAt: s.startedAt,
-        completedAt: s.completedAt,
-        topicResults: s.topicResults || [],
-        totalScore: s.totalScore,
-        totalPossible: s.totalPossible,
-        // Per-skill percentages, the weighted score, and whether written
-        // answers are still being marked.
-        score: scoreSummary(assessment, s),
-        // When the report was emailed, so the pipeline can show who has had
-        // theirs and a bulk send does not go out twice by accident.
-        reportSentAt: s.reportSentAt || null,
-        // The recruiter's shortlist mark, and the next round they were sent to.
-        decision: s.decision || null,
-        decidedAt: s.decidedAt || null,
-        advancedTo: s.advancedTo || null,
-        // An attempt the window ended for, rather than one the candidate
-        // finished. The difference matters when reading a partial score.
-        closedByWindow: !!s.closedByWindow,
-        proctoring: s.proctoring
-          ? {
-              tabSwitches: s.proctoring.tabSwitches || 0,
-              eventCount: (s.proctoring.events || []).length,
-              snapshotCount: (s.proctoring.snapshots || []).length,
-              events: s.proctoring.events || [],
-              snapshots: s.proctoring.snapshots || [],
-            }
-          : null,
-      })),
+      sessions: summary ? undefined : (assessment.sessions || []).map(s => sessionView(assessment, s, { list })),
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch assessment' });
+  }
+});
+
+/**
+ * One attempt as the pipeline shows it. With `list`, the answers and the
+ * proctoring evidence are left out and only counted - a drive of thousands
+ * would otherwise send every essay and snapshot to the browser at once.
+ */
+function sessionView(assessment, s, { list = false } = {}) {
+  const events = s.proctoring?.events || [];
+  const snapshots = s.proctoring?.snapshots || [];
+  const eventCounts = {};
+  if (list) for (const e of events) eventCounts[e.type] = (eventCounts[e.type] || 0) + 1;
+  return {
+    id: s.id,
+    candidateName: s.candidateName,
+    candidateEmail: s.candidateEmail,
+    status: s.status,
+    startedAt: s.startedAt,
+    completedAt: s.completedAt,
+    topicResults: list ? undefined : s.topicResults || [],
+    topicsSubmitted: (s.topicResults || []).length,
+    totalScore: s.totalScore,
+    totalPossible: s.totalPossible,
+    // Per-skill percentages, the weighted score, and whether written
+    // answers are still being marked.
+    score: scoreSummary(assessment, s),
+    // When the report was emailed, so the pipeline can show who has had
+    // theirs and a bulk send does not go out twice by accident.
+    reportSentAt: s.reportSentAt || null,
+    // The recruiter's shortlist mark, and the next round they were sent to.
+    decision: s.decision || null,
+    decidedAt: s.decidedAt || null,
+    advancedTo: s.advancedTo || null,
+    // An attempt the window ended for, rather than one the candidate
+    // finished. The difference matters when reading a partial score.
+    closedByWindow: !!s.closedByWindow,
+    proctoring: s.proctoring
+      ? {
+          tabSwitches: s.proctoring.tabSwitches || 0,
+          eventCount: events.length,
+          snapshotCount: snapshots.length,
+          ...(list ? { eventCounts } : { events, snapshots }),
+        }
+      : null,
+  };
+}
+
+/** One attempt in full: its answers and proctoring evidence. */
+router.get('/:id/sessions/:sessionId', async (req, res) => {
+  try {
+    const { assessment, session } = await ownedSession(req, res);
+    if (!session) return;
+    res.json(sessionView(assessment, session));
+  } catch (err) {
+    console.error('[session detail]', err);
+    res.status(500).json({ error: 'Could not load that candidate.' });
   }
 });
 
@@ -1591,8 +1620,8 @@ router.get('/:id', async (req, res) => {
  * The paging rules themselves are in shared/paging.js.
  */
 
-async function ownedAssessment(req, res) {
-  const assessment = await store.getAssessment(req.params.id);
+async function ownedAssessment(req, res, parts) {
+  const assessment = await store.getAssessment(req.params.id, parts);
   if (!assessment) {
     res.status(404).json({ error: 'Assessment not found' });
     return null;
@@ -1607,7 +1636,7 @@ async function ownedAssessment(req, res) {
 /** Invited candidates, newest first. ?q= searches name and email. */
 router.get('/:id/invites', async (req, res) => {
   try {
-    const assessment = await ownedAssessment(req, res);
+    const assessment = await ownedAssessment(req, res, { sessions: false });
     if (!assessment) return;
     const keep = textFilter(req.query.q);
     const list = (assessment.invites || []).filter(i => keep(i.candidateName, i.candidateEmail)).reverse();
@@ -1625,7 +1654,7 @@ router.get('/:id/invites', async (req, res) => {
 /** Every invited email and nothing else - what a spreadsheet upload checks for repeats. */
 router.get('/:id/invites/emails', async (req, res) => {
   try {
-    const assessment = await ownedAssessment(req, res);
+    const assessment = await ownedAssessment(req, res, { sessions: false });
     if (!assessment) return;
     res.json({ emails: (assessment.invites || []).map(i => i.candidateEmail) });
   } catch (err) {
@@ -1637,7 +1666,7 @@ router.get('/:id/invites/emails', async (req, res) => {
 /** Attempts with their scores, latest first, without proctoring data. ?q= searches name and email. */
 router.get('/:id/results', async (req, res) => {
   try {
-    const assessment = await ownedAssessment(req, res);
+    const assessment = await ownedAssessment(req, res, { invites: false });
     if (!assessment) return;
     const keep = textFilter(req.query.q);
     const at = (s) => String(s.completedAt || s.startedAt || '');
@@ -1847,7 +1876,7 @@ router.post('/:id/rounds/advance', async (req, res) => {
     if (typeof targetAssessmentId !== 'string' || !targetAssessmentId || targetAssessmentId === source.id) {
       return res.status(400).json({ error: 'Pick a different assessment for the next round.' });
     }
-    const target = await store.getAssessment(targetAssessmentId);
+    const target = await store.getAssessment(targetAssessmentId, { sessions: false });
     // Another recruiter's assessment is reported as missing, not forbidden.
     if (!target || target.recruiterId !== req.user.email) {
       return res.status(404).json({ error: 'That assessment was not found.' });
@@ -1865,7 +1894,7 @@ router.post('/:id/rounds/advance', async (req, res) => {
     const round = target.round || { number: (source.round?.number || 1) + 1, previousAssessmentId: source.id };
     const stampLinks = async (emails) => {
       if (!target.round) {
-        await store.updateAssessment(target.id, (a) => { if (!a.round) a.round = round; });
+        await store.updateAssessment(target.id, (a) => { if (!a.round) a.round = round; }, { sessions: false, invites: false });
       }
       await linkNextRound(source.id, target.id);
       const at = new Date().toISOString();
@@ -1875,7 +1904,7 @@ router.post('/:id/rounds/advance', async (req, res) => {
             s.advancedTo = { assessmentId: target.id, at };
           }
         }
-      });
+      }, { invites: false });
     };
 
     const rows = picked.map(s => ({ name: s.candidateName || s.candidateEmail, email: s.candidateEmail }));
@@ -1903,10 +1932,10 @@ router.post('/:id/rounds/advance', async (req, res) => {
 /* ── Marked answers: photos, re-marking and the recruiter's own marks ─── */
 
 async function ownedSession(req, res) {
-  const assessment = await store.getAssessment(req.params.id);
+  const assessment = await store.getAssessmentDoc(req.params.id);
   if (!assessment) { res.status(404).json({ error: 'Assessment not found' }); return {}; }
   if (assessment.recruiterId !== req.user.email) { res.status(403).json({ error: 'Forbidden' }); return {}; }
-  const session = (assessment.sessions || []).find(s => s.id === req.params.sessionId);
+  const session = await store.getSession(assessment.id, req.params.sessionId);
   if (!session) { res.status(404).json({ error: 'Session not found' }); return {}; }
   return { assessment, session };
 }
@@ -2011,9 +2040,11 @@ router.post('/:id/topics', async (req, res) => {
       provider: hasMcq(topics) ? await resolveProvider(req.body.aiProvider || assessment.aiProvider) : null,
     });
 
-    assessment.topics.push(...newTopics);
-    await store.saveAssessment(assessment);
-    res.json({ message: 'Topics added successfully', topicCount: assessment.topics.length });
+    const saved = await store.updateAssessment(assessment.id, (a) => {
+      a.topics.push(...newTopics);
+      return { topicCount: a.topics.length };
+    }, { sessions: false, invites: false });
+    res.json({ message: 'Topics added successfully', topicCount: saved?.topicCount ?? assessment.topics.length + newTopics.length });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to add topics' });
@@ -2022,7 +2053,7 @@ router.post('/:id/topics', async (req, res) => {
 
 router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
   try {
-    const assessment = await store.getAssessment(req.params.id);
+    const assessment = await store.getAssessmentDoc(req.params.id);
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
@@ -2063,7 +2094,7 @@ router.post('/:id/invite', enforceCandidateQuota, async (req, res) => {
  */
 router.post('/:id/invite/bulk', requireFeature('bulk-invite'), async (req, res) => {
   try {
-    const assessment = await store.getAssessment(req.params.id);
+    const assessment = await store.getAssessment(req.params.id, { sessions: false });
     if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
@@ -2218,7 +2249,7 @@ router.patch('/:id/schedule', requireFeature('timed-window'), async (req, res) =
     }
 
     assessment.window = schedule;
-    await store.saveAssessment(assessment);
+    await store.updateAssessment(assessment.id, (a) => { a.window = schedule; }, { sessions: false, invites: false });
 
     res.json({ window: windowState(assessment), message: schedule ? 'Window saved.' : 'Window removed.' });
   } catch (err) {
