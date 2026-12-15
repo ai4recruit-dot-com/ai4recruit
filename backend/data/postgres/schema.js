@@ -214,6 +214,14 @@ begin
       and (expires_at is null or expires_at > clock_timestamp());
     return to_jsonb(case when found then 1 else 0 end);
 
+  -- Not a Redis command: sets a hash field only while it still holds the
+  -- expected value (compare-and-set), so a bulk edit never overwrites a
+  -- change somebody else made after it read. Returns 1 when written.
+  when 'HCAS' then
+    if not _typed(k, 'hash') then return to_jsonb(0); end if;
+    update kv_hash set val = a[5] where key = k and field = a[3] and val = a[4];
+    return to_jsonb(case when found then 1 else 0 end);
+
   when 'EXISTS' then
     select count(*) into cnt
     from unnest(a[2:n]) u(x) join kv_keys kk on kk.key = u.x

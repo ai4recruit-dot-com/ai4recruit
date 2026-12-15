@@ -986,7 +986,7 @@ export default function Pipeline() {
   const { id } = useParams();
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [sort, setSort] = useState('date');
+  const [sort, setSort] = useState('score');
   const [showKey, setShowKey] = useState(false);
   const [showSend, setShowSend] = useState(false);
   const { has } = usePlanFeatures();
@@ -1143,8 +1143,8 @@ export default function Pipeline() {
               onChange={e => setSort(e.target.value)}
               className="w-auto py-1.5 text-xs"
             >
-              <option value="date">Latest first</option>
               <option value="score">Highest score</option>
+              <option value="date">Latest first</option>
             </Select>
           </label>
         </div>

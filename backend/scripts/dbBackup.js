@@ -28,6 +28,18 @@ export const backupSource = () => (process.env.DATABASE_URL
   ? `postgres:${process.env.DATABASE_SCHEMA || 'app'}`
   : process.env.UPSTASH_REDIS_REST_URL);
 
+/**
+ * A hash as { field: value }. Raw HGETALL replies are a flat
+ * [field, value, field, value] list; backups taken before this fix stored that
+ * list as it was, so restore and migrate read both shapes through here.
+ */
+export function hashFromReply(value) {
+  if (!Array.isArray(value)) return value || {};
+  const out = {};
+  for (let i = 0; i + 1 < value.length; i += 2) out[String(value[i])] = value[i + 1];
+  return out;
+}
+
 export function rawRedis() {
   if (process.env.DATABASE_URL) {
     const client = new Redis(createPostgresRequester({
@@ -64,7 +76,8 @@ async function dumpKey(redis, key) {
   switch (type) {
     case 'string': value = await redis.get(key); break;
     case 'set':    value = await redis.smembers(key); break;
-    case 'hash':   value = await redis.hgetall(key); break;
+    // Read raw, HGETALL comes back as a flat [field, value, ...] list.
+    case 'hash':   value = hashFromReply(await redis.hgetall(key)); break;
     case 'list':   value = await redis.lrange(key, 0, -1); break;
     case 'zset':   value = await redis.zrange(key, 0, -1, { withScores: true }); break;
     default:       value = null;

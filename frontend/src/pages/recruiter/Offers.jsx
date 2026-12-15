@@ -9,6 +9,7 @@ import {
   CopyIcon, FileTextIcon,
 } from '../../components/ui/index.jsx';
 import { usePagedList } from '../../lib/usePagedList.js';
+import { publicLink } from '../../lib/seo.js';
 
 // offerAPI.list() already existed on the backend with nothing rendering it, so
 // offers were write-only: you could send one and never see it again.
@@ -29,7 +30,7 @@ function OfferRow({ offer }) {
   const toast = useToast();
   const [downloading, setDownloading] = useState(false);
   const status = STATUS[offer.status] || STATUS.sent;
-  const link = `${window.location.origin}/offer/${offer.id}`;
+  const link = publicLink(`/offer/${offer.id}`);
 
   async function copyLink() {
     try {

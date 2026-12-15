@@ -25,6 +25,23 @@ export function siteOrigin() {
   return (configured || window.location.origin).replace(/\/$/, '');
 }
 
+/**
+ * Where people outside the app open it: links copied for candidates and
+ * applicants. The product lives at www.ai4sees.com/ai4recruit (this app runs
+ * in a frame there), so links must point there rather than at the frame's
+ * own host. VITE_SITE_URL overrides it; local development keeps localhost.
+ */
+export const PUBLIC_APP_URL = 'https://www.ai4sees.com/ai4recruit';
+
+export function publicLink(pathname = '') {
+  if (typeof window === 'undefined') return `${PUBLIC_APP_URL}${pathname}`;
+  const configured = import.meta.env.VITE_SITE_URL;
+  const { hostname, origin } = window.location;
+  const local = hostname === 'localhost' || hostname === '127.0.0.1';
+  const base = (configured || (local ? origin : PUBLIC_APP_URL)).replace(/\/$/, '');
+  return `${base}${pathname}`;
+}
+
 export function absoluteUrl(pathname) {
   const origin = siteOrigin();
   if (!pathname) return origin;

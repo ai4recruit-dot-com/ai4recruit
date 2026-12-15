@@ -8,7 +8,7 @@
  * what it would do.
  */
 import fs from 'fs';
-import { rawRedis } from './dbBackup.js';
+import { rawRedis, hashFromReply } from './dbBackup.js';
 
 const file = process.argv[2];
 const confirm = process.argv.includes('--yes');
@@ -25,7 +25,7 @@ for (const { key, type, ttlMs, value } of entries) {
   await redis.del(key);
   if (type === 'string') await redis.set(key, value);
   else if (type === 'set' && value.length) await redis.sadd(key, ...value);
-  else if (type === 'hash' && Object.keys(value).length) await redis.hset(key, value);
+  else if (type === 'hash' && Object.keys(hashFromReply(value)).length) await redis.hset(key, hashFromReply(value));
   else if (type === 'list' && value.length) await redis.rpush(key, ...value);
   else if (type === 'zset') {
     for (let i = 0; i < value.length; i += 2) await redis.zadd(key, { score: Number(value[i + 1]), member: value[i] });

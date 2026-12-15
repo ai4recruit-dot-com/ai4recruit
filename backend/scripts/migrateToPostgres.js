@@ -20,6 +20,7 @@ import pg from 'pg';
 import { Redis } from '@upstash/redis';
 import { poolConfig } from '../data/postgres/client.js';
 import { schemaSql } from '../data/postgres/schema.js';
+import { hashFromReply } from './dbBackup.js';
 
 const DEFAULT_BACKUP_DIR = process.env.BACKUP_DIR || 'C:\\Developing\\ai4sees\\backup\\ai4recruit-DB';
 const args = process.argv.slice(2);
@@ -61,7 +62,7 @@ async function readUpstash() {
     let value = null;
     if (type === 'string') value = await patient(() => redis.get(key), `get ${key}`);
     else if (type === 'set') value = await patient(() => redis.smembers(key), `smembers ${key}`);
-    else if (type === 'hash') value = await patient(() => redis.hgetall(key), `hgetall ${key}`);
+    else if (type === 'hash') value = hashFromReply(await patient(() => redis.hgetall(key), `hgetall ${key}`));
     else if (type === 'list') value = await patient(() => redis.lrange(key, 0, -1), `lrange ${key}`);
     else if (type === 'none') continue; // expired while we were reading
     else throw new Error(`Key ${key} has type ${type}, which the app does not use and this script does not copy.`);
@@ -78,7 +79,8 @@ async function readUpstash() {
 
 function readBackup(file) {
   const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const entries = doc.entries || [];
+  // Older backups stored a hash as the raw [field, value, ...] reply.
+  const entries = (doc.entries || []).map(e => (e.type === 'hash' ? { ...e, value: hashFromReply(e.value) } : e));
   console.log(`Read ${entries.length} keys from ${file} (taken ${doc.createdAt})`);
   return entries;
 }

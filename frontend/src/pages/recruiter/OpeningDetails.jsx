@@ -8,6 +8,7 @@ import { usePagedList } from '../../lib/usePagedList.js';
 import AppShell, { PageBack } from '../../components/recruiter/AppShell.jsx';
 import ResumeUpload, { SOURCE_LABELS } from '../../components/recruiter/ResumeUpload.jsx';
 import ApplicantDetail, { VerdictBadge } from '../../components/recruiter/ApplicantDetail.jsx';
+import { publicLink } from '../../lib/seo.js';
 import {
   Alert, Badge, Button, LoadingScreen, Meter, Modal, Pagination, Tabs,
   CopyIcon, CheckIcon, UsersIcon, ArrowRightIcon,
@@ -499,7 +500,7 @@ function Requirements({ opening, onSaved, screened, onRescore, readOnly }) {
 
 function ApplyLinks({ opening, counts }) {
   const [copied, setCopied] = useState('');
-  const base = `${window.location.origin}/apply/${opening.id}`;
+  const base = publicLink(`/apply/${opening.id}`);
   const linkFor = s => `${base}?src=${s}`;
 
   function copy(s) {
