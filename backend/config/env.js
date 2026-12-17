@@ -205,6 +205,17 @@ export const env = {
   supportQueryTtlDays: Number(process.env.SUPPORT_QUERY_TTL_DAYS) || 90,
   supportInboxEmail: process.env.SUPPORT_INBOX_EMAIL || process.env.SUPPORT_EMAIL || '',
 
+  // ── Personal data (DPDP Act) ───────────────────────────────────────────
+  // Where privacy requests and grievances are answered from, as published on
+  // the privacy notice.
+  privacyContactEmail: process.env.PRIVACY_CONTACT_EMAIL || 'ai4recruit@ai4sees.com',
+  // Retention, in days. 0 (the default) keeps data until it is deleted by
+  // hand. CANDIDATE_RETENTION_DAYS erases an assessment attempt (and a job
+  // application) that long after it ended; PROCTORING_RETENTION_DAYS deletes
+  // only the webcam snapshots and activity events, keeping the score.
+  candidateRetentionDays: Math.max(0, Number(process.env.CANDIDATE_RETENTION_DAYS) || 0),
+  proctoringRetentionDays: Math.max(0, Number(process.env.PROCTORING_RETENTION_DAYS) || 0),
+
   // ── Store-review test accounts ─────────────────────────────────────────
   // Google and Apple both review a build by actually using it, and both need
   // to get past a login they have no inbox for. A reviewer cannot receive the

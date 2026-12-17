@@ -48,6 +48,7 @@ const ADMINS_INDEX = 'admins_index';
 const INVOICES_INDEX = 'invoices_index';
 // Queries left with the support widget, including from people who cannot sign in.
 const SUPPORT_INDEX = 'support_index';
+const PRIVACY_INDEX = 'privacy_requests_index';
 
 const norm = (email) => String(email || '').trim().toLowerCase();
 
@@ -1617,6 +1618,152 @@ export const store = {
       await redis.set(key, query, ttl > 0 ? { ex: ttl } : undefined);
       return query;
     });
+  },
+
+  async deleteSupportQuery(id) {
+    await redis.del(`support:${id}`);
+    await redis.srem(SUPPORT_INDEX, id);
+  },
+
+  // ── Personal data requests (DPDP Act s.11-14) ──────────────────────────
+  //
+  // Access, correction, erasure, consent withdrawal, nomination and
+  // grievances, as sent through the public request form. Kept without an
+  // expiry: the record of how a request was handled is itself the evidence.
+
+  async savePrivacyRequest(request) {
+    await redis.set(`privacy-request:${request.id}`, request);
+    await redis.sadd(PRIVACY_INDEX, request.id);
+    return request;
+  },
+
+  async getPrivacyRequest(id) {
+    if (!id) return null;
+    return redis.get(`privacy-request:${id}`);
+  },
+
+  async listPrivacyRequests() {
+    const ids = await redis.smembers(PRIVACY_INDEX);
+    if (!ids.length) return [];
+    const docs = await readMany(ids.map(id => `privacy-request:${id}`));
+    return docs.filter(Boolean).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  async updatePrivacyRequest(id, updater) {
+    return withLock(`privacy-request:${id}`, async () => {
+      const key = `privacy-request:${id}`;
+      const request = await redis.get(key);
+      if (!request) return null;
+      updater(request);
+      await redis.set(key, request);
+      return request;
+    });
+  },
+
+  /** Every assessment id on the platform. */
+  async listAssessmentIds() {
+    return redis.smembers(INDEX_KEY);
+  },
+
+  /**
+   * Where one email appears across all assessments: its attempts and its
+   * invitation, with the assessment's position and owner. Reads two hash
+   * fields per assessment, never the attempts of anyone else.
+   */
+  async findEmailInAssessments(email) {
+    const target = norm(email);
+    const ids = await redis.smembers(INDEX_KEY);
+    const found = [];
+    await inChunks(ids, 200, async (batch) => {
+      const docs = await readMany(batch.map(id => assessmentKey(id)));
+      await Promise.all(batch.map(async (id, i) => {
+        const doc = docs[i];
+        if (!doc) return;
+        let sessions = [];
+        let invited = false;
+        if (isSplit(doc)) {
+          const [sid, invite] = await Promise.all([
+            redis.hget(attemptsKey(id), target),
+            redis.hget(invitesKey(id), target),
+          ]);
+          invited = !!invite;
+          if (doc.unlimitedAttempts) {
+            sessions = Object.values(await redis.hgetall(sessionsKey(id)) || {})
+              .filter(s => norm(s?.candidateEmail) === target);
+          } else if (sid) {
+            const s = await redis.hget(sessionsKey(id), String(sid));
+            if (s) sessions = [s];
+          }
+        }
+        // Inline arrays: a record not split yet, or a stray from an older server.
+        for (const s of doc.sessions || []) {
+          if (norm(s?.candidateEmail) === target && !sessions.some(x => x.id === s.id)) sessions.push(s);
+        }
+        if ((doc.invites || []).some(x => norm(x?.candidateEmail) === target)) invited = true;
+        if (!sessions.length && !invited) return;
+        found.push({
+          assessmentId: id,
+          position: doc.position || '',
+          companyName: doc.companyName || '',
+          recruiterId: doc.recruiterId || '',
+          invited,
+          sessions,
+        });
+      }));
+    });
+    return found;
+  },
+
+  /**
+   * Removes one person from an assessment: their attempts and invitation.
+   * Returns the attempts removed, so their images can be deleted too.
+   */
+  async removeEmailFromAssessment(assessmentId, email) {
+    const target = norm(email);
+    if (!(await ensureSplit(assessmentId))) return [];
+    const doc = await redis.get(assessmentKey(assessmentId));
+    const all = Object.values(await redis.hgetall(sessionsKey(assessmentId)) || {});
+    const removed = all.filter(s => norm(s?.candidateEmail) === target);
+    const ids = removed.map(s => s.id);
+    await Promise.all([
+      ids.length ? redis.hdel(sessionsKey(assessmentId), ...ids) : null,
+      ids.length ? redis.hdel(statusKey(assessmentId), ...ids) : null,
+      redis.hdel(attemptsKey(assessmentId), target),
+      redis.hdel(invitesKey(assessmentId), target),
+      redis.del(`otp:${assessmentId}:${target}`, `verified:${assessmentId}:${target}`),
+    ]);
+    if (doc && hasInlineParts(doc)) {
+      // A stray written inline by an older server would bring them back.
+      await withLock(assessmentKey(assessmentId), async () => {
+        const fresh = await redis.get(assessmentKey(assessmentId));
+        if (!fresh) return;
+        if (Array.isArray(fresh.sessions)) fresh.sessions = fresh.sessions.filter(s => norm(s?.candidateEmail) !== target);
+        if (Array.isArray(fresh.invites)) fresh.invites = fresh.invites.filter(x => norm(x?.candidateEmail) !== target);
+        await redis.set(assessmentKey(assessmentId), fresh);
+      });
+      forgetDoc(assessmentId);
+    }
+    return removed;
+  },
+
+  /** Removes one attempt, e.g. when its retention period has passed. */
+  async removeSession(assessmentId, session) {
+    if (!(await ensureSplit(assessmentId))) return;
+    const email = norm(session.candidateEmail);
+    const claim = email ? await redis.hget(attemptsKey(assessmentId), email) : null;
+    await Promise.all([
+      redis.hdel(sessionsKey(assessmentId), session.id),
+      redis.hdel(statusKey(assessmentId), session.id),
+      // The email's attempt claim goes only if it points at this attempt.
+      String(claim) === session.id ? redis.hdel(attemptsKey(assessmentId), email) : null,
+    ]);
+  },
+
+  async deleteAnswerImageRecord(assessmentId, imageId) {
+    const key = `answer-image:${assessmentId}:${imageId}`;
+    const record = await redis.get(key);
+    await redis.del(key);
+    return record;
   },
 
   // ── Health ─────────────────────────────────────────────────────────────

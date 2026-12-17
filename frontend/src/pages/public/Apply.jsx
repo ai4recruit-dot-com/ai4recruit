@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { applyAPI, errorMessage } from '../../api.js';
 import { useSeo } from '../../lib/seo.js';
 import { extractPdfText, extractDocxText } from '../../lib/readDocument.js';
@@ -135,7 +135,9 @@ export default function Apply() {
                   <input type="checkbox" className="mt-1" checked={consent} onChange={e => setConsent(e.target.checked)} />
                   <span>
                     I agree that {job.company || 'this company'} may store my resume and have it screened, including by AI,
-                    to assess my application for this job. I can ask for it to be deleted at any time.
+                    to assess my application for this job. I can ask for it to be deleted at any time through the{' '}
+                    <Link to="/privacy/request" target="_blank" className="font-medium text-cobalt-700 hover:underline">request form</Link>.
+                    See the <Link to="/privacy" target="_blank" className="font-medium text-cobalt-700 hover:underline">privacy notice</Link>.
                   </span>
                 </label>
                 {error && <p className="text-sm text-fail-600">{error}</p>}

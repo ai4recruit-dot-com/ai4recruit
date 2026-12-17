@@ -394,6 +394,12 @@ export const supportAPI = {
     api.get(`/support/queries/${encodeURIComponent(id)}`, { params: { email } }).then(r => r.data),
 };
 
+// ── Personal data requests (public - the email is proved with a code) ──
+export const privacyAPI = {
+  requestCode: (email) => api.post('/privacy/otp', { email }).then(r => r.data),
+  submit: (payload) => api.post('/privacy/requests', payload).then(r => r.data),
+};
+
 // ── Mobile deep links ───────────────────────────────────────────────────
 // The package name, bundle id and scheme come from the server's environment
 // rather than this bundle, so a renamed app never needs a frontend rebuild.
@@ -506,6 +512,16 @@ export const adminAPI = {
     api.patch(`/admin/support/queries/${encodeURIComponent(id)}`, patch, adminConfig()).then(r => r.data),
   replyToSupportQuery: (id, body) =>
     api.post(`/admin/support/queries/${encodeURIComponent(id)}/reply`, { body }, adminConfig()).then(r => r.data),
+
+  privacyRequests: () => api.get('/admin/privacy/requests', adminConfig()).then(r => r.data),
+  privacyRequest: (id) =>
+    api.get(`/admin/privacy/requests/${encodeURIComponent(id)}`, adminConfig()).then(r => r.data),
+  updatePrivacyRequest: (id, patch) =>
+    api.patch(`/admin/privacy/requests/${encodeURIComponent(id)}`, patch, adminConfig()).then(r => r.data),
+  erasePrivacyData: (id) =>
+    api.post(`/admin/privacy/requests/${encodeURIComponent(id)}/erase`, {}, adminConfig()).then(r => r.data),
+  sendPrivacySummary: (id) =>
+    api.post(`/admin/privacy/requests/${encodeURIComponent(id)}/send-summary`, {}, adminConfig()).then(r => r.data),
 };
 
 // ── Interviews ──────────────────────────────────────────────────────────
@@ -528,8 +544,8 @@ export const candidateAPI = {
     api.post(`/assess/${id}/otp/verify`, { candidateEmail, code }).then(r => r.data),
 
   /** Persists the returned session token so later calls are authenticated. */
-  startSession: async (id, candidateEmail) => {
-    const data = await api.post(`/assess/${id}/sessions`, { candidateEmail }).then(r => r.data);
+  startSession: async (id, candidateEmail, consent) => {
+    const data = await api.post(`/assess/${id}/sessions`, { candidateEmail, consent }).then(r => r.data);
     if (data.token) saveCandidateAuth(id, data.token, data.sessionId);
     return data;
   },

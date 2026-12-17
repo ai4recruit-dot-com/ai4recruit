@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useSeo } from '../../lib/seo.js';
 import { candidateAPI } from '../../api.js';
 import EnvironmentCheck from '../../components/candidate/EnvironmentCheck.jsx';
+import PrivacyNotice from '../../components/candidate/PrivacyNotice.jsx';
+import { CANDIDATE_NOTICE_VERSION } from '../../lib/privacy.js';
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -130,6 +132,8 @@ export default function CandidateHome() {
   // Flow: 'instructions' -> 'details' -> 'otp' -> 'consent'
   const [step, setStep] = useState('instructions');
   const [agreed, setAgreed] = useState(false);
+  const [privacyAgreed, setPrivacyAgreed] = useState(false);
+  const [adult, setAdult] = useState(false);
   const [agreeError, setAgreeError] = useState(false);
   const [otp, setOtp] = useState('');
   const [otpMsg, setOtpMsg] = useState('');
@@ -149,7 +153,7 @@ export default function CandidateHome() {
   }, [id]);
 
   function handleAgreeContinue() {
-    if (!agreed) {
+    if (!agreed || !privacyAgreed || !adult) {
       setAgreeError(true); // shows the modal popup
       return;
     }
@@ -204,7 +208,9 @@ export default function CandidateHome() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const data = await candidateAPI.startSession(id, email.trim());
+      const data = await candidateAPI.startSession(id, email.trim(), {
+        agreed: privacyAgreed, adult, notice: CANDIDATE_NOTICE_VERSION,
+      });
       sessionStorage.setItem(`session_${id}`, data.sessionId);
       sessionStorage.setItem(`assessment_${id}`, JSON.stringify(assessment));
       // The environment check's camera and mic are released when it unmounts
@@ -481,6 +487,40 @@ export default function CandidateHome() {
                 </span>
               </label>
 
+              <PrivacyNotice
+                companyName={assessment?.companyName}
+                role={s.role}
+                cameraOn={s.cameraOn}
+                aiMarked={s.hasOpen || s.hasCode}
+              />
+
+              <label className="flex cursor-pointer select-none items-start gap-3 rounded-lg border border-ink-200 p-3.5 transition-colors hover:border-ink-300 hover:bg-ink-50/60">
+                <input
+                  type="checkbox"
+                  checked={privacyAgreed}
+                  onChange={e => { setPrivacyAgreed(e.target.checked); if (e.target.checked) setAgreeError(false); }}
+                  className="mt-0.5 h-4 w-4 flex-shrink-0 accent-cobalt-600"
+                />
+                <span className="text-sm text-ink-700">
+                  I have read how my data is used and I agree to it being processed for this assessment as described.
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer select-none items-start gap-3 rounded-lg border border-ink-200 p-3.5 transition-colors hover:border-ink-300 hover:bg-ink-50/60">
+                <input
+                  type="checkbox"
+                  checked={adult}
+                  onChange={e => { setAdult(e.target.checked); if (e.target.checked) setAgreeError(false); }}
+                  className="mt-0.5 h-4 w-4 flex-shrink-0 accent-cobalt-600"
+                />
+                <span className="text-sm text-ink-700">
+                  I am 18 or older.
+                  <span className="block text-ink-500">
+                    Under 18? Do not start. Contact the recruiter: a parent or guardian has to agree first.
+                  </span>
+                </span>
+              </label>
+
               <button type="button" onClick={handleAgreeContinue} className="btn-primary btn-lg w-full">
                 Agree &amp; continue
                 <ArrowRightIcon />
@@ -491,7 +531,7 @@ export default function CandidateHome() {
           {/* Popup shown if the candidate tries to continue without agreeing */}
           {agreeError && (
             <Modal
-              title="Please confirm you've read the instructions"
+              title="Please tick all three boxes"
               size="sm"
               onClose={() => setAgreeError(false)}
               footer={
@@ -501,7 +541,7 @@ export default function CandidateHome() {
               }
             >
               <p className="text-sm text-ink-600">
-                Tick the confirmation box below the instructions before starting.
+                Confirm you have read the instructions and how your data is used, and that you are 18 or older.
                 {assessment?.unlimitedAttempts
                   ? ' This is a demo assessment, so you can retake it whenever you want.'
                   : " This assessment can only be attempted once, so it matters that you've read them."}

@@ -260,16 +260,44 @@ export function assessmentCases({ store, db }) {
         const stranger = 'stranger@example.com';
         const otp = await callChain(
           chainOf(candidate, 'post', '/:id/otp/request'),
-          makeReq({ params: { id }, body: { candidateEmail: stranger } }),
+          makeReq({ params: { id }, body: { candidateEmail: stranger, consent: { agreed: true, adult: true } } }),
         );
         const session = await callChain(
           chainOf(candidate, 'post', '/:id/sessions'),
-          makeReq({ params: { id }, body: { candidateEmail: stranger } }),
+          makeReq({ params: { id }, body: { candidateEmail: stranger, consent: { agreed: true, adult: true } } }),
         );
 
         return {
           pass: otp.status === 403 && session.status === 403,
           detail: `otp ${otp.status}, start-session ${session.status}`,
+        };
+      },
+    },
+
+    {
+      id: 'TC-021b',
+      module: 'Candidate Flow',
+      description: 'An attempt cannot start without the privacy consent and the 18+ confirmation',
+      steps: '1. Start a session with no consent\n2. With consent but not confirming 18+',
+      expected: 'Both refused with needsConsent (DPDP Act s.6 and s.9).',
+      priority: 'High',
+      type: 'Compliance',
+      comments: 'backend/routes/candidate.js - POST /:id/sessions checks consent.agreed and consent.adult.',
+      async run() {
+        const candidate = (await import('../../routes/candidate.js')).default;
+        const id = `a-consent-${Date.now()}`;
+        const email = 'consent@example.com';
+        db.assessments.set(id, {
+          id, recruiterId: 'r@x.com', position: 'Dev', expiresAt: null,
+          topics: [{ name: 'T', type: 'mcq', timePerQuestion: 60, questionSets: [[]], setCount: 1 }],
+          sessions: [], invites: [{ candidateEmail: email }],
+        });
+        const start = (body) => callChain(chainOf(candidate, 'post', '/:id/sessions'), makeReq({ params: { id }, body }));
+        const none = await start({ candidateEmail: email });
+        const minor = await start({ candidateEmail: email, consent: { agreed: true, adult: false } });
+        return {
+          pass: none.status === 400 && none.body?.needsConsent === true && minor.status === 400 && minor.body?.needsConsent === true,
+          detail: `no consent ${none.status}, under 18 ${minor.status}`,
         };
       },
     },
@@ -302,7 +330,7 @@ export function assessmentCases({ store, db }) {
 
         const again = await callChain(
           chainOf(candidate, 'post', '/:id/sessions'),
-          makeReq({ params: { id }, body: { candidateEmail: email } }),
+          makeReq({ params: { id }, body: { candidateEmail: email, consent: { agreed: true, adult: true } } }),
         );
 
         return {
@@ -364,7 +392,7 @@ export function assessmentCases({ store, db }) {
         const read = await callChain(chainOf(candidate, 'get', '/:id'), makeReq({ params: { id } }));
         const start = await callChain(
           chainOf(candidate, 'post', '/:id/sessions'),
-          makeReq({ params: { id }, body: { candidateEmail: email } }),
+          makeReq({ params: { id }, body: { candidateEmail: email, consent: { agreed: true, adult: true } } }),
         );
 
         const bothRefuse = read.status >= 400 && start.status >= 400;

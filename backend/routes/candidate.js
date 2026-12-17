@@ -190,9 +190,13 @@ router.get('/:id', async (req, res) => {
       return res.status(410).json({ error: 'This assessment link has expired' });
     }
 
+    // The hiring company is the Data Fiduciary the privacy notice names.
+    const owner = assessment.recruiterId ? await store.getUser(assessment.recruiterId).catch(() => null) : null;
+
     res.json({
       id: assessment.id,
       position: assessment.position,
+      companyName: owner?.companyName || null,
       expiresAt: assessment.expiresAt || null,
       // The scheduled sitting, when there is one. Returned even before it
       // opens and after it closes: the start screen needs to say "opens at
@@ -381,6 +385,17 @@ router.post('/:id/sessions', async (req, res) => {
     }
     const email = String(candidateEmail).trim().toLowerCase();
 
+    // DPDP Act s.6: the candidate agrees to the privacy notice and confirms
+    // they are 18 or over (a child's data needs a parent's consent, and a
+    // child may not be monitored - s.9). Kept on the attempt as the record.
+    const consent = req.body.consent;
+    if (!consent || consent.agreed !== true || consent.adult !== true) {
+      return res.status(400).json({
+        error: 'Agree to the privacy notice and confirm you are 18 or older to start. If you do not see it, reload the page.',
+        needsConsent: true,
+      });
+    }
+
     // Invite-only backstop: the OTP step already blocks non-invited emails, but
     // enforce it here too so a direct API call can't bypass it.
     // The candidate's name comes from the recruiter's invite - they were already
@@ -444,6 +459,12 @@ router.post('/:id/sessions', async (req, res) => {
       topicResults: [],
       startedAt: new Date().toISOString(),
       completedAt: null,
+      consent: {
+        at: new Date().toISOString(),
+        notice: String(consent.notice || '').slice(0, 40),
+        adult: true,
+        proctoring: assessment.cameraEnabled !== false,
+      },
       totalScore: 0,
       totalPossible: 0,
       proctoring: {

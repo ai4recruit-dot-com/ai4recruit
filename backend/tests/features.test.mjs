@@ -145,7 +145,7 @@ async function startFor(assessment, email) {
   db.assessments.set(assessment.id, assessment);
   await store.markVerified(email, assessment.id);
   return callChain(startChain, makeReq({
-    params: { id: assessment.id }, body: { candidateEmail: email },
+    params: { id: assessment.id }, body: { candidateEmail: email, consent: { agreed: true, adult: true, notice: "test" } },
   }));
 }
 

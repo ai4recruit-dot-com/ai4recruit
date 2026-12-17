@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import PDFDocument from 'pdfkit';
-import { store } from '../data/store.js';
+import { store, databaseKind } from '../data/store.js';
+import { env, primaryFrontendUrl } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { runBiasAudit } from '../domain/assessment/biasAudit.js';
 import { questionModelLabel } from '../services/questionGenerator.js';
@@ -83,12 +84,15 @@ router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
 
     section('3. Data Processing');
     doc.fontSize(10).font('Helvetica').fillColor('#555555').text(
-      'Candidate data collected: name, email address, answers/code submissions, timestamps. ' +
-      'Data is stored in Upstash Redis (region configurable). Code submissions are sent to the ' +
-      'configured AI provider for scoring and to Judge0 for execution; no candidate name or ' +
-      'email accompanies them. ' +
-      'Question generation uses only topic and position inputs - no candidate personal data is ' +
-      'transmitted to the AI system.',
+      'Candidate data collected: name and email (from the invitation), answers and code, scores, ' +
+      'timestamps and, on proctored assessments, webcam snapshots and integrity flags. Each candidate ' +
+      'agrees to an itemised privacy notice and confirms they are 18 or older before starting; the ' +
+      'consent is recorded with the attempt. ' +
+      `Data is stored in ${databaseKind === 'postgres' ? 'a PostgreSQL database' : 'Upstash Redis'}, ` +
+      'and images on Cloudinary. Written answers, case-study photos and code are sent to the configured ' +
+      'AI provider for marking, and code to Judge0 for execution; the candidate\'s name and email are ' +
+      'not sent with them. Question generation uses only topic and position inputs. Some of these ' +
+      'providers process data outside India (DPDP Act s.16).',
       { lineGap: 3 }
     );
 
@@ -126,8 +130,10 @@ router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
 
     section('6. Contact & Rights');
     doc.fontSize(10).font('Helvetica').fillColor('#555555').text(
-      'To request deletion of assessment data, challenge a score, or obtain a full data export, ' +
-      'contact the recruiter who shared this assessment link. Under GDPR Article 22, candidates ' +
+      'Under the Digital Personal Data Protection Act, 2023 (India), candidates can ask for a summary of ' +
+      'their data, its correction or erasure, withdraw consent, nominate someone, and complain, through ' +
+      `${primaryFrontendUrl.replace(/\/$/, '')}/privacy/request or ${env.privacyContactEmail}; requests are answered within ` +
+      '90 days. A score can be reviewed by a person on request. Under GDPR Article 22, candidates ' +
       'have the right to not be subject to solely automated decisions with significant effects.',
       { lineGap: 3 }
     );

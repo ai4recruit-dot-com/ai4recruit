@@ -268,9 +268,10 @@ export default function Signup() {
             </Button>
 
             <p className="text-xs text-ink-400 text-pretty">
-              Your details are used to run your account and to issue invoices. See our{' '}
+              Your details are used to run your account and to issue invoices. To stop repeated free trials, we also keep
+              one-way hashes of your device, network and browser. See our{' '}
               <Link to="/privacy" className="font-medium text-ink-500 underline hover:text-ink-700">
-                privacy policy
+                privacy notice
               </Link>.
             </p>
           </form>

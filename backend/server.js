@@ -8,6 +8,7 @@ import { activeProvider, allProviders } from './services/llm.js';
 import { stopCopilot } from './services/providers/copilot.js';
 import { startDunningScheduler, stopDunningScheduler } from './jobs/dunning.js';
 import { startWorker, stopWorker } from './jobs/queue.js';
+import { startRetentionScheduler } from './jobs/retention.js';
 // Registers the handlers on import. Nothing else uses it, which is why the
 // import looks unused - it is the side effect that matters.
 import './jobs/sendMail.js';
@@ -58,6 +59,7 @@ httpServer.listen(env.port, () => {
   // over the customer index cannot delay the health check.
   startDunningScheduler();
   startWorker();
+  startRetentionScheduler();
 
   // Settings whose failure is otherwise silent - a logo URL that serves HTML,
   // emailed links pointing at a site that is not this one, an unverified

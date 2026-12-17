@@ -54,6 +54,8 @@ const AdminCustomerDetail = lazy(() => import('./pages/admin/AdminCustomerDetail
 const AdminPayments = lazy(() => import('./pages/admin/AdminPayments.jsx'));
 const AdminSupport = lazy(() => import('./pages/admin/AdminSupport.jsx'));
 const AdminAI = lazy(() => import('./pages/admin/AdminAI.jsx'));
+const AdminPrivacy = lazy(() => import('./pages/admin/AdminPrivacy.jsx'));
+const PrivacyRequest = lazy(() => import('./pages/public/PrivacyRequest.jsx'));
 
 function guarded(element) {
   return <PrivateRoute>{element}</PrivateRoute>;
@@ -83,6 +85,7 @@ export default function App() {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/pricing" element={<Pricing />} />
               <Route path="/privacy" element={<Privacy />} />
+              <Route path="/privacy/request" element={<PrivacyRequest />} />
               {/* The other spelling people type, and the one an app store
                   listing asks for, lands on the same page rather than a 404. */}
               <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
@@ -129,6 +132,7 @@ export default function App() {
               <Route path="/admin/payments" element={<AdminPayments />} />
               <Route path="/admin/support" element={<AdminSupport />} />
               <Route path="/admin/ai" element={<AdminAI />} />
+              <Route path="/admin/privacy" element={<AdminPrivacy />} />
 
               {/* Legacy paths kept alive so old emailed links do not 404 */}
               <Route path="/dashboard" element={<Navigate to="/recruiter" replace />} />

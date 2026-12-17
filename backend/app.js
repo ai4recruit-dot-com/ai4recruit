@@ -21,6 +21,7 @@ import adminRoutes from './routes/admin.js';
 import supportRoutes, { adminSupportRouter } from './routes/support.js';
 import appLinkRoutes, { wellKnownRouter } from './routes/appLinks.js';
 import openingRoutes, { publicApplyRouter } from './routes/openings.js';
+import privacyRoutes, { adminPrivacyRouter } from './routes/privacy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -123,6 +124,9 @@ app.use('/api/auth', authRoutes);
 // past the sign-in screen. See routes/support.js.
 app.use('/api/support', supportRoutes);
 app.use('/api/admin/support', adminSupportRouter);
+// Personal data requests under the DPDP Act. Public, proved by an emailed code.
+app.use('/api/privacy', privacyRoutes);
+app.use('/api/admin/privacy', adminPrivacyRouter);
 app.use('/api/app-links', appLinkRoutes);
 // Operator-facing. Registration is gated on ADMIN_TOKEN from the environment;
 // everything else needs an admin session. See routes/admin.js.
