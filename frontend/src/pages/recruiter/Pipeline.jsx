@@ -15,6 +15,7 @@ import AnswerKey from '../../components/recruiter/AnswerKey.jsx';
 import SendReports from '../../components/recruiter/SendReports.jsx';
 import OfferLogoNote from '../../components/recruiter/OfferLogoNote.jsx';
 import NextRoundModal from '../../components/recruiter/NextRoundModal.jsx';
+import { compareCandidates } from '../../lib/ranking.js';
 
 // Rendered inside AppShell like every other recruiter screen. The kanban is
 // wide, so the shell is given `wide` - the sidebar stays, the content is not
@@ -1114,7 +1115,7 @@ export default function Pipeline() {
     if (top !== null && (!Number.isFinite(top) || top <= 0)) return;
     if (min !== null && !Number.isFinite(min)) return;
 
-    let pool = [...scored].sort((a, b) => headline(b) - headline(a));
+    let pool = [...scored].sort(compareCandidates);
     if (top !== null) {
       // Top 10% of 101 is 10 people; never less than one when asked for any.
       const n = topUnit === 'pct'
@@ -1144,7 +1145,7 @@ export default function Pipeline() {
   }
 
   if (sort === 'score') {
-    completed = [...completed].sort((a, b) => headline(b) - headline(a));
+    completed = [...completed].sort(compareCandidates);
   } else {
     completed = [...completed].sort((a, b) =>
       new Date(b.completedAt) - new Date(a.completedAt)
