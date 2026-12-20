@@ -26,8 +26,8 @@ const allowed = new Set(env.testEmails.map(normalise));
 /**
  * Strips a +suffix, so one listed address covers a tester per tag.
  *
- * "playstore.candidate+reviewer2@ai4sees.com" is the same mailbox as
- * "playstore.candidate@ai4sees.com" at every provider that supports plus
+ * "playstore.candidate+reviewer2@ai4recruit.com" is the same mailbox as
+ * "playstore.candidate@ai4recruit.com" at every provider that supports plus
  * addressing. A second tester can therefore take a distinct identity - and so a
  * distinct session - without anyone editing the server's environment first.
  *

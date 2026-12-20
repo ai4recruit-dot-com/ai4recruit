@@ -4,7 +4,7 @@ import { currentLogoUrl } from '../config/brandAsset.js';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
-const FROM = process.env.EMAIL_FROM || 'AI4RECRUIT <ai4recruit@ai4sees.com>';
+const FROM = process.env.EMAIL_FROM || 'AI4RECRUIT <ai4recruit@ai4recruit.com>';
 
 /**
  * Send an email via Resend. If no API key is configured, the send is skipped
@@ -46,7 +46,7 @@ export async function sendEmail({ to, subject, html, attachments, replyTo }) {
 /**
  * The shared email chrome.
  *
- * Every email now opens with the same ai4sees mark the web app and the favicon
+ * Every email now opens with the same AI4RECRUIT logo the web app and the favicon
  * use, loaded over https from the public site - an email client cannot resolve
  * a relative path, and inlining a 45KB PNG into every message would be worse.
  * If images are blocked, the alt text carries the brand name and the body below

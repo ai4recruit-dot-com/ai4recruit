@@ -1,6 +1,10 @@
 // Central environment handling. Validates on boot so the server fails loudly
 // at startup instead of throwing 500s on the first request.
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 // Plus a database: DATABASE_URL (PostgreSQL), or the older Upstash pair. See assertEnv.
 const REQUIRED = ['JWT_SECRET'];
 
@@ -49,6 +53,21 @@ function readBool(key, fallback = false) {
 
 /** One SHA-256 fingerprint: 32 colon-separated hex pairs. */
 const FINGERPRINT = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
+
+/**
+ * The logo file in backend/public. A host dashboard can still name a file
+ * that was renamed since, which would break /logo.png and the invoice PDF.
+ * In that case the current default file is used, with a warning.
+ */
+const DEFAULT_LOGO_FILE = 'ai4recruit-logo.png';
+function logoFile() {
+  const configured = (process.env.BRAND_LOGO_FILE || '').trim();
+  if (!configured) return DEFAULT_LOGO_FILE;
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  if (fs.existsSync(path.join(here, '..', 'public', configured))) return configured;
+  console.warn(`[env] BRAND_LOGO_FILE=${configured} is not in backend/public - using ${DEFAULT_LOGO_FILE}. Update BRAND_LOGO_FILE on the host.`);
+  return DEFAULT_LOGO_FILE;
+}
 
 export const env = {
   port: Number(process.env.PORT) || 5000,
@@ -102,7 +121,7 @@ export const env = {
   judge0Key: process.env.JUDGE0_API_KEY || '',
 
   resendApiKey: process.env.RESEND_API_KEY || '',
-  emailFrom: process.env.EMAIL_FROM || 'AI4RECRUIT <hr@ai4sees.com>',
+  emailFrom: process.env.EMAIL_FROM || 'AI4RECRUIT <hr@ai4recruit.com>',
 
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
@@ -174,9 +193,9 @@ export const env = {
   // Every captured payment produces a numbered invoice, emailed to the payer
   // and readable by an operator from the admin panel.
   invoicePrefix: process.env.INVOICE_PREFIX || 'A4R',
-  invoiceSellerName: process.env.INVOICE_SELLER_NAME || 'AI4SEES',
+  invoiceSellerName: process.env.INVOICE_SELLER_NAME || 'AI4RECRUIT',
   invoiceSellerAddress: process.env.INVOICE_SELLER_ADDRESS || '',
-  invoiceSellerEmail: process.env.INVOICE_SELLER_EMAIL || process.env.SUPPORT_EMAIL || 'support@ai4sees.com',
+  invoiceSellerEmail: process.env.INVOICE_SELLER_EMAIL || process.env.SUPPORT_EMAIL || 'support@ai4recruit.com',
   invoiceSellerPhone: process.env.INVOICE_SELLER_PHONE || '',
   // Our own registration numbers, printed on every invoice we issue. A tax
   // invoice that does not identify the seller is not a valid one, so a blank
@@ -194,9 +213,9 @@ export const env = {
   // One logo everywhere. Emails cannot use a relative path, so the absolute
   // URL is configured rather than guessed.
   brandName: process.env.BRAND_NAME || 'AI4RECRUIT',
-  brandLogoFile: process.env.BRAND_LOGO_FILE || 'Ai4see-logo-CFFvlTlG.png',
+  brandLogoFile: logoFile(),
   emailLogoUrl: process.env.EMAIL_LOGO_URL || '',
-  supportEmail: process.env.SUPPORT_EMAIL || 'support@ai4sees.com',
+  supportEmail: process.env.SUPPORT_EMAIL || 'support@ai4recruit.com',
 
   // ── Support assistant (the help widget on the marketing site) ──────────
   supportBotEnabled: process.env.SUPPORT_BOT_ENABLED !== 'false',
@@ -208,7 +227,7 @@ export const env = {
   // ── Personal data (DPDP Act) ───────────────────────────────────────────
   // Where privacy requests and grievances are answered from, as published on
   // the privacy notice.
-  privacyContactEmail: process.env.PRIVACY_CONTACT_EMAIL || 'ai4recruit@ai4sees.com',
+  privacyContactEmail: process.env.PRIVACY_CONTACT_EMAIL || 'ai4recruit@ai4recruit.com',
   // Retention, in days. 0 (the default) keeps data until it is deleted by
   // hand. CANDIDATE_RETENTION_DAYS erases an assessment attempt (and a job
   // application) that long after it ended; PROCTORING_RETENTION_DAYS deletes

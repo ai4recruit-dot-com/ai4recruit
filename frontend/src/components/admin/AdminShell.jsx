@@ -127,7 +127,7 @@ export default function AdminShell({ title, description, actions, children }) {
 
   const brandBlock = (
     <Link to="/admin" className="flex min-w-0 items-center gap-2.5">
-      {/* The same ai4sees mark as the product and the favicon. */}
+      {/* The same AI4RECRUIT logo as the product and the favicon. */}
       <LogoMark className="h-8 flex-shrink-0" alt="" />
       <span className="min-w-0 leading-tight">
         <span className="block truncate font-display text-sm font-semibold text-ink-900">{brand.name}</span>

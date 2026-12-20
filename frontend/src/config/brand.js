@@ -3,8 +3,8 @@
 // said "A" in one place and "SA" in another, and emails said something else
 // again. Everything now reads from here.
 //
-// The logo itself is no longer a text mark: it is the supplied ai4sees
-// artwork, public/Ai4see-logo-CFFvlTlG.png, rendered by <LogoMark> in
+// The logo itself is no longer a text mark: it is the supplied AI4RECRUIT
+// artwork, public/ai4recruit-logo.png, rendered by <LogoMark> in
 // components/ui.jsx and used directly as the favicon. The file is the
 // original as provided and should not be redrawn or re-encoded.
 
@@ -14,7 +14,7 @@ export const brand = {
   description:
     'Generate role-specific technical assessments, run them proctored in the browser, ' +
     'and get a score with the evidence behind it.',
-  supportEmail: 'ai4recruit@ai4sees.com',
+  supportEmail: 'ai4recruit@ai4recruit.com',
   storagePrefix: 'ai4recruit',
   copyrightYear: new Date().getFullYear(),
 };

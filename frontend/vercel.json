@@ -6,18 +6,18 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://skill-asessment-backend.onrender.com/api/$1"
+      "destination": "https://api-ai4recruit.onrender.com/api/$1"
     },
     {
       "source": "/.well-known/(.*)",
-      "destination": "https://skill-asessment-backend.onrender.com/.well-known/$1"
+      "destination": "https://api-ai4recruit.onrender.com/.well-known/$1"
     },
     {
       "source": "/ai4recruit/assets/(.*)",
       "destination": "/assets/$1"
     },
     {
-      "source": "/ai4recruit/(robots.txt|sitemap.xml|site.webmanifest|Ai4see-logo-CFFvlTlG.png)",
+      "source": "/ai4recruit/(robots.txt|sitemap.xml|site.webmanifest|ai4recruit-logo.png)",
       "destination": "/$1"
     },
     {
@@ -27,7 +27,7 @@
   ],
   "headers": [
     {
-      "source": "/Ai4see-logo-CFFvlTlG.png",
+      "source": "/ai4recruit-logo.png",
       "headers": [
         {
           "key": "Cache-Control",

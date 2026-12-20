@@ -4,8 +4,8 @@ import ErrorBoundary from './components/common/ErrorBoundary.jsx';
 import PrivateRoute from './components/common/PrivateRoute.jsx';
 import { ToastProvider } from './lib/toast.jsx';
 import { LoadingScreen } from './components/ui/index.jsx';
-// Keeps the host page's address bar in step when this app is embedded at
-// ai4sees.com/ai4recruit. A no-op outside an iframe.
+// Keeps the host page's address bar in step when this app is embedded in an
+// allowed host page. A no-op outside an iframe.
 import EmbedRouteSync from './lib/embed.js';
 
 // Eager: the public entry points, so first paint is not gated on a chunk.

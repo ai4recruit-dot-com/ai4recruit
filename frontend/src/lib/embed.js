@@ -4,9 +4,8 @@ import { useLocation } from 'react-router-dom';
 /**
  * Telling the host page where this app has navigated to.
  *
- * The main site mounts this app in an iframe at ai4sees.com/ai4recruit, so every
- * navigation here happens inside that frame and the address bar keeps showing
- * /ai4recruit. Signing in looks like nothing moved, the page cannot be linked to
+ * A host site can mount this app in an iframe, so every navigation here
+ * happens inside that frame and the address bar keeps showing the host's URL. Signing in looks like nothing moved, the page cannot be linked to
  * or bookmarked, and a reload always lands back on the landing page.
  *
  * The host cannot fix that on its own. Reading a cross-origin frame's location is
@@ -35,8 +34,8 @@ export const EMBED_CHANNEL = 'ai4recruit-embed';
  * rather than a code change, comma separated.
  */
 const ALLOWED_HOSTS = [
-  'https://www.ai4sees.com',
-  'https://ai4sees.com',
+  'https://www.ai4recruit.com',
+  'https://ai4recruit.com',
   ...String(import.meta.env.VITE_EMBED_HOST_ORIGINS || '')
     .split(',')
     .map((value) => value.trim())

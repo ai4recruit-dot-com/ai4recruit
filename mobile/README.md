@@ -94,9 +94,9 @@ a long time.
   <action android:name="android.intent.action.VIEW" />
   <category android:name="android.intent.category.DEFAULT" />
   <category android:name="android.intent.category.BROWSABLE" />
-  <data android:scheme="https" android:host="www.ai4sees.com" android:pathPrefix="/ai4recruit/assess" />
-  <data android:scheme="https" android:host="www.ai4sees.com" android:pathPrefix="/ai4recruit/interview" />
-  <data android:scheme="https" android:host="www.ai4sees.com" android:pathPrefix="/ai4recruit/offer" />
+  <data android:scheme="https" android:host="www.ai4recruit.com" android:pathPrefix="/ai4recruit/assess" />
+  <data android:scheme="https" android:host="www.ai4recruit.com" android:pathPrefix="/ai4recruit/interview" />
+  <data android:scheme="https" android:host="www.ai4recruit.com" android:pathPrefix="/ai4recruit/offer" />
 </intent-filter>
 ```
 
@@ -116,14 +116,14 @@ key - Play re-signs the app, so verification checks the former.
 <array>
   <dict>
     <key>CFBundleURLName</key>
-    <string>com.ai4sees.ai4recruit</string>
+    <string>com.ai4recru.student_app</string>
     <key>CFBundleURLSchemes</key>
     <array><string>ai4recruit</string></array>
   </dict>
 </array>
 ```
 
-For Universal Links, add `applinks:www.ai4sees.com` to Associated Domains in
+For Universal Links, add `applinks:www.ai4recruit.com` to Associated Domains in
 Xcode and set `IOS_TEAM_ID` on the API.
 
 ## The URLs the app receives

@@ -428,7 +428,7 @@ group('Bulk invite - the allowance is reserved as one');
 
 // Real Redis: reserving several units atomically is the point, and a fake
 // store would only prove the fake can count.
-const quotaEmail = `__features_${RUN}__@ai4sees.invalid`;
+const quotaEmail = `__features_${RUN}__@ai4recruit.invalid`;
 cleanup.push(`user:${quotaEmail}`);
 
 const { candidateAllowance, currentPeriod } = await import('../domain/billing/plans.js');
@@ -1152,7 +1152,7 @@ check('throwaway inboxes are recognised',
     .every(isDisposableEmail));
 check('a subdomain of a throwaway provider is too',
   isDisposableEmail('a@inbox.mailinator.com'));
-check('real providers are not', !isDisposableEmail('asha@gmail.com') && !isDisposableEmail('a@ai4sees.com'));
+check('real providers are not', !isDisposableEmail('asha@gmail.com') && !isDisposableEmail('a@ai4recruit.com'));
 
 const reqA = {
   headers: { 'x-forwarded-for': '203.0.113.9', 'user-agent': 'Mozilla/5.0 Chrome/120' },
@@ -1206,7 +1206,7 @@ group('Trial — claiming, against real Redis');
 
 // Atomicity is the thing under test, so this runs against the real store: two
 // signups arriving together must not both read "nobody has claimed this".
-const claimEmail = `__trial_${RUN}__@ai4sees.invalid`;
+const claimEmail = `__trial_${RUN}__@ai4recruit.invalid`;
 const claimKeysFor = [{ kind: 'email', value: claimEmail }];
 cleanup.push(`trial:email:${claimEmail}`);
 
@@ -1224,7 +1224,7 @@ check('a claim handed back frees the trial again', afterRelease.granted);
 await store.releaseTrialClaim(claimKeysFor);
 
 // Ten at once. Exactly one may win.
-const raceEmail = `__trial_race_${RUN}__@ai4sees.invalid`;
+const raceEmail = `__trial_race_${RUN}__@ai4recruit.invalid`;
 const raceKeys = [{ kind: 'email', value: raceEmail }];
 cleanup.push(`trial:email:${raceEmail}`);
 
@@ -1365,7 +1365,7 @@ for (const bad of [
 // Plausible-looking placeholders are NOT blocked: company.com and
 // yourcompany.com are really registered, and refusing one would turn away a
 // genuine candidate whose employer happens to own it.
-for (const good of ['asha@gmail.com', 'hr@ai4sees.com', 'a.b@my-company.co.in', 'x@yourcompany.com']) {
+for (const good of ['asha@gmail.com', 'hr@ai4recruit.com', 'a.b@my-company.co.in', 'x@yourcompany.com']) {
   check(`${good} is allowed through`, !isUndeliverableDomain(good));
 }
 

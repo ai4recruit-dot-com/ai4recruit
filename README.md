@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="frontend/public/Ai4see-logo-CFFvlTlG.png" alt="AI4RECRUIT" height="72" />
+  <img src="frontend/public/ai4recruit-logo.png" alt="AI4RECRUIT" height="72" />
 </p>
 
 <h1 align="center">AI4RECRUIT</h1>
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.ai4sees.com/ai4recruit">Live site</a> ·
+  <a href="https://www.ai4recruit.com">Live site</a> ·
   <a href="#-quick-start-local">Quick start</a> ·
   <a href="#-admin-panel">Admin panel</a> ·
   <a href="#-environment-variables">Configuration</a> ·
@@ -186,8 +186,8 @@ Every variable is documented inline in [`backend/.env.example`](backend/.env.exa
 | Variable | Local value | Production value |
 |---|---|---|
 | `VITE_API_URL` | *empty* (Vite proxies `/api` to :5000) | *empty* (Vercel rewrites `/api`) or the backend origin |
-| `VITE_SITE_URL` | `http://localhost:3000` | `https://www.ai4sees.com/ai4recruit` |
-| `VITE_BRAND_LOGO` | `/Ai4see-logo-CFFvlTlG.png` | same |
+| `VITE_SITE_URL` | `http://localhost:3000` | `https://www.ai4recruit.com` |
+| `VITE_BRAND_LOGO` | `/ai4recruit-logo.png` | same |
 | `VITE_SOCKET_URL` | `http://localhost:5000` | backend origin |
 | `VITE_EMBED_HOST_ORIGINS` | *empty* | extra iframe hosts, comma-separated |
 

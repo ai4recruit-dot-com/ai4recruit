@@ -28,54 +28,37 @@ only read at boot.
 ### 1. The logo in emails
 
 ```
-EMAIL_LOGO_URL=https://skill-asessment-backend.onrender.com/logo.png
-PUBLIC_API_URL=https://skill-asessment-backend.onrender.com
+EMAIL_LOGO_URL=https://api-ai4recruit.onrender.com/logo.png
+PUBLIC_API_URL=https://api-ai4recruit.onrender.com
+BRAND_LOGO_FILE=ai4recruit-logo.png
 ```
 
-The old value pointed at `https://www.ai4sees.com/Ai4see-logo-CFFvlTlG.png`.
-That URL returns **HTML, not an image** - the site there is a single-page app
-whose catch-all answers every path with its own shell. That is exactly why the
-logo never appeared.
+The API serves `backend/public` at its own root, so `/logo.png` always returns
+the PNG named by `BRAND_LOGO_FILE`. Point `EMAIL_LOGO_URL` at it rather than
+at a single-page site: an SPA's catch-all answers every path, image paths
+included, with its own HTML shell, and the mail client shows a broken image.
 
-The API serves `backend/public` at its own root, so `/logo.png` is guaranteed to
-return the PNG. Verified:
-
-```
-$ curl -sI https://skill-asessment-backend.onrender.com/logo.png
-200  image/png  45511 bytes
-```
+If `BRAND_LOGO_FILE` names a file that is not in `backend/public` (for example
+the logo's old file name), the server falls back to `ai4recruit-logo.png` and
+warns on boot.
 
 ### 2. Where emailed links land - the important one
 
 ```
-FRONTEND_URL=https://skill-asessment.vercel.app,https://www.ai4sees.com/ai4recruit,https://www.ai4sees.com,http://localhost:3000
+FRONTEND_URL=https://www.ai4recruit.com,https://ai4recruit.vercel.app
 ```
 
-**The first entry is the one used to build every link in every email.** It is
-currently `https://www.ai4sees.com/ai4recruit`, and that path does not serve
-this app:
+**The first entry is the one used to build every link in every email.** It
+must be an origin that actually serves this app at its root. Check before
+relying on it:
 
 ```
-$ curl -s https://www.ai4sees.com/ai4recruit/assess/abc-123 | grep title
-<title>AI4SEES - AI & ML Powered Business Solutions</title>     ← the parent site
-
-$ curl -s https://skill-asessment.vercel.app/assess/abc-123 | grep title
-<title>AI4RECRUIT - Technical hiring assessments you can defend</title>  ← this app
+$ curl -s https://www.ai4recruit.com/assess/abc-123 | grep title
+<title>AI4RECRUIT - Technical hiring assessments you can defend</title>
 ```
 
-Every assessment invitation, interview link and offer link sent so far has
-landed on the AI4SEES marketing page instead of the assessment.
-
-Two ways to fix it, and you only need one:
-
-- **Quick** - put the Vercel origin first, as above. Links work immediately.
-- **Proper** - make `www.ai4sees.com/ai4recruit/*` proxy to the Vercel
-  deployment, then keep it first. This is the better long-term answer and it
-  also fixes the SEO score, because the audited URL would finally be this app.
-  It needs a rewrite on whatever hosts `www.ai4sees.com`, plus building this app
-  with `base: '/ai4recruit/'` so its asset URLs resolve under the prefix. Say
-  the word and I will wire the base path up behind an env flag so nothing
-  breaks in the meantime.
+Until `www.ai4recruit.com` is attached to the Vercel project and its DNS
+resolves, put `https://ai4recruit.vercel.app` first instead.
 
 ### 3. The app / website chooser
 
@@ -90,8 +73,8 @@ verified live:
 $ curl -s https://skill-asessment-backend.onrender.com/api/app-links/config
 {"enabled":false,                                    ← only this is wrong
  "scheme":"ai4recruit",
- "androidPackageName":"com.ai4sees.ai4recruit",
- "iosBundleId":"com.ai4sees.ai4recruit",
+ "androidPackageName":"com.ai4recru.student_app",
+ "iosBundleId":"com.ai4recru.student_app",
  "defaultChoice":"ask", ...}
 ```
 
@@ -110,7 +93,7 @@ keytool -list -v -keystore <your.keystore> -alias <alias>
 
 ```
 TEST_MODE_ENABLED=true
-TEST_EMAILS=playstore.candidate@ai4sees.com
+TEST_EMAILS=playstore.candidate@ai4recruit.com
 TEST_OTP=123456
 ```
 
@@ -133,7 +116,7 @@ Blank GSTIN means what we issue is a receipt, not a tax invoice.
 ### 6. Operator notifications
 
 ```
-ADMIN_NOTIFY_EMAIL=ai4recruit@ai4sees.com
+ADMIN_NOTIFY_EMAIL=ai4recruit@ai4recruit.com
 ```
 
 Paying does not reactivate an account - an admin does. Without this, nobody is
@@ -143,11 +126,11 @@ told the money arrived and a paying customer stays read-only.
 
 ## The one thing Render cannot fix: email delivery
 
-`EMAIL_FROM` sends as `ai4recruit@ai4sees.com`. Resend **rejects mail from a
+`EMAIL_FROM` sends as `ai4recruit@ai4recruit.com`. Resend **rejects mail from a
 domain that has not been verified**, one message at a time, with no error at
 boot. If invoices are not arriving, check this first:
 
-Resend dashboard → **Domains** → is `ai4sees.com` verified (DKIM + SPF green)?
+Resend dashboard → **Domains** → is `ai4recruit.com` verified (DKIM + SPF green)?
 
 Until it is, sends succeed only to your own Resend account address. Every
 rejection is now logged as:

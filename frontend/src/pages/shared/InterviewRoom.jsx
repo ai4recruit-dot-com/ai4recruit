@@ -648,7 +648,7 @@ export default function InterviewRoom() {
       {/* Header */}
       <header className="bg-ink-800 border-b border-ink-700 px-4 py-2 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          {/* The one ai4sees mark, as everywhere else. This was the last place
+          {/* The one AI4RECRUIT logo, as everywhere else. This was the last place
               in the app still drawing its own logo - a cobalt box with an "A"
               in it. */}
           <LogoMark className="h-7 flex-shrink-0" alt="" />

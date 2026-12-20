@@ -53,7 +53,7 @@ export default function AdminLogin() {
     <div className="min-h-screen bg-ink-900 flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          {/* The real ai4sees mark, as everywhere else. This screen was the
+          {/* The real AI4RECRUIT logo, as everywhere else. This screen was the
               last place still drawing its own letter in a coloured box. */}
           <LogoMark className="h-12 mx-auto mb-4" alt="" />
           <h1 className="text-xl font-bold text-white">{brand.name} Admin</h1>
@@ -78,7 +78,7 @@ export default function AdminLogin() {
               autoFocus
               value={form.email}
               onChange={set('email')}
-              placeholder="ops@ai4sees.com"
+              placeholder="ops@ai4recruit.com"
               className="w-full bg-ink-900 border border-ink-700 rounded-lg px-3 py-2.5 text-sm text-white placeholder-ink-600 focus:outline-none focus:border-cobalt-500 transition-colors"
             />
           </div>

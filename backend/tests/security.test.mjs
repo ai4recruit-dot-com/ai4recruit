@@ -80,7 +80,7 @@ const { redis } = await import('../data/store.js');
 // A name no real customer could have, and a unique suffix so two runs of this
 // suite cannot collide with each other.
 const RUN = `${Date.now().toString(36)}`;
-const TEST_EMAIL = `__security_test_${RUN}__@ai4sees.invalid`;
+const TEST_EMAIL = `__security_test_${RUN}__@ai4recruit.invalid`;
 const cleanup = [];
 
 /** The rate-limit keys an offer's OTP endpoints create, for cleanup. */

@@ -133,7 +133,7 @@ async function seed() {
     name: 'Play Store Reviewer',
     passwordHash,
     plan: 'growth',
-    companyName: 'AI4SEES Review Account',
+    companyName: 'AI4RECRUIT Review Account',
     industry: 'Information Technology',
     companySize: '11-50',
     contactPerson: 'Play Store Reviewer',

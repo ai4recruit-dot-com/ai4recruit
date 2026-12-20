@@ -626,16 +626,16 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
     {
       id: 'TC-049',
       module: 'Cross-cutting / Deployment',
-      description: 'Redirect from ai4sees.com/ai4recruit lands on the assessment app',
-      steps: '1. Visit https://ai4sees.com/ai4recruit and any sub-path',
+      description: 'www.ai4recruit.com and every sub-path land on the assessment app',
+      steps: '1. Visit https://www.ai4recruit.com and any sub-path',
       expected: 'Redirected to the app; unrelated pages still load on hard refresh.',
       priority: 'Medium',
       type: 'Functional',
       run: null,
       manualReason:
         'A live-hosting fact, not a code path. It depends on the rewrite configured on whatever serves '
-        + 'ai4sees.com, which no test in this repo can assert. Verified earlier in this engagement by '
-        + 'curl: the path served the parent site, which is why FRONTEND_URL ordering matters.',
+        + 'www.ai4recruit.com, which no test in this repo can assert. FRONTEND_URL\'s first entry must be '
+        + 'an origin that serves this app, because it builds every emailed link.',
       comments: 'frontend/vercel.json - SPA fallback; DEPLOY-SETTINGS.md records the FRONTEND_URL consequence.',
       priorStatus: 'Fixed (earlier engagement)',
     },

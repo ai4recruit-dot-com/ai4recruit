@@ -30,4 +30,4 @@ Disallow: /open
 Disallow: /*?t=
 Disallow: /*?token=
 
-Sitemap: https://www.ai4sees.com/ai4recruit/sitemap.xml
+Sitemap: https://www.ai4recruit.com/sitemap.xml

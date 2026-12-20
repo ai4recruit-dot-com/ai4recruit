@@ -27,11 +27,11 @@ export function siteOrigin() {
 
 /**
  * Where people outside the app open it: links copied for candidates and
- * applicants. The product lives at www.ai4sees.com/ai4recruit (this app runs
+ * applicants. The product lives at www.ai4recruit.com (this app runs
  * in a frame there), so links must point there rather than at the frame's
  * own host. VITE_SITE_URL overrides it; local development keeps localhost.
  */
-export const PUBLIC_APP_URL = 'https://www.ai4sees.com/ai4recruit';
+export const PUBLIC_APP_URL = 'https://www.ai4recruit.com';
 
 export function publicLink(pathname = '') {
   if (typeof window === 'undefined') return `${PUBLIC_APP_URL}${pathname}`;
@@ -50,7 +50,7 @@ export function absoluteUrl(pathname) {
 }
 
 /** The one logo, used as the share image everywhere. */
-export const shareImage = () => absoluteUrl(import.meta.env.VITE_BRAND_LOGO || '/Ai4see-logo-CFFvlTlG.png');
+export const shareImage = () => absoluteUrl(import.meta.env.VITE_BRAND_LOGO || '/ai4recruit-logo.png');
 
 function upsertMeta({ name, property, content }) {
   if (content === undefined || content === null) return null;
@@ -177,7 +177,7 @@ export const organisationJsonLd = {
   '@type': 'Organization',
   name: brand.name,
   description: brand.description,
-  logo: '/Ai4see-logo-CFFvlTlG.png',
+  logo: '/ai4recruit-logo.png',
   email: brand.supportEmail,
 };
 

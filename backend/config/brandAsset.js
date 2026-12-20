@@ -6,13 +6,13 @@
 // renders a broken-image icon. Nothing logs, nothing throws, and the only way
 // to find out is to open an inbox and look.
 //
-// That is exactly what happened here:
+// That has happened before, for example:
 //
-//   https://www.ai4sees.com/Ai4see-logo-CFFvlTlG.png
-//     -> 200  text/html  493 bytes        (the parent site's shell)
+//   https://<a single-page site>/ai4recruit-logo.png
+//     -> 200  text/html  493 bytes        (the site's own HTML shell)
 //
 //   https://<this api>/logo.png
-//     -> 200  image/png  45511 bytes      (the actual file)
+//     -> 200  image/png                   (the actual file)
 //
 // So the URL is checked once on boot. If it does not return an image, this
 // server's own copy is used instead - it serves backend/public at its root, so

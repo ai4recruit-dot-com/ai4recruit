@@ -107,7 +107,7 @@ export default function Privacy() {
         <p className="mt-2 text-sm text-ink-400">Last updated: {PRIVACY_UPDATED}</p>
 
         <p className="mt-6 text-ink-600 text-pretty">
-          {brand.name} is a hiring platform run by ai4sees. This notice explains what personal data the platform
+          {brand.name} is a hiring platform. This notice explains what personal data the platform
           collects, why, who it is shared with, how long it is kept, and the rights you have under the Digital
           Personal Data Protection Act, 2023 (DPDP Act) and the DPDP Rules, 2025.
         </p>
@@ -120,7 +120,7 @@ export default function Privacy() {
               {brand.name} processes the data on its behalf. Its name is shown on the invitation and on the assessment page.
             </p>
             <p>
-              For recruiter accounts, billing, and messages sent to our help desk, {brand.name} (ai4sees) is the Data Fiduciary.
+              For recruiter accounts, billing, and messages sent to our help desk, {brand.name} is the Data Fiduciary.
             </p>
             <p>
               Either way, you can send any request or complaint to us; where the hiring company has to act, we pass it on and

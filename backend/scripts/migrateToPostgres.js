@@ -6,7 +6,7 @@
  *   node scripts/migrateToPostgres.js --dry-run        read and report, write nothing
  *
  * Reading live Upstash first writes a full backup next to the others in
- * BACKUP_DIR (or C:\Developing\ai4sees\backup\ai4recruit-DB), so the copy can
+ * BACKUP_DIR (or C:\Developing\ai4recruit\backup\ai4recruit-DB), so the copy can
  * be replayed from a file. Upstash itself is only read, never changed.
  *
  * Safe to run more than once: each key is replaced with the copy from Redis,
@@ -22,7 +22,7 @@ import { poolConfig } from '../data/postgres/client.js';
 import { schemaSql } from '../data/postgres/schema.js';
 import { hashFromReply } from './dbBackup.js';
 
-const DEFAULT_BACKUP_DIR = process.env.BACKUP_DIR || 'C:\\Developing\\ai4sees\\backup\\ai4recruit-DB';
+const DEFAULT_BACKUP_DIR = process.env.BACKUP_DIR || 'C:\\Developing\\ai4recruit\\backup\\ai4recruit-DB';
 const args = process.argv.slice(2);
 const fromFile = args.includes('--from') ? args[args.indexOf('--from') + 1] : null;
 const dryRun = args.includes('--dry-run');

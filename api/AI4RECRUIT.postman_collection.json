@@ -181,7 +181,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"name\": \"Ops Admin\",\n  \"email\": \"ops@ai4sees.com\",\n  \"password\": \"AdminStr0ngPass!2026\"\n}"
+              "raw": "{\n  \"name\": \"Ops Admin\",\n  \"email\": \"ops@ai4recruit.com\",\n  \"password\": \"AdminStr0ngPass!2026\"\n}"
             },
             "description": "**API-only.** There is no screen for this anywhere in the product.\n\nThe bearer token here is `ADMIN_TOKEN` from the server environment - *not* an admin session. It is compared in constant time, so a near-miss of the same length is rejected like any other wrong value.\n\n- `name` - 2 to 80 characters\n- `email` - valid address, normalised to lowercase\n- `password` - **10** characters minimum, stricter than the recruiter minimum because this is an operator account\n\nNo session token is returned: registering proves possession of the server secret, not of the new account's password. Signing in is a separate step.\n\n**201** `{ admin: { email, name, createdAt, lastLoginAt }, message }`\n**401** `NO_ADMIN_TOKEN` - no bearer token supplied\n**403** `BAD_ADMIN_TOKEN` - wrong value\n**409** `ADMIN_EXISTS`\n**503** `ADMIN_REGISTRATION_DISABLED` - `ADMIN_TOKEN` is unset on the server, so registration is off entirely. An empty `ADMIN_TOKEN` is never satisfiable by an empty header.\n\nRate limited to 5 per hour per IP."
           }
@@ -228,7 +228,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"email\": \"ops@ai4sees.com\",\n  \"password\": \"AdminStr0ngPass!2026\"\n}"
+              "raw": "{\n  \"email\": \"ops@ai4recruit.com\",\n  \"password\": \"AdminStr0ngPass!2026\"\n}"
             },
             "description": "Checks that this is a valid admin, and nothing more.\n\n**200** `{ token, admin }` - the token lasts `ADMIN_SESSION_TTL` (8h by default), deliberately shorter than the 7-day recruiter session because it reads every customer record.\n\n**401** the same message and comparable timing whether the admin exists or the password is wrong, so this cannot be used to discover which addresses are admins.\n\nRate limited to 8 per 15 minutes per IP."
           }
