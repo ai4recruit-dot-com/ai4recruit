@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#FBFCFD" />
 
-    <title>AI4RECRUIT - Start Hiring Smarter</title>
-    <meta name="description" content="Generate role-specific technical assessments, run them proctored in the browser, and get a score with the evidence behind it." />
+    <title>AI4RECRUIT | AI Skill Assessments &amp; Proctored Hiring Tests</title>
+    <meta name="description" content="Competency-based hiring: create role-specific technical tests from a job description, proctor them in the browser and get evidence-backed, AI-scored reports." />
+    <meta name="application-name" content="AI4RECRUIT" />
+    <meta name="apple-mobile-web-app-title" content="AI4RECRUIT" />
 
     <!-- Crawling. Per-route overrides are written at runtime by src/lib/seo.js:
          candidate assessments, interview rooms and the admin panel each set
@@ -14,40 +16,116 @@
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <link rel="canonical" href="https://www.ai4recruit.com/" />
     <meta name="author" content="AI4RECRUIT" />
-    <meta name="keywords" content="technical assessment, hiring assessment, coding test, proctored assessment, recruitment software, candidate screening, AI interview" />
+    <meta name="keywords" content="competency-based hiring, skill assessment, technical assessment, hiring assessment, coding test, proctored assessment, online proctoring, recruitment software, candidate screening, campus recruitment, AI interview, pre-employment test" />
 
-    <meta property="og:title" content="AI4RECRUIT - Start Hiring Smarter" />
-    <meta property="og:description" content="Role-specific questions, browser proctoring, and a report that shows the reasoning behind every answer." />
+    <meta property="og:title" content="AI4RECRUIT | AI Skill Assessments &amp; Proctored Hiring Tests" />
+    <meta property="og:description" content="Role-specific technical tests from a job description, browser proctoring, and AI-scored reports with the evidence behind every score. A person makes every hiring decision." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="AI4RECRUIT" />
     <meta property="og:url" content="https://www.ai4recruit.com/" />
-    <meta property="og:image" content="https://www.ai4recruit.com/ai4recruit-logo.png" />
+    <meta property="og:image" content="https://www.ai4recruit.com/og-image.png" />
+    <meta property="og:image:secure_url" content="https://www.ai4recruit.com/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="AI4RECRUIT: competency-based hiring, with the evidence behind every score" />
     <meta property="og:locale" content="en_IN" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="AI4RECRUIT - Start Hiring Smarter" />
-    <meta name="twitter:description" content="Role-specific questions, browser proctoring, and a report that shows the reasoning behind every answer." />
-    <meta name="twitter:image" content="https://www.ai4recruit.com/ai4recruit-logo.png" />
+    <meta name="twitter:title" content="AI4RECRUIT | AI Skill Assessments &amp; Proctored Hiring Tests" />
+    <meta name="twitter:description" content="Role-specific technical tests from a job description, browser proctoring, and AI-scored reports with the evidence behind every score." />
+    <meta name="twitter:image" content="https://www.ai4recruit.com/og-image.png" />
+    <meta name="twitter:image:alt" content="AI4RECRUIT: competency-based hiring, with the evidence behind every score" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
     <!-- One logo everywhere: the tab, the home screen and every email all
          point at the same file in public/. -->
+    <!-- Small icons first: a 48px multiple is what Google shows next to a
+         search result. The full-size file stays as the fallback. -->
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="icon" type="image/png" href="/ai4recruit-fav-icon.png" />
-    <link rel="apple-touch-icon" href="/ai4recruit-logo.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
-    <!-- Organisation-level structured data. Page-level JSON-LD (FAQ, plan
-         pricing) is added per route by src/lib/seo.js. -->
+    <!-- Site-level structured data: the organisation, the site name Google
+         shows above a result, and the product. Only facts - no ratings or
+         review counts, which must come from real reviews. Page-level JSON-LD
+         (FAQ, plan pricing) is added per route by src/lib/seo.js. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": "AI4RECRUIT",
-        "url": "https://www.ai4recruit.com/",
-        "logo": "https://www.ai4recruit.com/ai4recruit-logo.png",
-        "description": "Generate role-specific technical assessments, run them proctored in the browser, and get a score with the evidence behind it."
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://www.ai4recruit.com/#organization",
+            "name": "AI4RECRUIT",
+            "url": "https://www.ai4recruit.com/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://www.ai4recruit.com/icon-512.png",
+              "width": 512,
+              "height": 512
+            },
+            "image": "https://www.ai4recruit.com/og-image.png",
+            "email": "ai4recruit@ai4recruit.com",
+            "description": "Competency-based hiring platform: role-specific technical assessments, browser proctoring, AI-scored reports, interviews and offer letters.",
+            "address": {
+              "@type": "PostalAddress",
+              "addressLocality": "Bengaluru",
+              "addressRegion": "Karnataka",
+              "postalCode": "560076",
+              "addressCountry": "IN"
+            },
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "customer support",
+              "email": "ai4recruit@ai4recruit.com",
+              "telephone": "+91-8867583329",
+              "areaServed": "IN",
+              "availableLanguage": ["English", "Hindi"]
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://www.ai4recruit.com/#website",
+            "name": "AI4RECRUIT",
+            "alternateName": ["AI4 Recruit", "ai4recruit.com"],
+            "url": "https://www.ai4recruit.com/",
+            "inLanguage": "en-IN",
+            "publisher": { "@id": "https://www.ai4recruit.com/#organization" }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://www.ai4recruit.com/#software",
+            "name": "AI4RECRUIT",
+            "url": "https://www.ai4recruit.com/",
+            "applicationCategory": "BusinessApplication",
+            "applicationSubCategory": "Recruitment and skill assessment",
+            "operatingSystem": "Web browser",
+            "image": "https://www.ai4recruit.com/og-image.png",
+            "description": "Create role-specific technical assessments from a job description, run them proctored in the browser, and get AI-scored reports with the evidence behind every score.",
+            "featureList": [
+              "Assessments generated from a job description or a skill list",
+              "Multiple-choice, coding and written questions",
+              "Email-verified candidates",
+              "Browser proctoring with camera and window checks",
+              "AI-scored reports with reasoning; a person makes the decision",
+              "Live technical interviews with a shared code editor",
+              "Candidate pipeline and offer letters"
+            ],
+            "offers": {
+              "@type": "Offer",
+              "name": "Starter",
+              "price": "0",
+              "priceCurrency": "INR",
+              "description": "Free plan with three assessments"
+            },
+            "publisher": { "@id": "https://www.ai4recruit.com/#organization" }
+          }
+        ]
       }
     </script>
   </head>

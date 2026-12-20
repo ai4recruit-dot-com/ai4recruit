@@ -348,8 +348,10 @@ export default function Landing() {
   useSeo({
     // The home page title carries the brand already, so useSeo leaves it alone
     // rather than appending it twice.
-    title: `${brand.name} - ${brand.tagline}`,
-    description: brand.description,
+    title: `${brand.name} | AI Skill Assessments & Proctored Hiring Tests`,
+    description:
+      'Competency-based hiring: create role-specific technical tests from a job description, '
+      + 'proctor them in the browser and get evidence-backed, AI-scored reports.',
     path: '/',
     jsonLd: HOME_JSON_LD,
   });

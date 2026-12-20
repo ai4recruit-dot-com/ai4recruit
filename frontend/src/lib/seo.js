@@ -49,8 +49,12 @@ export function absoluteUrl(pathname) {
   return `${origin}${pathname.startsWith('/') ? '' : '/'}${pathname}`;
 }
 
-/** The one logo, used as the share image everywhere. */
-export const shareImage = () => absoluteUrl(import.meta.env.VITE_BRAND_LOGO || '/ai4recruit-logo.png');
+/**
+ * The link-preview card (1200x630, public/og-image.png). A square logo in a
+ * summary_large_image card is cropped and blurry on every network, so the
+ * share image is its own file. VITE_SHARE_IMAGE overrides it.
+ */
+export const shareImage = () => absoluteUrl(import.meta.env.VITE_SHARE_IMAGE || '/og-image.png');
 
 function upsertMeta({ name, property, content }) {
   if (content === undefined || content === null) return null;
@@ -151,6 +155,7 @@ export function useSeo({
       upsertMeta({ property: 'og:type', content: type }),
       upsertMeta({ property: 'og:url', content: url }),
       upsertMeta({ property: 'og:image', content: shareImg }),
+      upsertMeta({ property: 'og:image:alt', content: fullTitle }),
       upsertMeta({ property: 'og:site_name', content: SITE_NAME }),
 
       upsertMeta({ name: 'twitter:card', content: 'summary_large_image' }),
@@ -175,9 +180,12 @@ export function useSeo({
 export const organisationJsonLd = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
+  '@id': `${PUBLIC_APP_URL}/#organization`,
   name: brand.name,
+  url: `${PUBLIC_APP_URL}/`,
   description: brand.description,
-  logo: '/ai4recruit-logo.png',
+  // Absolute: Google ignores a relative logo URL in structured data.
+  logo: `${PUBLIC_APP_URL}/icon-512.png`,
   email: brand.supportEmail,
 };
 
