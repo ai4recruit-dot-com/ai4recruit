@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
+    "build": "node -e \"console.log('ai4recruit-backend: plain Node API, nothing to build')\"",
     "dev": "nodemon server.js",
     "seed:test-accounts": "node scripts/seedTestAccounts.js",
     "test:security": "node tests/security.test.mjs",
