@@ -103,7 +103,7 @@ function PipelineMock() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="eyebrow">Pipeline · Round 2 of 3</p>
-              <p className="mt-1 font-display text-base font-semibold text-ink-900">Graduate Software Engineer</p>
+              <p className="mt-1 font-display text-base font-semibold text-ink-900">Forward Deployment Engineer</p>
             </div>
             <Badge tone="ai"><SparkIcon /> Ranked by evidence</Badge>
           </div>
