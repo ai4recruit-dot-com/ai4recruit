@@ -11,7 +11,6 @@ export const PRIVACY_UPDATED = '21 December 2026';
 export const PRIVACY_CONTACT = {
   role: 'Grievance Officer',
   email: brand.supportEmail,
-  phone: '94449 01433',    
 };
 
 /** Where requests under the DPDP Act are made. */
