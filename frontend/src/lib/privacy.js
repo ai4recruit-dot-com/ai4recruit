@@ -11,10 +11,9 @@ export const PRIVACY_UPDATED = '21 December 2026';
 export const PRIVACY_CONTACT = {
   role: 'Grievance Officer',
   email: brand.supportEmail,
-  phone: '8867583329',
+  phone: '94449 01433',
   address:
-    'No. 30, 2nd Floor, 1st Main Bannerghatta Main Road, Opp. Gopalan Innovation Mall, '
-    + 'BHCS Layout, BTM 2nd Stage, Bengaluru - 560076',
+    
 };
 
 /** Where requests under the DPDP Act are made. */
