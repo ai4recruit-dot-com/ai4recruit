@@ -274,13 +274,7 @@ export default function Privacy() {
                     </a>
                   </dd>
                 </div>
-                <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
-                  <dt className="w-24 flex-shrink-0 text-ink-500">Phone</dt>
-                  <dd>
-                    <a href={`tel:${CONTACT.phone}`} className="font-medium text-ink-900 hover:underline">{CONTACT.phone}</a>
-                  </dd>
-                </div>
-                {CONTACT.address && (
+               {CONTACT.address && (
                   <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
                     <dt className="w-24 flex-shrink-0 text-ink-500">Address</dt>
                     <dd className="text-ink-700 text-pretty">{CONTACT.address}</dd>
