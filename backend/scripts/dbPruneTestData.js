@@ -10,13 +10,12 @@
  *
  * Deleted for every account not kept:
  *   user:*, assessment:* (+ candidate sessions inside them), interview:*,
- *   room:*, offer:*, invoice:*, support:*, their per-account index sets,
- *   and their entries in users_index / assessments_index / invoices_index /
- *   support_index. Admin logins not in --keep-admin are removed too.
+ *   room:*, offer:*, support:*, their per-account index sets,
+ *   and their entries in users_index / assessments_index / support_index. Admin logins not in --keep-admin are removed too.
  *   Short-lived trial:* and ratelimit:* counters are cleared.
  *
- * --clear-history also empties planHistory, statusHistory and the invoice
- * copies on the KEPT accounts (their current plan and status are kept).
+ * --clear-history also empties planHistory and statusHistory on the KEPT
+ * accounts (their current plan and status are kept).
  */
 import path from 'path';
 import { backupDatabase, DEFAULT_BACKUP_DIR, rawRedis } from './dbBackup.js';
@@ -33,7 +32,7 @@ const EXECUTE = process.argv.includes('--yes');
 const BACKUP_DIR = arg('--backup-dir') || DEFAULT_BACKUP_DIR;
 const CLEAR_HISTORY = process.argv.includes('--clear-history');
 // Past-only fields on a kept user record. Current plan/status stay as they are.
-const HISTORY_FIELDS = ['planHistory', 'statusHistory', 'invoices', 'lastInvoiceId'];
+const HISTORY_FIELDS = ['planHistory', 'statusHistory'];
 
 if (!KEEP.size || !KEEP_ADMINS.size) {
   console.error('Refusing to run without --keep <emails> and --keep-admin <emails>.');
@@ -115,14 +114,6 @@ for (const { key, doc } of await docs('offer')) {
   if (!doc || !KEEP.has(norm(doc.recruiterId))) del.add(key);
 }
 
-// Invoices
-for (const { key, doc } of await docs('invoice')) {
-  if (!doc || !KEEP.has(norm(doc.recruiterEmail))) {
-    del.add(key);
-    remove('invoices_index', key.slice('invoice:'.length));
-  }
-}
-
 // Support queries
 for (const { key, doc } of await docs('support')) {
   if (!doc || !KEEP.has(norm(doc.email))) {
@@ -135,7 +126,7 @@ for (const id of await redis.smembers('support_index')) {
 }
 
 // Per-account index sets
-for (const prefix of ['assessments', 'interviews', 'offers', 'invoices']) {
+for (const prefix of ['assessments', 'interviews', 'offers']) {
   for (const key of await scan(`${prefix}:*`)) {
     if (!KEEP.has(norm(key.slice(prefix.length + 1)))) del.add(key);
   }
@@ -187,7 +178,7 @@ console.log(`Deleted ${keys.length} keys.`);
 
 // --clear-history: wipe the audit trail on the KEPT accounts too, so a demo or
 // handed-over account starts clean. Current plan and status are untouched -
-// only the past entries (and invoice copies on the user record) go.
+// only the past entries go.
 if (CLEAR_HISTORY) {
   for (const email of KEEP) {
     const key = `user:${email}`;

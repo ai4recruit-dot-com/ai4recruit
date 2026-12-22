@@ -1,12 +1,12 @@
 // Renders the executed register as a PDF laid out like the original QA report.
 //
 // PDFKit's built-in Helvetica is WinAnsi-encoded, so every string drawn here
-// goes through pdfSafe() - the same rule that turned the rupee sign into "¹" on
-// invoices applies to an em dash or a curly quote in a comment.
+// goes through pdfSafe() (pdf/pdfText.js) - the same rule that turns a rupee
+// sign into "Rs." applies to an em dash or a curly quote in a comment.
 
 import PDFDocument from 'pdfkit';
 import { createWriteStream } from 'node:fs';
-import { pdfSafe } from '../../domain/billing/invoice.js';
+import { pdfSafe } from '../../pdf/pdfText.js';
 
 const PAGE = { w: 842, h: 595 };          // A4 landscape, like the original
 const M = 28;

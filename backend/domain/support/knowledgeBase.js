@@ -1,14 +1,12 @@
 // The support assistant behind the help widget.
 //
-// It exists mainly for one situation: a recruiter whose account has been
-// deactivated for non-payment cannot sign in, so there is no screen left to
-// explain what happened. The widget lives on the public site, before any login,
-// and answers exactly that question - plus the ordinary "how do I…" ones.
+// It lives on the public site, before any login, and answers the ordinary
+// "how do I..." questions plus the ones about licences and trials.
 //
 // Two layers, on purpose:
 //
-//   1. A scripted layer that always works. Every answer about activation,
-//      billing and suspension is written out here rather than generated,
+//   1. A scripted layer that always works. Every answer about licences,
+//      renewals and trials is written out here rather than generated,
 //      because those answers have to be correct and identical every time, and
 //      because the widget must still work when no AI provider is configured.
 //   2. The configured model, given the same facts as context, for anything the
@@ -17,24 +15,11 @@
 // The model is never the authority on account state and is never handed a
 // customer record. It can only restate what is in the knowledge base below.
 
-import { env, primaryFrontendUrl } from '../../config/env.js';
+import { env } from '../../config/env.js';
 import { chat, isLlmConfigured } from '../../services/llm.js';
-import { PLANS } from '../billing/plans.js';
+import { TRIAL_HOURS, DEFAULT_TRIAL_ROLE_LIMIT } from '../licence/licence.js';
 
 /* ── What the assistant is allowed to know ───────────────────────────── */
-
-function planLines() {
-  return Object.values(PLANS).map((p) => {
-    const price = p.amount === 0 ? 'free' : `₹${(p.amount / 100).toLocaleString('en-IN')} per month`;
-    const assessments = p.assessmentQuota === Infinity
-      ? 'unlimited assessments'
-      : `${p.assessmentQuota} assessments (lifetime, on the free plan)`;
-    const candidates = p.candidatesPerMonth === Infinity
-      ? 'unlimited candidate invitations'
-      : `${p.candidatesPerMonth} candidate invitations per month`;
-    return `- ${p.name} (${p.id}): ${price}. ${assessments}; ${candidates}. Features: ${p.features.join(', ')}.`;
-  }).join('\n');
-}
 
 export function knowledgeBase() {
   return `
@@ -42,38 +27,34 @@ PRODUCT
 ${env.brandName} generates role-specific technical assessments, runs them proctored in the
 browser, and returns a score with the reasoning behind every answer. Recruiters create
 assessments and invite candidates; candidates need no account, only the emailed link.
+It also covers job openings, live video interviews, reports and offer letters.
 
-PLANS
-${planLines()}
+LICENSING
+- ${env.brandName} is licensed per company, for 12 months at a time. There is no
+  self-serve checkout and no public price list.
+- To buy or renew a licence, write to ${env.supportEmail}. Our team arranges it directly
+  and the licence then runs for another 12 months. The Licence page in the dashboard shows
+  the dates the licence runs from and to.
+- Renewal reminders are emailed 30, 7 and 1 days before a licence ends.
+- Every feature is included in a licence.
 
-BILLING
-- Payment is taken through Razorpay. Paid plans are billed monthly.
-- A paid plan runs for ${env.planCycleDays} days from the payment date.
-- Every captured payment produces a numbered invoice, emailed immediately and
-  also listed on the recruiter's billing page in the dashboard.
-- Invoices can be downloaded as PDF from the billing page at any time.
+TRIAL
+- A new account gets a ${TRIAL_HOURS}-hour trial covering up to ${DEFAULT_TRIAL_ROLE_LIMIT} roles
+  (assessments). Our team can adjust the role limit for a trial.
+- One trial per company: a trial already used from the same email, device or network is not
+  granted again.
 
-ACCOUNT DEACTIVATION AND ACTIVATION
-- If a subscription payment is not made, the plan expires at the end of the paid
-  period. There is then a grace period of ${env.planGraceDays} days.
-- When the grace period ends, the account is deactivated. A deactivated account
-  cannot sign in and existing sessions stop working immediately.
-- An administrator can also deactivate an account manually at any time.
-- REACTIVATION: A deactivated customer can restore access by choosing a paid plan
-  and completing payment on the Pricing page: ${env.frontendUrl}/pricing.
-- After successful payment, the subscription is renewed and the account is restored
-  according to the billing system.
-- If payment succeeds but the account is not restored, contact support at
-  ${env.supportEmail}.
-- Free accounts are never deactivated for non-payment.
+WHEN A LICENCE OR TRIAL ENDS
+- Nothing is deleted and nobody is locked out. The account becomes read-only: the team can
+  still sign in, open every assessment, result and report, and download them.
+- What pauses is creating new assessments, sending invitations and scheduling interviews.
+  Renewing the licence switches them back on straight away.
 
 SIGN-IN PROBLEMS
 - Forgotten password: use "Forgot password?" on the sign-in page. The link is
   valid for 10 minutes and works once. Asking for another one kills the
   previous link immediately, so always open the most recent email.
-- "That email and password combination is not correct" means the credentials are
-  wrong, not that the account is suspended.
-- A message naming a deactivated account means exactly that: contact support.
+- "That email and password combination is not correct" means the credentials are wrong.
 
 CANDIDATES
 - Candidates get one link per assessment, verify their email with a one-time
@@ -86,67 +67,50 @@ INTERVIEWS
 - Live interviews run in the browser over WebRTC. Both sides join from a link in
   their email; there is no account to create for the candidate.
 
+DATA PROTECTION
+- Candidate data is collected only for competency-based hiring, under India's DPDP Act.
+  Personal data requests can be made from the Data requests page on the website.
+
 SUPPORT
 - Anything this assistant cannot answer should be left as a query through the
-  widget, which reaches an operator. Support email: ${env.supportEmail}.
+  widget, which reaches our team. Email: ${env.supportEmail}.
 `.trim();
 }
 
 /* ── Scripted answers ────────────────────────────────────────────────── */
 
 // Ordered: the first entry whose pattern matches wins, so the specific
-// suspension questions are matched before the general billing ones.
+// questions are matched before the general ones.
 const SCRIPTED = [
   {
-    id: 'reactivate',
-    pattern: /(reactivat|re-activat|activate my|account.*(disabled|deactivat|inactive|suspend|block)|(disabled|deactivat|inactive|suspend|block).*account|can.?t (log|sign) ?in.*(pay|due|overdue|suspend|inactive))/i,
+    id: 'read-only',
+    pattern: /(read.?only|deactivat|suspend|block|paus|lock(ed)? out|can.?t (create|invite|add|make)|cannot (create|invite|add|make)|(create|invite).*(disabled|blocked|not work)|licen[cs]e.*(expire|end|laps)|(expired|ended|lapsed).*licen[cs]e)/i,
     reply:
-      'Your account was deactivated because the subscription remained unpaid after the grace period.\n\n'
-      + `To restore access, choose a paid plan and complete the payment\n\n`
-      + 'Once the payment is successfully processed, your subscription can be restored. '
-      + `If payment succeeds but access is not restored, contact ${env.supportEmail}.`,
-    suggestions: ['Go to pricing', 'Why was my account deactivated?', 'Leave a query for support'],
+      'When a licence or trial ends, the account becomes read-only. Nothing is deleted: you can still sign in, '
+      + 'open every assessment, result and report, and download them.\n\n'
+      + 'What pauses is creating new assessments, sending invitations and scheduling interviews. Renewing the '
+      + `licence switches all of that back on straight away - write to ${env.supportEmail} and our team will help.`,
+    suggestions: ['How do I renew my licence?', 'When does my licence end?', 'Leave a query for support'],
   },
   {
-    id: 'why-deactivated',
-    pattern: /(why.*(deactivat|suspend|inactive|disabled))|(grace period)|(payment.*(overdue|missed|failed|not done))/i,
+    id: 'renew',
+    pattern: /(renew|extend|licen[cs]e|buy|purchase|quote|pricing|price|cost|how much|plan|subscription|upgrade|pay(ment)?|bank)/i,
     reply:
-      `Paid plans run for ${env.planCycleDays} days from the payment date. If the renewal is not paid, `
-      + `the plan expires and a ${env.planGraceDays}-day grace period starts - during it the account still works normally `
-      + 'and reminder emails go out.\n\n'
-      + 'When the grace period ends without payment, the account is deactivated: sign-in is refused and any '
-      + 'session already open stops working. Free accounts are never deactivated for non-payment.',
-    suggestions: ['How do I get reactivated?', 'Where are my invoices?'],
+      `${env.brandName} is licensed per company for 12 months at a time, with every feature included. `
+      + 'It is arranged directly with our team - there is no checkout.\n\n'
+      + `To buy or renew, write to ${env.supportEmail} and the licence runs for another 12 months. `
+      + 'The Licence page in your dashboard shows the dates it runs from and to. Reminders are sent 30, 7 and 1 days '
+      + 'before a licence ends.',
+    suggestions: ['What happens when a licence ends?', 'When does my licence end?', 'Leave a query for support'],
   },
   {
-    id: 'invoice',
-    pattern: /(invoice|receipt|gst|tax|bill(ing)? (document|copy)|proof of payment)/i,
+    id: 'trial',
+    pattern: /(trial|free|demo|try)/i,
     reply:
-      'An invoice is emailed automatically the moment a payment is captured, with the PDF attached.\n\n'
-      + 'Every invoice for the account is also listed under Billing in the dashboard, where each one can be '
-      + 'downloaded again as a PDF. If a payment went through but no invoice arrived, check the spam folder '
-      + 'first, then leave a query here with the payment reference.',
-    suggestions: ['I paid but nothing happened', 'What plans are available?'],
-  },
-  {
-    id: 'paid-not-applied',
-    pattern: /(paid|payment).*(not|didn.?t|hasn.?t|no).*(upgrade|apply|reflect|work|change)|money (deducted|debited)/i,
-    reply:
-      'If money left your account but the plan did not change, the payment almost certainly reached us - '
-      + 'the confirmation step just did not finish, usually because the tab was closed too early.\n\n'
-      + 'The gateway webhook normally settles this within a few minutes on its own. If it has been longer than '
-      + 'that, leave a query here with the Razorpay payment id (it starts with pay_) and the account email, and '
-      + 'an operator will apply it manually.',
-    suggestions: ['Where are my invoices?', 'Leave a query for support'],
-  },
-  {
-    id: 'plans',
-    pattern: /(plan|pricing|price|cost|upgrade|how much|subscription)/i,
-    reply:
-      `Current plans:\n\n${planLines()}\n\n`
-      + 'Upgrades are paid through Razorpay and take effect immediately. Downgrading back to the free plan is '
-      + 'refused once all free assessments have been used, because there would be no allowance left to return to.',
-    suggestions: ['Where are my invoices?', 'How does billing work?'],
+      `A new account gets a ${TRIAL_HOURS}-hour trial covering up to ${DEFAULT_TRIAL_ROLE_LIMIT} roles. `
+      + 'When it ends, nothing is deleted - the account becomes read-only until it is licensed.\n\n'
+      + `For a longer evaluation or a walkthrough, write to ${env.supportEmail}.`,
+    suggestions: ['How do I buy a licence?', 'Leave a query for support'],
   },
   {
     id: 'password',
@@ -156,7 +120,7 @@ const SCRIPTED = [
       + 'signing in happens automatically once the new password is set.\n\n'
       + 'If the reset email never arrives, the address may not have an account on it - for security the site gives '
       + 'the same response either way.',
-    suggestions: ['My account says it is deactivated', 'Leave a query for support'],
+    suggestions: ['Leave a query for support'],
   },
   {
     id: 'candidate-link',
@@ -177,7 +141,7 @@ const SCRIPTED = [
       + 'recorded), and a count of tab switches and copy/paste events.\n\n'
       + 'Nothing is installed and no verdict is produced - the report shows the counts and the snapshots, and a human '
       + 'decides what they mean.',
-    suggestions: ['What plans are available?', 'Leave a query for support'],
+    suggestions: ['How do I buy a licence?', 'Leave a query for support'],
   },
 ];
 
@@ -191,10 +155,9 @@ export function scriptedAnswer(question) {
 
 /** The chips the widget offers before anyone has typed anything. */
 export const QUICK_TOPICS = [
-  { id: 'reactivate', label: 'My account is deactivated' },
-  { id: 'why-deactivated', label: 'Why was I deactivated?' },
-  { id: 'invoice', label: 'Where are my invoices?' },
-  { id: 'plans', label: 'Plans and pricing' },
+  { id: 'renew', label: 'Buy or renew a licence' },
+  { id: 'read-only', label: 'My licence has ended' },
+  { id: 'trial', label: 'About the trial' },
   { id: 'password', label: 'I forgot my password' },
 ];
 
@@ -208,14 +171,14 @@ do not know and offer to pass the question to a human - do not guess, and never 
 policy, price, refund, timeline or feature.
 
 Rules you must not break:
-- A deactivated customer may restore access by choosing a paid plan and completing
-  payment on the Pricing page. You may direct them to the Pricing page.
-- Never claim payment succeeded unless the user provides that information.
+- Licences are sold directly. Never quote a price; send buying and renewal questions to
+  ${env.supportEmail}.
+- An account whose licence or trial has ended is read-only, never locked or deleted.
+- Never claim a licence was renewed unless the account line below says the licence is active.
 - Never ask for a password, card number, OTP or any payment credential.
 - Never state or guess the status of a specific account beyond what is given below.
-- Never ask for a password, card number, OTP or any payment credential.
 - No more than about 120 words. Plain sentences, no markdown headings, no bullet symbols
-  unless you are listing plans.
+  unless you are listing steps.
 - Write in the language the user wrote in. If they write Hinglish, reply in Hinglish.
 
 ${accountLine}
@@ -235,9 +198,9 @@ export async function modelAnswer(messages, { account = null } = {}) {
   if (!isLlmConfigured()) return null;
 
   const accountLine = account
-    ? `THE SIGNED-IN USER'S ACCOUNT (verified, safe to reference): plan ${account.plan}, `
-    + `status ${account.accountStatus}${account.statusReason ? ` (${account.statusReason})` : ''}`
-    + `${account.renewsAt ? `, renews ${new Date(account.renewsAt).toDateString()}` : ''}.`
+    ? `THE SIGNED-IN USER'S ACCOUNT (verified, safe to reference): ${account.licenceKind || 'account'}, `
+    + `${account.readOnly ? 'read-only' : 'active'}${account.statusReason ? ` (${account.statusReason})` : ''}`
+    + `${account.endsAt ? `, ends ${new Date(account.endsAt).toDateString()}` : ''}.`
     : 'The person asking is not signed in. You do not know anything about their account; '
     + 'ask them to leave a query with their account email if the answer depends on it.';
 

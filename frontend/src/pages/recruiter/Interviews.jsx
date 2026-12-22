@@ -67,7 +67,7 @@ export default function Interviews() {
         <button
           onClick={() => setShowForm(s => !s)}
           disabled={readOnly}
-          title={readOnly ? 'Scheduling interviews is paused while this account is deactivated' : undefined}
+          title={readOnly ? 'Scheduling interviews is paused while this account is read-only' : undefined}
           className="btn-primary btn-sm disabled:cursor-not-allowed disabled:opacity-50"
         >
           <PlusIcon /> <span className="hidden sm:inline">Schedule</span>

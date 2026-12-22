@@ -924,7 +924,7 @@ function CandidateCard({ session, assessmentId, position, onChanged, selected = 
               <button
                 onClick={() => setShowInterview(true)}
                 disabled={readOnly}
-                title={readOnly ? 'Scheduling interviews is paused while this account is deactivated' : undefined}
+                title={readOnly ? 'Scheduling interviews is paused while this account is read-only' : undefined}
                 className="flex-1 text-xs font-medium bg-cobalt-50 text-cobalt-700 hover:bg-cobalt-100 rounded-lg py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-cobalt-50"
               >
                 🗓 Interview
@@ -932,7 +932,7 @@ function CandidateCard({ session, assessmentId, position, onChanged, selected = 
               <button
                 onClick={() => setShowOffer(true)}
                 disabled={readOnly}
-                title={readOnly ? 'Sending offers is paused while this account is deactivated' : undefined}
+                title={readOnly ? 'Sending offers is paused while this account is read-only' : undefined}
                 className="flex-1 text-xs font-medium bg-green-50 text-green-700 hover:bg-green-100 rounded-lg py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-green-50"
               >
                 📄 Offer

@@ -143,7 +143,7 @@ export default function RecruiterDashboard() {
                     onClick={() => setPendingDelete(a)}
                     disabled={deleting === a.id || readOnly}
                     aria-label={`Delete ${a.position}`}
-                    title={readOnly ? 'Deleting is paused while this account is deactivated' : 'Delete'}
+                    title={readOnly ? 'Deleting is paused while this account is read-only' : 'Delete'}
                     className="rounded-lg p-2 text-ink-400 transition-colors hover:bg-fail-50 hover:text-fail-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-400"
                   >
                     <TrashIcon />

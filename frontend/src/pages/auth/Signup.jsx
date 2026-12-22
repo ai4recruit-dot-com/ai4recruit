@@ -7,24 +7,15 @@ import { useSeo } from '../../lib/seo.js';
 import { useToast } from '../../lib/toast.jsx';
 import { deviceFingerprint } from '../../lib/deviceId.js';
 import SupportWidget from '../../components/support/SupportWidget.jsx';
-import { Logo, Button, Field, Input, Textarea, Alert, ArrowRightIcon, CheckIcon, PasswordInput } from '../../components/ui/index.jsx';
+import AuthLayout, { AUTH_SUBMIT_CLASS } from '../../components/auth/AuthLayout.jsx';
+import { Button, Field, Input, Textarea, Alert, ArrowRightIcon, CheckIcon, PasswordInput } from '../../components/ui/index.jsx';
 
-// Billing identity is collected here rather than chased later, because the
-// first invoice is issued the moment someone upgrades - and an invoice with no
-// address, no GSTIN and no one to contact is not a document anybody can file.
-//
-// PAN and GST are optional: plenty of small companies have one, neither, or
-// only the other, and blocking a signup on a number the person may not have is
-// a worse trade than an invoice line that is occasionally blank. Everything
-// here is editable afterwards in Settings.
+// Company details are collected here rather than chased later: who the
+// account hires for, who to contact about the licence and how to reach them.
+// Everything here is editable afterwards in Settings.
 //
 // The server treats every one of these as optional (backend/lib/customer.js),
 // so what is required is a decision this form makes, not a contract change.
-
-const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
-
-const clean = (value) => String(value || '').replace(/[\s-]/g, '').toUpperCase();
 
 const MIN_PASSWORD = 8;
 
@@ -54,14 +45,14 @@ export default function Signup() {
   useSeo({
     title: 'Create an account',
     description:
-      `Start with three free assessments. ${brand.name} generates role-specific technical assessments, `
+      `Create your ${brand.name} workspace. ${brand.name} generates role-specific technical assessments, `
       + 'runs them proctored in the browser, and returns a score with the evidence behind it.',
     path: '/signup',
   });
 
   const [form, setForm] = useState({
     name: '', email: '', password: '', confirm: '',
-    companyName: '', contactPerson: '', mobile: '', companyAddress: '', gstin: '', pan: '',
+    companyName: '', contactPerson: '', mobile: '', companyAddress: '',
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState('');
@@ -79,13 +70,11 @@ export default function Signup() {
     if (form.password.length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`;
     if (form.confirm !== form.password) errors.confirm = 'Both passwords must match.';
 
-    // Billing identity. Checked here as well as on the server so a typo is
+    // Company details. Checked here as well as on the server so a typo is
     // caught before the request, not after it.
-    if (form.companyName.trim().length < 2) errors.companyName = 'Enter the company being billed.';
+    if (form.companyName.trim().length < 2) errors.companyName = 'Enter your company name.';
     if (form.mobile.replace(/\D/g, '').length < 7) errors.mobile = 'Enter a reachable mobile number.';
-    if (form.companyAddress.trim().length < 10) errors.companyAddress = 'Enter the full billing address.';
-    if (form.pan && !PAN_PATTERN.test(clean(form.pan))) errors.pan = 'PAN looks like ABCDE1234F.';
-    if (form.gstin && !GSTIN_PATTERN.test(clean(form.gstin))) errors.gstin = 'GST number looks like 29ABCDE1234F1Z5.';
+    if (form.companyAddress.trim().length < 10) errors.companyAddress = 'Enter the full company address.';
 
     return errors;
   }
@@ -131,10 +120,6 @@ export default function Signup() {
         contactPerson: form.contactPerson.trim() || form.name.trim(),
         mobile: form.mobile.trim(),
         companyAddress: form.companyAddress.trim(),
-        // Sent only when filled in, so the server's optional-means-absent
-        // handling applies and nothing is stored as an empty string.
-        ...(form.gstin.trim() ? { gstin: clean(form.gstin) } : {}),
-        ...(form.pan.trim() ? { pan: clean(form.pan) } : {}),
         // Which browser this is, so a five-day trial cannot be had five
         // times over by changing the email address. See lib/deviceId.js
         // for what this is and, more importantly, what it is not.
@@ -144,7 +129,7 @@ export default function Signup() {
       // The account was created either way; only the trial was withheld.
       // Said here rather than left to be discovered at the first refusal.
       if (data.trialRefused) {
-        toast.info(data.trialMessage || 'A free trial has already been used. Choose a plan to begin.');
+        toast.info(data.trialMessage || 'A free trial has already been used. Contact us for a licence to begin.');
       } else if (data.trial?.daysRemaining) {
         toast.success(`Your ${data.trial.daysRemaining}-day free trial has started.`);
       }
@@ -160,16 +145,27 @@ export default function Signup() {
   }
 
   return (
-    <div className="grid min-h-screen bg-paper lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
-      <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-14 xl:px-16">
-        <div className="mx-auto w-full max-w-[27rem]">
-          <Logo size="md" className="mb-10" />
-
-          <h1 className="font-display text-2xl font-semibold text-ink-900">Create your account</h1>
-          <p className="mt-2 text-sm text-ink-500">Free to start. No card, no sales call.</p>
-
-          <form ref={formRef} onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+    <AuthLayout
+      wide
+      title="Create your workspace"
+      subtitle="Set up your hiring workspace in a minute. Your first assessment can go out today."
+      panel={{
+        eyebrow: 'Get started',
+        heading: 'Know more before you interview.',
+        body: 'Create role-specific assessments, run them proctored in the browser, and shortlist on evidence rather than a CV.',
+        points: INCLUDED.map(text => ({ Icon: CheckIcon, text })),
+      }}
+      footer={(
+        <>
+          Already have an account?{' '}
+          <Link to="/login" className="font-semibold text-cobalt-700 hover:underline">Sign in</Link>
+        </>
+      )}
+    >
+          <form ref={formRef} onSubmit={handleSubmit} className="space-y-5" noValidate>
             {error && <Alert tone="error">{error}</Alert>}
+
+            <SectionLabel step="1" title="Your account" />
 
             <Field label="Full name" required error={fieldErrors.name}>
               {(props) => (
@@ -204,11 +200,12 @@ export default function Signup() {
               )}
             </Field>
 
-            <div className="border-t border-ink-100 pt-5">
-              <h2 className="font-display text-base font-semibold text-ink-900">Billing details</h2>
-              <p className="mt-1 text-sm text-ink-500 text-pretty">
-                These appear on your invoices. You can change any of them later in Settings.
-              </p>
+            <div className="pt-3">
+              <SectionLabel
+                step="2"
+                title="Company details"
+                hint="Who you hire for and how to reach you. You can change any of them later in Settings."
+              />
             </div>
 
             <Field label="Company name" required error={fieldErrors.companyName}>
@@ -224,7 +221,7 @@ export default function Signup() {
                 {(props) => (
                   <Input {...props} autoComplete="name"
                     value={form.contactPerson} onChange={set('contactPerson')}
-                    placeholder="Who to address invoices to" error={fieldErrors.contactPerson} />
+                    placeholder="Who we should contact" error={fieldErrors.contactPerson} />
                 )}
               </Field>
 
@@ -245,30 +242,12 @@ export default function Signup() {
               )}
             </Field>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="GST number" hint="Optional." error={fieldErrors.gstin}>
-                {(props) => (
-                  <Input {...props} autoCapitalize="characters" spellCheck={false}
-                    value={form.gstin} onChange={set('gstin')}
-                    placeholder="29ABCDE1234F1Z5" error={fieldErrors.gstin} />
-                )}
-              </Field>
-
-              <Field label="PAN" hint="Optional." error={fieldErrors.pan}>
-                {(props) => (
-                  <Input {...props} autoCapitalize="characters" spellCheck={false}
-                    value={form.pan} onChange={set('pan')}
-                    placeholder="ABCDE1234F" error={fieldErrors.pan} />
-                )}
-              </Field>
-            </div>
-
-            <Button type="submit" loading={loading} className="w-full py-3">
+            <Button type="submit" loading={loading} className={AUTH_SUBMIT_CLASS}>
               {loading ? 'Creating account' : 'Create account'} {!loading && <ArrowRightIcon />}
             </Button>
 
             <p className="text-xs text-ink-400 text-pretty">
-              Your details are used to run your account and to issue invoices. To stop repeated free trials, we also keep
+              Your details are used to run your account and its licence. To stop repeated free trials, we also keep
               one-way hashes of your device, network and browser. See our{' '}
               <Link to="/privacy" className="font-medium text-ink-500 underline hover:text-ink-700">
                 privacy notice
@@ -276,58 +255,23 @@ export default function Signup() {
             </p>
           </form>
 
-          <p className="mt-6 text-sm text-ink-500">
-            Already have an account?{' '}
-            <Link to="/login" className="font-medium text-cobalt-700 hover:underline">Sign in</Link>
-          </p>
-        </div>
-      </div>
-
-      <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-14 xl:px-20">
-        <div className="pointer-events-none absolute inset-0 bg-dots opacity-40" aria-hidden="true" />
-        {/* A soft anchor behind the panel, so the column has depth rather than
-            being a flat white half. */}
-        <div
-          className="pointer-events-none absolute -right-24 top-1/2 h-[26rem] w-[26rem] -translate-y-1/2 rounded-full bg-cobalt-400/10 blur-3xl"
-          aria-hidden="true"
-        />
-
-        <div className="relative max-w-md">
-          <p className="eyebrow">Start free</p>
-          <p className="mt-4 font-display text-2xl font-semibold leading-snug tracking-[-0.02em] text-ink-900 text-balance">
-            Know more before you interview.
-          </p>
-          <p className="mt-3 text-ink-600 text-pretty">
-            Create role-specific assessments, run them proctored in the browser, and shortlist on
-            evidence rather than a CV.
-          </p>
-
-          <div className="mt-8 border-t border-ink-100 pt-6">
-            <p className="font-mono text-2xs font-semibold uppercase tracking-eyebrow text-ink-400">
-              Included on the free plan
-            </p>
-            <ul className="mt-4 space-y-3">
-              {INCLUDED.map(item => (
-                <li key={item} className="flex items-start gap-2.5 text-sm text-ink-700">
-                  <CheckIcon className="mt-0.5 flex-shrink-0 text-pass-600" />
-                  <span className="text-pretty">{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <p className="mt-8 text-sm text-ink-500 text-pretty">
-            No card required. {brand.name} publishes its full scoring and fairness method, including
-            its limitations.
-          </p>
-          <Link to="/privacy" className="mt-3 inline-flex text-sm font-medium text-cobalt-700 hover:underline">
-            Read our privacy policy →
-          </Link>
-        </div>
-      </aside>
-
       {/* Public page - the same help the landing page offers. */}
       <SupportWidget />
+    </AuthLayout>
+  );
+}
+
+/* A numbered heading that splits the long form into two short ones. */
+function SectionLabel({ step, title, hint }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#00B4FF] to-cobalt-600 font-mono text-2xs font-semibold text-white">
+        {step}
+      </span>
+      <div>
+        <h2 className="font-display text-base font-semibold text-ink-900">{title}</h2>
+        {hint && <p className="mt-0.5 text-sm text-ink-500 text-pretty">{hint}</p>}
+      </div>
     </div>
   );
 }

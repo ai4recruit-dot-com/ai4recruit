@@ -14,6 +14,7 @@ import { startRetentionScheduler } from './jobs/retention.js';
 import './jobs/sendMail.js';
 import { reportOnBoot } from './config/configDoctor.js';
 import { verifyBrandLogo } from './config/brandAsset.js';
+import { isLiveDeploymentOrigin, startDeploymentCache } from './domain/deployments/deployments.js';
 
 try {
   assertEnv();
@@ -33,7 +34,10 @@ const io = new SocketIO(httpServer, {
       const cleaned = origin.replace(/\/$/, '');
       if (allowedOrigins.includes(cleaned)) return callback(null, true);
       if (!isProd && /^http:\/\/localhost:\d+$/.test(cleaned)) return callback(null, true);
-      callback(new Error('Origin not allowed'));
+      // Live client domains from the admin panel, same as the HTTP CORS check in app.js.
+      isLiveDeploymentOrigin(cleaned)
+        .catch(() => false)
+        .then(ok => (ok ? callback(null, true) : callback(new Error('Origin not allowed'))));
     },
     methods: ['GET', 'POST'],
     credentials: true,
@@ -60,6 +64,8 @@ httpServer.listen(env.port, () => {
   startDunningScheduler();
   startWorker();
   startRetentionScheduler();
+  // Live client domains, held in memory for CORS and emailed links.
+  startDeploymentCache();
 
   // Settings whose failure is otherwise silent - a logo URL that serves HTML,
   // emailed links pointing at a site that is not this one, an unverified

@@ -4,6 +4,21 @@ import {
   getCandidateToken, saveCandidateAuth,
 } from './lib/auth.js';
 import { getAdminToken, clearAdminAuth } from './lib/adminAuth.js';
+// Used only inside the interceptor, at call time, so the import cycle with
+// deployment.js (which uses this client) is harmless.
+import { appPath, getBasename } from './lib/deployment.js';
+
+/**
+ * The current path as the router sees it. On a client domain the browser shows
+ * /campus-recruit/recruiter/..., the router knows it as /recruiter/....
+ */
+function routerPath() {
+  const base = getBasename();
+  const path = window.location.pathname;
+  return base !== '/' && path.toLowerCase().startsWith(base.toLowerCase())
+    ? (path.slice(base.length) || '/')
+    : path;
+}
 
 const BASE = import.meta.env.VITE_API_URL || '';
 
@@ -46,8 +61,9 @@ api.interceptors.response.use(
     // recruiter one - they are different accounts in different key spaces.
     if (status === 401 && isAdmin) {
       clearAdminAuth();
-      if (window.location.pathname.startsWith('/admin') && window.location.pathname !== '/admin/login') {
-        window.location.replace('/admin/login');
+      const here = routerPath();
+      if (here.startsWith('/admin') && here !== '/admin/login') {
+        window.location.replace(appPath('/admin/login'));
       }
       return Promise.reject(error);
     }
@@ -58,10 +74,13 @@ api.interceptors.response.use(
     // account to sign in with.
     if (status === 401 && !isCandidate && !isInterview && !isAdmin) {
       clearAuth();
-      const onAuthPage = ['/login', '/signup', '/'].includes(window.location.pathname);
+      // On a client domain these must stay under its path - a bare /login
+      // would land on the client's own website.
+      const here = routerPath();
+      const onAuthPage = ['/login', '/signup', '/'].includes(here);
       if (!onAuthPage) {
-        const next = encodeURIComponent(window.location.pathname + window.location.search);
-        window.location.replace(`/login?next=${next}`);
+        const next = encodeURIComponent(here + window.location.search);
+        window.location.replace(`${appPath('/login')}?next=${next}`);
       }
     }
     return Promise.reject(error);
@@ -72,8 +91,8 @@ api.interceptors.response.use(
  * True when the API answered 404 because the route does not exist - as opposed
  * to answering 404 because the *thing* does not exist.
  *
- * The distinction matters and is easy to get wrong. "No invoice with that
- * number" and "this build of the API has no invoices endpoint" are both 404s,
+ * The distinction matters and is easy to get wrong. "No assessment with that
+ * id" and "this build of the API has no such endpoint" are both 404s,
  * but only the second one means the deployment is behind and there is nothing
  * the user can do about it. Telling someone to "try again" in that case sends
  * them round a loop that cannot end.
@@ -357,34 +376,21 @@ export const candidateOfferAPI = {
 };
 
 // ── Billing ─────────────────────────────────────────────────────────────
+// AI4RECRUIT is licensed per company, a year at a time, and arranged with our
+// team, so the customer side is read-only: what the licence is and when it runs.
 export const billingAPI = {
-  /** Public plan catalogue: amounts, quotas and the Razorpay key id. */
+  /** Feature names. Every licensed account has every feature. */
   getPlans: () => api.get('/billing/plans').then(r => r.data),
-  /** Current plan plus live usage and which plan changes are permitted. */
+  /** Live usage plus the licence snapshot, for the gates across the app. */
   getPlan: () => api.get('/billing/plan').then(r => r.data),
   getUsage: () => api.get('/billing/usage').then(r => r.data),
-  createOrder: (plan) => api.post('/billing/razorpay/order', { plan }).then(r => r.data),
-  verifyPayment: (payload) => api.post('/billing/razorpay/verify', payload).then(r => r.data),
-  // Autopay (Razorpay Subscriptions): monthly debit until cancelled.
-  createSubscription: (plan) => api.post('/billing/razorpay/subscription', { plan }).then(r => r.data),
-  verifySubscription: (payload) => api.post('/billing/razorpay/subscription/verify', payload).then(r => r.data),
-  cancelAutopay: () => api.post('/billing/autopay/cancel').then(r => r.data),
-  /** Downgrade. Refused server-side if the free allowance is already spent. */
-  changePlan: (plan) => api.post('/billing/plan/change', { plan }).then(r => r.data),
-  /** Legacy Stripe checkout, kept for existing subscriptions. */
-  createCheckout: (plan) => api.post('/billing/checkout', { plan }).then(r => r.data),
-
-  /** Every invoice on this account, newest first. Written on each payment. */
-  listInvoices: () => api.get('/billing/invoices').then(r => r.data),
-  getInvoice: (id) => api.get(`/billing/invoices/${encodeURIComponent(id)}`).then(r => r.data),
-  /** The same PDF that was attached to the invoice email. */
-  downloadInvoice: (id) =>
-    downloadFile(`/billing/invoices/${encodeURIComponent(id)}/pdf`, `invoice-${id}.pdf`),
+  /** The licence and its dates: { licence, termMonths, company, contactEmail }. */
+  getLicence: () => api.get('/billing/licence').then(r => r.data),
 };
 
 // ── Support (public - no session required) ──────────────────────────────
-// The help widget lives on the marketing site, in front of the login, because
-// a customer locked out of a deactivated account has no dashboard left to read.
+// The help widget lives on the marketing site, in front of the login, so it
+// can help before someone has an account or while they are signed out.
 export const supportAPI = {
   topics: () => api.get('/support/topics').then(r => r.data),
   chat: (messages) => api.post('/support/chat', { messages }).then(r => r.data),
@@ -425,7 +431,7 @@ export const interviewRoomAPI = {
 /// ── Admin panel ─────────────────────────────────────────────────────────
 // Admin requests carry the admin token explicitly, and are marked so a 401
 // bounces to the admin sign-in rather than the recruiter one.
-function adminConfig(extra = {}) {
+export function adminConfig(extra = {}) {
   const token = getAdminToken();
   return {
     ...extra,
@@ -447,7 +453,7 @@ export const adminAPI = {
   login: (data) => api.post('/admin/login', data, { _admin: true }).then(r => r.data),
   me: () => api.get('/admin/me', adminConfig()).then(r => r.data),
   stats: () => api.get('/admin/stats', adminConfig()).then(r => r.data),
-  /** Day-by-day collected money and sign-ups; from/to are YYYY-MM-DD (IST days). */
+  /** Day-by-day sign-ups; from/to are YYYY-MM-DD (IST days). */
   dailyStats: (from, to) =>
     api.get('/admin/stats/daily', { ...adminConfig(), params: { from, to } }).then(r => r.data),
   /** Deployment health: settings whose failure is otherwise invisible. */
@@ -468,38 +474,30 @@ export const adminAPI = {
   customer: (email) =>
     api.get(`/admin/customers/${encodeURIComponent(email)}`, adminConfig()).then(r => r.data),
 
-  // ── Payments ──────────────────────────────────────────────────────────
-  // The invoice ledger: every payment on the platform, filtered and paged
-  // server-side like the customer list.
-  payments: (params = {}) => {
+  // ── Licences ──────────────────────────────────────────────────────────
+  // Arranged directly with each company: the operator sets the licence dates,
+  // renews it a year at a time and sends renewal notices. No payment records
+  // are kept here - payment happens outside the app.
+  licences: (params = {}) => {
     const query = Object.fromEntries(
-      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+      Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined),
     );
-    return api.get('/admin/payments', adminConfig({ params: query })).then(r => r.data);
+    return api.get('/admin/licences', adminConfig({ params: query })).then(r => r.data);
   },
-  payment: (id) => api.get(`/admin/payments/${encodeURIComponent(id)}`, adminConfig()).then(r => r.data),
-  customerPayments: (email) =>
-    api.get(`/admin/customers/${encodeURIComponent(email)}/payments`, adminConfig()).then(r => r.data),
-  downloadInvoice: (id) =>
-    api.get(`/admin/payments/${encodeURIComponent(id)}/pdf`, adminConfig({ responseType: 'blob' }))
-      .then((res) => {
-        const url = URL.createObjectURL(res.data);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `invoice-${id}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }),
-
-  // ── Activation ────────────────────────────────────────────────────────
-  // Reactivating a deactivated account is an operator-only action - there is
-  // no customer-facing equivalent of these two calls anywhere in the product.
-  deactivateCustomer: (email, payload = {}) =>
-    api.post(`/admin/customers/${encodeURIComponent(email)}/deactivate`, payload, adminConfig()).then(r => r.data),
-  activateCustomer: (email, payload = {}) =>
-    api.post(`/admin/customers/${encodeURIComponent(email)}/activate`, payload, adminConfig()).then(r => r.data),
+  /** { startsAt, endsAt, status: 'active'|'suspended', notes, notify }. */
+  setLicence: (email, payload) =>
+    api.put(`/admin/customers/${encodeURIComponent(email)}/licence`, payload, adminConfig()).then(r => r.data),
+  /**
+   * Adds 12 months: from the current end date while the licence is still
+   * running, otherwise from today. Leaves it active. Body: { notify? }.
+   */
+  renewLicence: (email, body = {}) =>
+    api.post(`/admin/customers/${encodeURIComponent(email)}/licence/renew`, body, adminConfig()).then(r => r.data),
+  sendLicenceNotice: (email, payload = {}) =>
+    api.post(`/admin/customers/${encodeURIComponent(email)}/licence/notice`, payload, adminConfig()).then(r => r.data),
+  setTrialLimit: (email, limit) =>
+    api.put(`/admin/customers/${encodeURIComponent(email)}/trial-limit`, { limit }, adminConfig()).then(r => r.data),
+  runLicenceSweep: () => api.post('/admin/licences/sweep', {}, adminConfig()).then(r => r.data),
 
   // ── Support queue ─────────────────────────────────────────────────────
   supportQueries: (params = {}) => {

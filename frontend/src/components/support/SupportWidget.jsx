@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supportAPI, errorMessage, isEndpointMissing } from '../../api.js';
-import { brand } from '../../config/brand.js';
+import { brand, salesHref } from '../../config/brand.js';
 import { SUPPORT_OPEN_EVENT } from '../../lib/accountStatus.js';
 import { getUser } from '../../lib/auth.js';
 import {
@@ -11,17 +11,14 @@ import {
 /**
  * The help widget.
  *
- * It sits on the public site, in front of the sign-in screen, because the
- * person who most needs it is the one who cannot get past that screen: an
- * account deactivated for non-payment has no dashboard left to explain itself,
- * and reactivation is an operator action, so the only useful thing the product
- * can do is tell them that clearly and take their message.
+ * It sits on the public site, in front of the sign-in screen, and inside the
+ * product, so someone with a question - before they have an account, or after
+ * forgetting a password - can always reach us.
  *
  * Two modes in one panel:
  *
- *   · Chat - answers about activation, billing, plans and the rest. The
- *     activation answers are scripted on the server, so they are identical
- *     every time and do not depend on an AI provider being reachable.
+ *   · Chat - answers about licences, renewals, the trial and the rest. The licence answers are scripted on the server, so they are
+ *     identical every time and do not depend on an AI provider being reachable.
  *   · Query - a form that reaches a human. Always one tap away, and offered
  *     automatically whenever the assistant says it cannot help.
  *
@@ -38,7 +35,7 @@ const STORAGE_KEY = `${brand.storagePrefix}_support_thread`;
  * here degrades a label rather than losing a message.
  */
 const SUPPORT_CATEGORY_FALLBACK = [
-  'account-activation', 'billing', 'payment', 'assessment', 'interview', 'technical', 'other',
+  'licence', 'assessment', 'interview', 'technical', 'other',
 ];
 
 /** The message a failed call should show, chosen by what actually went wrong. */
@@ -57,8 +54,8 @@ function describeFailure(err) {
 }
 
 /* ── Persistence ──────────────────────────────────────────────────────── */
-// A thread survives a reload, because someone chasing a locked-out account
-// will refresh, navigate to the login and come back.
+// A thread survives a reload, because someone mid-question will refresh,
+// navigate to the login and come back.
 
 function loadThread() {
   try {
@@ -117,7 +114,7 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
   const [form, setForm] = useState({
     name: user?.name || '',
     email: user?.email || '',
-    category: 'account-activation',
+    category: 'licence',
     subject: '',
     message: '',
   });
@@ -186,7 +183,7 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Your name" required>
           {(props) => (
-            <Input {...props} required value={form.name} onChange={set('name')} placeholder="Priya R" />
+            <Input {...props} required value={form.name} onChange={set('name')} placeholder="Your name" />
           )}
         </Field>
         <Field label="Email" required>
@@ -213,11 +210,11 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
 
       <Field label="Subject">
         {(props) => (
-          <Input {...props} value={form.subject} onChange={set('subject')} placeholder="Account deactivated - please reactivate" />
+          <Input {...props} value={form.subject} onChange={set('subject')} placeholder="Licence renewal for our company" />
         )}
       </Field>
 
-      <Field label="Message" required hint="Include your account email and, for a payment, the reference starting pay_.">
+      <Field label="Message" required hint="Include your account email so we can find your account.">
         {(props) => (
           <Textarea
             {...props} required rows={4} value={form.message} onChange={set('message')}
@@ -313,8 +310,8 @@ export default function SupportWidget() {
 
   // Lets anything on the page open this panel without the widget having to
   // take props or its state having to be lifted into every page that mounts
-  // it. A deactivated account's banner is the reason it exists: "get help"
-  // there should land in the message form, not in a mail client.
+  // it. The read-only banner's "get help" should land here, not in a mail
+  // client.
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener(SUPPORT_OPEN_EVENT, onOpen);
@@ -364,7 +361,7 @@ export default function SupportWidget() {
   }
 
   const greeting = meta?.greeting
-    || 'Hi - ask me about account activation, payments and invoices, or plans.';
+    || 'Hi - ask me about your licence, the trial, or using the product.';
 
   return (
     <>
@@ -476,14 +473,14 @@ export default function SupportWidget() {
                 )}
 
                 {suggestions.map(suggestion => {
-                  const isPricing = suggestion.toLowerCase().includes('pricing');
+                  const isPricing = /pricing|buy or renew|buy a licence|renew my licence/i.test(suggestion);
 
                   return (
                     <button
                       key={suggestion}
                       onClick={() => {
                         if (isPricing) {
-                          window.location.assign('/pricing');
+                          window.location.assign(salesHref);
                           return;
                         }
 
@@ -500,7 +497,7 @@ export default function SupportWidget() {
                           : "rounded-full border border-ink-200 bg-white px-3 py-1.5 text-xs text-ink-700 transition-colors hover:border-cobalt-300 hover:bg-cobalt-50 hover:text-cobalt-700"
                       }
                     >
-                      {isPricing ? 'Go to Pricing & Pay' : suggestion}
+                      {isPricing ? 'Talk to sales' : suggestion}
                     </button>
                   );
                 })}
@@ -530,7 +527,7 @@ export default function SupportWidget() {
                     // every messaging surface uses.
                     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); }
                   }}
-                  placeholder="Ask about activation, billing, plans…"
+                  placeholder="Ask about your licence, the trial, assessments…"
                   aria-label="Your question"
                   className="max-h-24 min-h-[2.5rem] flex-1 resize-none rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-300 focus:border-cobalt-400 focus:outline-none focus:ring-2 focus:ring-cobalt-100"
                 />

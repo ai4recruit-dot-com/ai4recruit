@@ -5,13 +5,15 @@
 // match what /pricing advertises - they were previously only marketing copy,
 // so nothing actually stopped a free account creating unlimited assessments.
 
+import { licenceState } from '../licence/licence.js';
+
 export const PLAN_RANK = { free: 0, growth: 1, scale: 2 };
 
 export const PLANS = {
   free: {
     id: 'free',
     name: 'Starter',
-    // Price in the smallest currency unit (paise), as Razorpay expects.
+    // Price in the smallest currency unit (paise). Legacy: kept for old records.
     amount: 0,
     currency: 'INR',
     // Unlimited, because the limit on Starter is time rather than volume.
@@ -97,9 +99,17 @@ export function allFeatures() {
     .filter(id => Object.values(PLANS).some(p => p.features.includes(id)));
 }
 
-/** Does this account's plan include `feature`? */
-export function hasFeature(user, feature) {
-  return planOf(user).features.includes(feature);
+/**
+ * Does this account include `feature`?
+ *
+ * Always yes now. AI4RECRUIT is licensed, not sold in tiers: a licence and the
+ * trial both unlock every feature (the trial is limited by time and by number
+ * of roles instead - see domain/licence/licence.js). Read-only accounts are
+ * stopped from writing by the licence guard, not here. Kept as a function so
+ * the call sites in the routes need no change.
+ */
+export function hasFeature(_user, _feature) {
+  return true;
 }
 
 /**
@@ -151,7 +161,7 @@ export function featureUpgradeError(user, feature) {
     currentPlan: plan.id,
     requiredPlan: upgrades[0]?.id || null,
     availableOn: upgrades.map(p => p.id),
-    upgradeUrl: '/pricing',
+    upgradeUrl: null,
   };
 }
 
@@ -222,9 +232,12 @@ export function readUsage(user, now = new Date()) {
  * (still 1 spent), come back to free and two remain.
  */
 export function assessmentAllowance(user, now = new Date()) {
-  const plan = planOf(user);
   const usage = readUsage(user, now);
-  const limit = plan.assessmentQuota;
+  // Only a running trial is capped: at the operator-set number of roles
+  // (1 to 5). A licensed, legacy or read-only account is not counted here -
+  // a read-only one is refused by the licence check before this is asked.
+  const state = licenceState(user, now);
+  const limit = state.kind === 'trial' ? state.roleLimit : Infinity;
 
   if (limit === Infinity) {
     return { allowed: true, unlimited: true, used: usage.freeAssessmentsUsed, limit: null, remaining: null };
@@ -242,11 +255,10 @@ export function assessmentAllowance(user, now = new Date()) {
 
 /** Can this account invite another candidate in the current month? */
 export function candidateAllowance(user, now = new Date()) {
-  const plan = planOf(user);
   const usage = readUsage(user, now);
-  // Starter is capped per day; the paid plans per month.
-  const perDay = plan.candidatesPerDay;
-  const limit = perDay ?? plan.candidatesPerMonth;
+  // Candidate invitations are not metered under a licence or a trial.
+  const perDay = null;
+  const limit = Infinity;
 
   if (limit === Infinity) {
     return {

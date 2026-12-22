@@ -7,11 +7,11 @@
 // one spreadsheet cell is not something anyone reads.
 //
 // PDFKit's built-in Helvetica is WinAnsi-encoded, so every string drawn here
-// goes through pdfSafe() - the same rule that turns a rupee sign into "¹" on an
-// invoice applies to an em dash or a curly quote in an explanation.
+// goes through pdfSafe() (pdf/pdfText.js) - a rupee sign, an em dash or a
+// curly quote in an explanation would otherwise come out as a stray character.
 
 import PDFDocument from 'pdfkit';
-import { pdfSafe } from '../domain/billing/invoice.js';
+import { pdfSafe } from './pdfText.js';
 
 const PAGE = { width: 595, height: 842 };       // A4 portrait
 const M = 50;

@@ -43,9 +43,6 @@ function withTimeout(promise, ms, label) {
 const INDEX_KEY = 'assessments_index';
 const USERS_INDEX = 'users_index';
 const ADMINS_INDEX = 'admins_index';
-// Every invoice on the platform, so the admin payment ledger is one index read
-// rather than a scan of every customer document.
-const INVOICES_INDEX = 'invoices_index';
 // Queries left with the support widget, including from people who cannot sign in.
 const SUPPORT_INDEX = 'support_index';
 const PRIVACY_INDEX = 'privacy_requests_index';
@@ -996,72 +993,6 @@ export const store = {
     });
   },
 
-  /** Records a plan change plus its payment reference, for the billing audit trail. */
-  async applyPlanChange(email, { plan, provider, reference, amount, currency }) {
-    return withLock(`user:${norm(email)}`, async () => {
-      const key = `user:${norm(email)}`;
-      const user = await redis.get(key);
-      if (!user) return null;
-
-      const previous = user.plan || 'free';
-      user.plan = plan;
-      user.planActivatedAt = new Date().toISOString();
-      user.planProvider = provider || user.planProvider || null;
-
-      const entry = {
-        at: new Date().toISOString(),
-        from: previous,
-        to: plan,
-        provider: provider || null,
-        reference: reference || null,
-        amount: amount ?? null,
-        currency: currency || null,
-      };
-      // Keep the last 50 changes; the history is for support, not analytics.
-      user.planHistory = [...(user.planHistory || []), entry].slice(-50);
-
-      // A scheduled downgrade is answered by any plan change that actually
-      // happens, whichever way it went:
-      //
-      //   · the sweep applying it - it has landed, so it is no longer pending
-      //   · a payment moving them back up - they changed their mind, and a
-      //     downgrade firing weeks later on an account that has since renewed
-      //     would silently undo something they paid for
-      //
-      // Clearing it here rather than at each call site means neither path can
-      // forget.
-      user.pendingPlanChange = null;
-
-      await redis.set(key, user);
-      return user;
-    });
-  },
-
-  /**
-   * Marks a Razorpay payment id as consumed. Returns false if it was already
-   * claimed, so a replayed verify call - or a webhook arriving after the
-   * client-side verify already ran - cannot upgrade an account twice.
-   */
-  async claimPaymentOnce(paymentId, ttlSeconds = 60 * 60 * 24 * 30) {
-    const ok = await redis.set(`payment:${paymentId}`, Date.now(), { nx: true, ex: ttlSeconds });
-    return !!ok;
-  },
-
-  /**
-   * Stores a pending Razorpay order so verification can check the plan and
-   * amount against what was actually ordered, rather than trusting the client
-   * to say which plan it paid for.
-   */
-  async saveOrder(order, ttlSeconds = 60 * 60 * 24) {
-    await redis.set(`order:${order.id}`, order, { ex: ttlSeconds });
-    return order;
-  },
-
-  async getOrder(orderId) {
-    if (!orderId) return null;
-    return redis.get(`order:${orderId}`);
-  },
-
   // ── Admins (operators, not customers) ──────────────────────────────────
   // Kept under a separate key prefix and index from `user:` so an admin can
   // never be resolved by the recruiter lookups, and a recruiter can never be
@@ -1126,25 +1057,6 @@ export const store = {
 
   async countUsers() {
     return redis.scard(USERS_INDEX);
-  },
-
-  async getUserByStripeId(stripeCustomerId) {
-    if (!stripeCustomerId) return null;
-    const emails = await redis.smembers(USERS_INDEX);
-    if (!emails.length) return null;
-    const users = await Promise.all(emails.map(e => redis.get(`user:${e}`)));
-    return users.filter(Boolean).find(u => u.stripeCustomerId === stripeCustomerId) || null;
-  },
-
-  /** Resolves a Razorpay subscription/customer id back to its account. */
-  async getUserByRazorpayId(razorpayId) {
-    if (!razorpayId) return null;
-    const emails = await redis.smembers(USERS_INDEX);
-    if (!emails.length) return null;
-    const users = await Promise.all(emails.map(e => redis.get(`user:${e}`)));
-    return users.filter(Boolean).find(
-      u => u.razorpayCustomerId === razorpayId || u.razorpaySubscriptionId === razorpayId
-    ) || null;
   },
 
   // ── Interviews ─────────────────────────────────────────────────────────
@@ -1398,140 +1310,7 @@ export const store = {
     return record;
   },
 
-  // ── Invoices and the payment ledger ────────────────────────────────────
-  //
-  // An invoice is written in two places on purpose: onto the user document, so
-  // the account's own billing page is a single read, and under `invoice:<id>`
-  // with an id in a global index, so the admin panel can list every payment on
-  // the platform without loading every customer record first.
-
-  async saveInvoice(email, invoice) {
-    const owner = norm(email);
-    const record = { ...invoice, recruiterEmail: owner };
-
-    await redis.set(`invoice:${invoice.id}`, record);
-    await redis.sadd(INVOICES_INDEX, invoice.id);
-    await redis.sadd(`invoices:${owner}`, invoice.id);
-
-    // The last 100 invoices also ride along on the user document. Older ones
-    // stay readable through the index; the copy is a convenience, not the
-    // system of record.
-    await withLock(`user:${owner}`, async () => {
-      const key = `user:${owner}`;
-      const user = await redis.get(key);
-      if (!user) return;
-      user.invoices = [...(user.invoices || []), {
-        id: invoice.id,
-        issuedAt: invoice.issuedAt,
-        plan: invoice.line?.plan || null,
-        amount: invoice.amount,
-        currency: invoice.currency,
-        status: invoice.status,
-        paymentId: invoice.payment?.paymentId || null,
-      }].slice(-100);
-      user.lastInvoiceId = invoice.id;
-      await redis.set(key, user);
-    });
-
-    return record;
-  },
-
-  async getInvoice(id) {
-    if (!id) return null;
-    return redis.get(`invoice:${id}`);
-  },
-
-  /**
-   * Applies `updater` to a stored invoice and writes it back.
-   *
-   * Used to stamp the outcome of the invoice email onto the record, so a
-   * rejected send is visible to an operator instead of living only in a log
-   * line. Returns null when the invoice does not exist or does not belong to
-   * `email` - an id alone must not be enough to write to someone else's row.
-   */
-  async updateInvoice(email, id, updater) {
-    if (!id) return null;
-    const owner = norm(email);
-
-    return withLock(`invoice:${id}`, async () => {
-      const key = `invoice:${id}`;
-      const invoice = await redis.get(key);
-      if (!invoice) return null;
-      if (invoice.recruiterEmail && norm(invoice.recruiterEmail) !== owner) return null;
-
-      updater(invoice);
-      await redis.set(key, invoice);
-
-      // Keep the convenience copy on the user document in step, for the
-      // fields it actually holds.
-      await withLock(`user:${owner}`, async () => {
-        const userKey = `user:${owner}`;
-        const user = await redis.get(userKey);
-        if (!user?.invoices?.length) return;
-        const row = user.invoices.find(i => i.id === id);
-        if (!row) return;
-        row.status = invoice.status;
-        await redis.set(userKey, user);
-      });
-
-      return invoice;
-    });
-  },
-
-  async getInvoicesFor(email) {
-    const ids = await redis.smembers(`invoices:${norm(email)}`);
-    if (!ids.length) return [];
-    const docs = await readMany(ids.map(id => `invoice:${id}`));
-    return docs.filter(Boolean).sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
-  },
-
-  /** Every invoice on the platform, newest first. Read by the admin panel. */
-  async getAllInvoices() {
-    const ids = await redis.smembers(INVOICES_INDEX);
-    if (!ids.length) return [];
-    const docs = await readMany(ids.map(id => `invoice:${id}`));
-    return docs.filter(Boolean).sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt));
-  },
-
-  async countInvoices() {
-    return redis.scard(INVOICES_INDEX);
-  },
-
   // ── Billing cycle ──────────────────────────────────────────────────────
-
-  /**
-   * Records that a paid period has been bought and when it runs out.
-   *
-   * Separate from applyPlanChange rather than folded into it: that function is
-   * also used for downgrades, cancellations and webhook-driven moves to free,
-   * none of which should set a renewal date. Keeping the two apart means the
-   * expiry clock is only ever started by an actual payment.
-   */
-  async startBillingPeriod(email, { plan, expiresAt, invoiceId, paymentId, amount, currency, provider }) {
-    return withLock(`user:${norm(email)}`, async () => {
-      const key = `user:${norm(email)}`;
-      const user = await redis.get(key);
-      if (!user) return null;
-
-      const now = new Date().toISOString();
-      user.planStartedAt = now;
-      user.planExpiresAt = expiresAt;
-      user.lastPaymentAt = now;
-      user.lastPaymentId = paymentId || null;
-      user.lastPaymentAmount = amount ?? null;
-      user.lastPaymentCurrency = currency || null;
-      user.lastPaymentProvider = provider || null;
-      if (invoiceId) user.lastInvoiceId = invoiceId;
-      if (plan) user.planPaidFor = plan;
-
-      // A new period clears the reminder bookkeeping, so next cycle's warnings
-      // are sent again rather than being suppressed by last cycle's flags.
-      user.dunning = null;
-
-      await redis.set(key, user);
-      return user;
-    });
-  },
 
   /** Remembers which renewal reminders have gone out this cycle. */
   async markDunningSent(email, kind) {

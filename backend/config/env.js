@@ -56,7 +56,7 @@ const FINGERPRINT = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
 
 /**
  * The logo file in backend/public. A host dashboard can still name a file
- * that was renamed since, which would break /logo.png and the invoice PDF.
+ * that was renamed since, which would break /logo.png and the PDFs.
  * In that case the current default file is used, with a warning.
  */
 const DEFAULT_LOGO_FILE = 'ai4recruit-logo.png';
@@ -123,18 +123,6 @@ export const env = {
   resendApiKey: process.env.RESEND_API_KEY || '',
   emailFrom: process.env.EMAIL_FROM || 'AI4RECRUIT <hr@ai4recruit.com>',
 
-  stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
-  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
-  stripePriceGrowth: process.env.STRIPE_PRICE_GROWTH || '',
-  stripePriceScale: process.env.STRIPE_PRICE_SCALE || '',
-
-  // Razorpay - the active payment provider. The key id is safe to expose to
-  // the browser (Checkout needs it); the secret signs and verifies orders and
-  // must never leave the server.
-  razorpayKeyId: process.env.RAZORPAY_API_KEY || process.env.RAZORPAY_KEY_ID || '',
-  razorpayKeySecret: process.env.RAZORPAY_API_SECRET || process.env.RAZORPAY_KEY_SECRET || '',
-  razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
-
   // ── Admin panel ────────────────────────────────────────────────────────
   // A single shared secret that gates admin *registration* only. There is no
   // self-serve admin signup: creating an admin requires this token in an
@@ -156,58 +144,14 @@ export const env = {
   turnUsername: process.env.TURN_USERNAME || '',
   turnCredential: process.env.TURN_CREDENTIAL || '',
 
-  // ── Billing cycle, dunning and account suspension ──────────────────────
-  // A paid plan is sold as a monthly subscription, so it has to expire. These
-  // control when an unpaid account stops working, not what it is charged.
-  planCycleDays: Number(process.env.PLAN_CYCLE_DAYS) || 30,
-  // Days after expiry before the account is deactivated. The window exists so
-  // a failed card does not lock someone out the same hour.
-  planGraceDays: process.env.PLAN_GRACE_DAYS === undefined ? 7 : Number(process.env.PLAN_GRACE_DAYS),
-  // Set to 'false' to keep expired accounts signed in (staging, demos).
-  autoSuspendOnOverdue: process.env.AUTO_SUSPEND_ON_OVERDUE !== 'false',
-  // How often the background sweep looks for newly overdue accounts.
-  dunningSweepMinutes: Number(process.env.DUNNING_SWEEP_MINUTES) || 60,
-  // Days before expiry that a renewal reminder goes out. Comma-separated.
-  dunningReminderDays: (process.env.DUNNING_REMINDER_DAYS || '7,3,1')
-    .split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0),
-  // Extra days an account on Razorpay autopay is kept on after its period
-  // ends, while the mandate is still live. Razorpay charges at the period
-  // boundary and retries a failed debit over a few days, and the webhook can
-  // land hours late - none of which should switch a paying customer off. Once
-  // the mandate is cancelled or halted this no longer applies.
-  autopayGraceDays: process.env.AUTOPAY_GRACE_DAYS === undefined ? 3 : Math.max(0, Number(process.env.AUTOPAY_GRACE_DAYS) || 0),
-
-  // ── What a deactivated account can still do ────────────────────────────
-  // Suspension used to mean 'locked out entirely': the login was refused and
-  // every authenticated route 403'd. That also blocked the one action that
-  // ends the suspension - paying - and hid work the customer had already
-  // done. So a deactivated account now stays readable and keeps its payment
-  // routes; what stops is creating anything (see middleware/accountStatus.js).
+  // ── Licences ───────────────────────────────────────────────────────────
+  // AI4RECRUIT is sold directly: an operator sets each company's licence dates
+  // from the admin panel. The app keeps no payment or invoice records and has
+  // no payment gateway. See domain/licence/licence.js.
   //
-  // Set any of these to 'false' to restore the old hard lockout.
-  inactiveAllowLogin: process.env.INACTIVE_ALLOW_LOGIN !== 'false',
-  inactiveAllowReads: process.env.INACTIVE_ALLOW_READS !== 'false',
-  inactiveAllowBilling: process.env.INACTIVE_ALLOW_BILLING !== 'false',
-
-  // ── Invoicing ──────────────────────────────────────────────────────────
-  // Every captured payment produces a numbered invoice, emailed to the payer
-  // and readable by an operator from the admin panel.
-  invoicePrefix: process.env.INVOICE_PREFIX || 'A4R',
-  invoiceSellerName: process.env.INVOICE_SELLER_NAME || 'AI4RECRUIT',
-  invoiceSellerAddress: process.env.INVOICE_SELLER_ADDRESS || '',
-  invoiceSellerEmail: process.env.INVOICE_SELLER_EMAIL || process.env.SUPPORT_EMAIL || 'support@ai4recruit.com',
-  invoiceSellerPhone: process.env.INVOICE_SELLER_PHONE || '',
-  // Our own registration numbers, printed on every invoice we issue. A tax
-  // invoice that does not identify the seller is not a valid one, so a blank
-  // GSTIN is warned about on boot rather than quietly omitted.
-  invoiceSellerGstin: process.env.INVOICE_SELLER_GSTIN || '',
-  invoiceSellerPan: process.env.INVOICE_SELLER_PAN || '',
-  // Percent of the charged amount reported as tax. The charge itself never
-  // changes: a non-zero value is shown as an inclusive breakdown, so switching
-  // it on cannot alter what a customer was actually billed.
-  invoiceTaxPercent: Number(process.env.INVOICE_TAX_PERCENT) || 0,
-  invoiceTaxLabel: process.env.INVOICE_TAX_LABEL || 'GST',
-  invoiceNotes: process.env.INVOICE_NOTES || '',
+  // How often the background sweep looks for licences and trials that are
+  // about to end, and sends the reminder for each milestone once.
+  licenceSweepMinutes: Number(process.env.LICENCE_SWEEP_MINUTES || process.env.DUNNING_SWEEP_MINUTES) || 60,
 
   // ── Brand assets used in email ─────────────────────────────────────────
   // One logo everywhere. Emails cannot use a relative path, so the absolute
@@ -251,8 +195,8 @@ export const env = {
     .split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
 
   // ── Operator notifications ─────────────────────────────────────────────
-  // Where "X paid, their account may need reactivating" goes. Falls back to
-  // the support inbox, because that is already a monitored address.
+  // Where operator alerts go. Falls back to the support inbox, because that is
+  // already a monitored address.
   adminNotifyEmail: process.env.ADMIN_NOTIFY_EMAIL
     || process.env.SUPPORT_INBOX_EMAIL || process.env.SUPPORT_EMAIL || '',
   // Where the panel lives, for the deep link in that email. Blank derives it
@@ -363,11 +307,6 @@ export function envWarnings() {
   }
   if (!env.judge0Key) warn.push('JUDGE0_API_KEY is not set - code challenges cannot be executed.');
   if (!env.resendApiKey) warn.push('RESEND_API_KEY is not set - no email will be delivered (candidate verification codes, invites, offers).');
-  if (!env.razorpayKeyId || !env.razorpayKeySecret) {
-    warn.push('RAZORPAY_API_KEY / RAZORPAY_API_SECRET are not set - plan upgrades are disabled.');
-  } else if (!env.razorpayWebhookSecret) {
-    warn.push('RAZORPAY_WEBHOOK_SECRET is not set - webhook events will be rejected: first payments still work via client-side verification, but autopay renewals, failures and cancellations will NOT be recorded.');
-  }
   if (!env.adminRegistrationToken) {
     warn.push('ADMIN_TOKEN is not set - no new admin can be registered. Set it to a 32+ char secret to enable POST /api/admin/register.');
   } else if (env.adminRegistrationToken.length < 32) {
@@ -386,20 +325,11 @@ export function envWarnings() {
       );
     }
   }
-  if (!env.invoiceSellerGstin) {
-    warn.push('INVOICE_SELLER_GSTIN is not set - invoices will be issued without our GST number on them.');
-  }
   if (!env.emailLogoUrl && !env.publicApiUrl) {
     warn.push('Neither EMAIL_LOGO_URL nor PUBLIC_API_URL is set - the logo in emails falls back to the web app origin, which may not serve it.');
   }
-  if (env.paymentNotifyAdmin && !env.adminNotifyEmail) {
-    warn.push('ADMIN_NOTIFY_EMAIL (or SUPPORT_INBOX_EMAIL) is not set - no one is told when a customer pays.');
-  }
   if (!env.turnUrls.length) {
     warn.push('TURN_URLS is not set - interview video falls back to STUN only and will fail behind strict NATs.');
-  }
-  if (env.planGraceDays < 0 || !Number.isFinite(env.planGraceDays)) {
-    warn.push('PLAN_GRACE_DAYS is not a valid number of days - expired accounts will not be suspended predictably.');
   }
   if (pastedEnvKeys().length) {
     warn.push(
@@ -427,6 +357,5 @@ export function envWarnings() {
     warn.push('The support assistant is enabled but no AI provider is configured - it will fall back to its scripted answers only.');
   }
 
-  if (!env.stripeSecretKey) warn.push('STRIPE_SECRET_KEY is not set - the legacy Stripe checkout is disabled.');
   return warn;
 }

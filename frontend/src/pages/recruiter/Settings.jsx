@@ -5,19 +5,23 @@ import CompanyBranding from '../../components/recruiter/CompanyBranding.jsx';
 import { authAPI, billingAPI, errorMessage } from '../../api.js';
 import { getUser, saveAuth, saveUser, clearAuth } from '../../lib/auth.js';
 import { brand } from '../../config/brand.js';
+import { appPath } from '../../lib/deployment.js';
 import { useToast } from '../../lib/toast.jsx';
 import {
   Card, CardHeader, Button, Field, Input, Textarea, Select, Alert, Badge, Spinner, PasswordInput } from '../../components/ui/index.jsx';
 
-// The billing block collected at signup is editable here - a company moves, a
-// GST registration comes through, an invoice needs to be addressed to someone
-// in finance rather than to whoever opened the account.
-const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+const LICENCE_LABELS = {
+  licensed: 'Annual licence', trial: 'Trial', 'no-trial': 'No licence', legacy: 'Active',
+};
 
-const clean = (value) => String(value || '').replace(/[\s-]/g, '').toUpperCase();
-
-const PLAN_LABELS = { free: 'Starter', growth: 'Growth', scale: 'Scale' };
+/** The licence as "from - to"; the Licence page has the rest. */
+function licenceLine(licence) {
+  if (!licence) return '';
+  const date = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  if (licence.startsAt && licence.endsAt) return `${date(licence.startsAt)} – ${date(licence.endsAt)}`;
+  if (licence.kind === 'no-trial') return 'No licence yet.';
+  return 'Your account is active.';
+}
 
 export default function Settings() {
   const toast = useToast();
@@ -38,18 +42,14 @@ export default function Settings() {
     phone: user?.phone || '',
     country: user?.country || '',
   });
-  // Kept in its own form and saved separately: these are the fields that end
-  // up printed on a tax document, so they are worth a deliberate save of their
-  // own rather than riding along with a website URL change.
-  const [billing, setBilling] = useState({
+  // Who we contact about the licence, and the company's address. Kept in its
+  // own form and saved separately from the company profile above.
+  const [contact, setContact] = useState({
     contactPerson: user?.contactPerson || '',
     mobile: user?.mobile || '',
     companyAddress: user?.companyAddress || '',
-    gstin: user?.gstin || '',
-    pan: user?.pan || '',
   });
-  const [billingErrors, setBillingErrors] = useState({});
-  const [savingBilling, setSavingBilling] = useState(false);
+  const [savingContact, setSavingContact] = useState(false);
   const [options, setOptions] = useState({ industries: [], companySizes: [] });
   const [savingCompany, setSavingCompany] = useState(false);
 
@@ -88,12 +88,10 @@ export default function Settings() {
           phone: fresh.phone || '',
           country: fresh.country || '',
         });
-        setBilling({
+        setContact({
           contactPerson: fresh.contactPerson || '',
           mobile: fresh.mobile || '',
           companyAddress: fresh.companyAddress || '',
-          gstin: fresh.gstin || '',
-          pan: fresh.pan || '',
         });
       })
       .catch(() => { /* keep the cached values */ });
@@ -114,45 +112,22 @@ export default function Settings() {
     }
   }
 
-  async function saveBilling(e) {
+  async function saveContact(e) {
     e.preventDefault();
-
-    // Checked before the request so a typo is a red field, not a round trip.
-    // Blank is allowed for every one of these: clearing a GSTIN you no longer
-    // hold has to be possible.
-    const errors = {};
-    if (billing.pan && !PAN_PATTERN.test(clean(billing.pan))) {
-      errors.pan = 'PAN looks like ABCDE1234F.';
-    }
-    if (billing.gstin && !GSTIN_PATTERN.test(clean(billing.gstin))) {
-      errors.gstin = 'GST number looks like 29ABCDE1234F1Z5.';
-    }
-    setBillingErrors(errors);
-    if (Object.keys(errors).length) return;
-
-    setSavingBilling(true);
+    setSavingContact(true);
     try {
       const data = await authAPI.updateProfile({
-        contactPerson: billing.contactPerson.trim(),
-        mobile: billing.mobile.trim(),
-        companyAddress: billing.companyAddress.trim(),
-        // Normalised on the way out so what is stored matches what an invoice
-        // prints, whatever spacing was typed.
-        gstin: billing.gstin.trim() ? clean(billing.gstin) : '',
-        pan: billing.pan.trim() ? clean(billing.pan) : '',
+        contactPerson: contact.contactPerson.trim(),
+        mobile: contact.mobile.trim(),
+        companyAddress: contact.companyAddress.trim(),
       });
       if (data.token) saveAuth(data.token, data.user);
       else saveUser(data.user);
-      setBilling(b => ({
-        ...b,
-        gstin: data.user?.gstin || '',
-        pan: data.user?.pan || '',
-      }));
-      toast.success('Billing details saved. New invoices will use them.');
+      toast.success('Contact details saved.');
     } catch (err) {
-      toast.error(errorMessage(err, 'Your billing details could not be saved.'));
+      toast.error(errorMessage(err, 'Your contact details could not be saved.'));
     } finally {
-      setSavingBilling(false);
+      setSavingContact(false);
     }
   }
 
@@ -197,10 +172,10 @@ export default function Settings() {
     }
   }
 
-  const currentPlan = plan?.plan || 'free';
+  const licence = plan?.licence || null;
 
   return (
-    <AppShell title="Settings" description="Your account and plan">
+    <AppShell title="Settings" description="Your account and licence">
       <div className="max-w-2xl space-y-6">
 
         {/* Profile */}
@@ -293,62 +268,40 @@ export default function Settings() {
         {/* Company branding - the logo on offer letters. Saves on its own. */}
         <CompanyBranding />
 
-        {/* Billing details - what an invoice is addressed to */}
+        {/* Contact details - who we contact about the licence */}
         <Card>
           <CardHeader
-            title="Billing details"
-            description="Printed on every invoice. Changes apply to invoices issued from now on, not to ones already sent."
+            title="Contact details"
+            description="Who we contact about your licence, and your company's address."
           />
-          <form onSubmit={saveBilling} className="mt-5 space-y-4">
+          <form onSubmit={saveContact} className="mt-5 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Contact person" hint="Who invoices are addressed to.">
+              <Field label="Contact person" hint="Who we contact about the licence.">
                 {(props) => (
-                  <Input {...props} autoComplete="name" value={billing.contactPerson}
+                  <Input {...props} autoComplete="name" value={contact.contactPerson}
                     placeholder="Asha Rao"
-                    onChange={e => setBilling(b => ({ ...b, contactPerson: e.target.value }))} />
+                    onChange={e => setContact(c => ({ ...c, contactPerson: e.target.value }))} />
                 )}
               </Field>
               <Field label="Mobile number">
                 {(props) => (
-                  <Input {...props} type="tel" inputMode="tel" autoComplete="tel" value={billing.mobile}
+                  <Input {...props} type="tel" inputMode="tel" autoComplete="tel" value={contact.mobile}
                     placeholder="+91 98765 43210"
-                    onChange={e => setBilling(b => ({ ...b, mobile: e.target.value }))} />
+                    onChange={e => setContact(c => ({ ...c, mobile: e.target.value }))} />
                 )}
               </Field>
             </div>
 
             <Field label="Company address">
               {(props) => (
-                <Textarea {...props} rows={3} autoComplete="street-address" value={billing.companyAddress}
+                <Textarea {...props} rows={3} autoComplete="street-address" value={contact.companyAddress}
                   placeholder="Street, city, state and PIN code"
-                  onChange={e => setBilling(b => ({ ...b, companyAddress: e.target.value }))} />
+                  onChange={e => setContact(c => ({ ...c, companyAddress: e.target.value }))} />
               )}
             </Field>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="GST number" hint="Optional. 15 characters." error={billingErrors.gstin}>
-                {(props) => (
-                  <Input {...props} autoCapitalize="characters" spellCheck={false}
-                    value={billing.gstin} error={billingErrors.gstin} placeholder="29ABCDE1234F1Z5"
-                    onChange={e => setBilling(b => ({ ...b, gstin: e.target.value }))} />
-                )}
-              </Field>
-              <Field label="PAN" hint="Optional. Visible only to you." error={billingErrors.pan}>
-                {(props) => (
-                  <Input {...props} autoCapitalize="characters" spellCheck={false}
-                    value={billing.pan} error={billingErrors.pan} placeholder="ABCDE1234F"
-                    onChange={e => setBilling(b => ({ ...b, pan: e.target.value }))} />
-                )}
-              </Field>
-            </div>
-
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-ink-400 text-pretty">
-                Your PAN is used on your own invoices and is not shown in our admin panel.
-              </p>
-              <Button type="submit" loading={savingBilling} className="flex-shrink-0">
-                Save billing details
-              </Button>
+            <div className="flex justify-end">
+              <Button type="submit" loading={savingContact}>Save contact details</Button>
             </div>
           </form>
         </Card>
@@ -387,26 +340,22 @@ export default function Settings() {
           </form>
         </Card>
 
-        {/* Plan */}
+        {/* Licence */}
         <Card>
           <CardHeader
-            title="Plan"
-            description="Every feature is currently available on every plan during early access."
-            action={<Link to="/pricing" className="btn-secondary btn-sm">View plans</Link>}
+            title="Licence"
+            description="Licensed per company, a year at a time, with every feature included."
+            action={<Link to="/recruiter/billing" className="btn-secondary btn-sm">View licence</Link>}
           />
-          <div className="mt-5 flex items-center gap-3 rounded-lg border border-ink-100 bg-ink-50 px-4 py-3">
+          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-ink-100 bg-ink-50 px-4 py-3">
             {planLoading ? (
               <Spinner size="sm" />
             ) : (
               <>
-                <Badge tone={currentPlan === 'free' ? 'neutral' : 'blue'}>
-                  {PLAN_LABELS[currentPlan] || currentPlan}
+                <Badge tone={!licence || licence.active ? (licence?.kind === 'trial' ? 'blue' : 'green') : 'red'}>
+                  {LICENCE_LABELS[licence?.kind] || 'Account'}
                 </Badge>
-                <p className="text-sm text-ink-600">
-                  {currentPlan === 'free'
-                    ? 'You are on the free plan.'
-                    : `Active since ${new Date(plan.planActivatedAt || Date.now()).toLocaleDateString()}.`}
-                </p>
+                <p className="text-sm text-ink-600">{licenceLine(licence)}</p>
               </>
             )}
           </div>
@@ -418,7 +367,7 @@ export default function Settings() {
           <div className="mt-5">
             <Button
               variant="secondary"
-              onClick={() => { clearAuth(); window.location.href = '/login'; }}
+              onClick={() => { clearAuth(); window.location.href = appPath('/login'); }}
             >
               Sign out
             </Button>

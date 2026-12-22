@@ -304,83 +304,88 @@ export function restCases({ store, db, redis, RUN, cleanup }) {
       },
     },
 
-    /* ── Billing ──────────────────────────────────────────────────────── */
+    /* ── Licences ─────────────────────────────────────────────────────── */
     {
       id: 'TC-040',
-      module: 'Billing',
-      description: 'Webhook rejects an invalid signature',
-      steps: '1. POST to the webhook with a tampered or missing signature header',
-      expected: '400 before any plan change is applied.',
+      module: 'Licences',
+      description: 'The customer licence API is read-only and keeps no payment data',
+      steps: '1. List every route on the billing router',
+      expected: 'Only GET routes, and none about invoices or payments - there is no checkout, order, invoice or webhook.',
       priority: 'High',
       type: 'Security',
-      comments: 'backend/routes/billing.js - signatureMatches() uses crypto.timingSafeEqual and runs before the body is trusted.',
+      comments: 'backend/routes/billing.js - AI4RECRUIT is sold directly; an operator sets the licence dates '
+        + 'from the admin panel (domain/licence/licenceService.js). The app keeps no payment or invoice records.',
       async run() {
         const billing = (await import('../../routes/billing.js')).default;
-        const chain = chainOf(billing, 'post', '/razorpay/webhook');
-
-        const email = `wh-${Date.now()}@example.com`;
-        db.users.set(email, { email, plan: 'free', usage: {} });
-
-        const tampered = await callChain(chain, makeReq({
-          headers: { 'x-razorpay-signature': 'deadbeef' },
-          body: Buffer.from(JSON.stringify({
-            event: 'payment.captured',
-            payload: { payment: { entity: { id: 'pay_x', amount: 499900, notes: { recruiterEmail: email, plan: 'growth' } } } },
-          })),
+        const routes = billing.stack.filter(l => l.route).map(l => ({
+          path: l.route.path, methods: Object.keys(l.route.methods),
         }));
-
-        const stillFree = db.users.get(email).plan === 'free';
-        const src = await readFile('../../routes/billing.js', here);
-        const constantTime = /timingSafeEqual/.test(src);
-
+        const writes = routes.filter(r => r.methods.some(m => m !== 'get'));
+        const money = routes.filter(r => /invoice|payment|order|checkout|webhook/i.test(r.path));
         return {
-          pass: tampered.status >= 400 && stillFree && constantTime,
-          detail: `HTTP ${tampered.status}, plan untouched ${stillFree}, constant-time compare ${constantTime}`,
+          pass: routes.length > 0 && writes.length === 0 && money.length === 0,
+          detail: `${routes.length} routes, ${writes.length} that accept writes, ${money.length} about payments`,
         };
       },
     },
 
     {
       id: 'TC-041',
-      module: 'Billing',
-      description: 'Checkout completion upgrades the plan; subscription deletion downgrades it',
-      steps: '1. Simulate a completed checkout\n2. Simulate a cancelled subscription',
-      expected: 'Upgrades on the first, reverts to free on the second.',
-      priority: 'Medium',
+      module: 'Licences',
+      description: 'A lapsed licence or ended trial makes the account read-only, not locked out',
+      steps: '1. Evaluate a running licence, an expired one, a paused one, a running trial and an ended trial',
+      expected: 'Running licence and trial are active; the rest are read-only with a reason. None is deleted or refused sign-in.',
+      priority: 'High',
       type: 'Functional',
+      comments: 'backend/domain/licence/licence.js - licenceState(); middleware/accountStatus.js blocks writes only.',
       async run() {
-        const src = await readFile('../../routes/billing.js', here);
-        const upgrades = /payment\.captured|checkout\.session\.completed/.test(src);
-        const downgrades = /subscription\.cancelled|customer\.subscription\.deleted/.test(src)
-          && /plan: 'free'/.test(src);
+        const { licenceState, TRIAL_HOURS } = await import('../../domain/licence/licence.js');
+        const now = new Date('2026-06-01T00:00:00Z');
+        const day = 86_400_000;
+        const iso = (ms) => new Date(now.getTime() + ms).toISOString();
+        const running = licenceState({ licence: { status: 'active', startsAt: iso(-10 * day), endsAt: iso(30 * day) } }, now);
+        const expired = licenceState({ licence: { status: 'active', startsAt: iso(-400 * day), endsAt: iso(-1 * day) } }, now);
+        const paused = licenceState({ licence: { status: 'suspended', startsAt: iso(-10 * day), endsAt: iso(30 * day) } }, now);
+        const trial = licenceState({ trialStartedAt: iso(-60 * 60 * 1000) }, now);
+        const trialEnded = licenceState({ trialStartedAt: iso(-(TRIAL_HOURS + 1) * 60 * 60 * 1000) }, now);
+
+        const pass = running.active && !expired.active && expired.reason === 'expired'
+          && !paused.active && paused.reason === 'suspended'
+          && trial.active && !trialEnded.active && trialEnded.reason === 'trial-ended';
         return {
-          pass: upgrades && downgrades,
-          detail: `upgrade events handled ${upgrades}, cancellation reverts to free ${downgrades}`,
+          pass,
+          detail: `running ${running.active}, expired ${expired.reason}, paused ${paused.reason}, `
+            + `trial ${trial.active}, trial ended ${trialEnded.reason}`,
         };
       },
-      comments: 'backend/routes/billing.js - both webhook paths call applyPlanChange; a captured payment also '
-        + 'goes through finalisePayment for the invoice and the billing period.',
     },
 
     {
       id: 'TC-042',
-      module: 'Billing',
-      description: 'Checkout rejects an invalid plan value',
-      steps: "1. POST with plan='not_a_real_plan'",
-      expected: '400 - only the known plan keys are accepted.',
-      priority: 'Low',
+      module: 'Licences',
+      description: 'Licence input from the admin panel is validated',
+      steps: '1. Submit an end date before the start\n2. An unknown status\n3. A trial role limit of 9\n4. A valid start date alone',
+      expected: 'Each bad input is refused with a message; a valid licence defaults to twelve months and stores no price.',
+      priority: 'Medium',
       type: 'Negative',
-      comments: 'backend/routes/billing.js - requireOneOf() against PAID_PLANS, so an unknown key never reaches the gateway.',
+      comments: 'backend/domain/licence/licence.js - readLicenceInput().',
       async run() {
-        const billing = (await import('../../routes/billing.js')).default;
-        const email = `bad-${Date.now()}@example.com`;
-        db.users.set(email, { email, plan: 'free', usage: {} });
-
-        const { status } = await callChain(
-          chainOf(billing, 'post', '/razorpay/order'),
-          makeReq({ user: { email }, body: { plan: 'not_a_real_plan' } }),
-        );
-        return { pass: status >= 400 && status < 500, detail: `HTTP ${status}` };
+        const { readLicenceInput } = await import('../../domain/licence/licence.js');
+        const bad = [
+          readLicenceInput({ startsAt: '2026-06-01', endsAt: '2026-05-01' }),
+          readLicenceInput({ status: 'cancelled' }),
+          readLicenceInput({ trialRoleLimit: 9 }),
+        ];
+        const good = readLicenceInput({ startsAt: '2026-06-01T00:00:00Z', amount: 59999, currency: 'INR' });
+        const noPrice = good.licence && !('amount' in good.licence) && !('currency' in good.licence);
+        const months = good.licence
+          ? (new Date(good.licence.endsAt).getUTCFullYear() - 2026) * 12 + new Date(good.licence.endsAt).getUTCMonth() - 5
+          : null;
+        const refused = bad.filter(r => r.error).length;
+        return {
+          pass: refused === 3 && months === 12 && noPrice,
+          detail: `${refused}/3 refused, default term ${months} months, price stored: ${!noPrice}`,
+        };
       },
     },
 

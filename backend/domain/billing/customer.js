@@ -41,59 +41,17 @@ export function readCompanyProfile(body = {}) {
   assign('industry', optionalOneOf(body.industry, 'Industry', INDUSTRIES));
   assign('companySize', optionalOneOf(body.companySize, 'Company size', COMPANY_SIZES));
 
-  // ── Billing identity ──────────────────────────────────────────────────
-  // Needed on a tax invoice, and the reason these exist at all: an invoice
-  // without the buyer's address, GSTIN and a person to contact is not much use
-  // to whoever has to file it.
+  // ── Contact details ───────────────────────────────────────────────────
+  // Who to talk to about the licence, and where the company is.
   assign('contactPerson', optionalString(body.contactPerson, 'Contact person', { max: 120 }));
   assign('mobile', optionalString(body.mobile, 'Mobile number', { max: 32 }));
   assign('companyAddress', optionalString(body.companyAddress, 'Company address', { max: 400 }));
-
-  if (body.gstin !== undefined) profile.gstin = normaliseGstin(body.gstin);
-  if (body.pan !== undefined) profile.pan = normalisePan(body.pan);
 
   if (body.companyWebsite !== undefined) {
     profile.companyWebsite = normaliseWebsite(body.companyWebsite);
   }
 
   return profile;
-}
-
-/**
- * PAN - ten characters, five letters, four digits, one letter.
- *
- * Stored uppercase and without spaces, because that is how it is printed on a
- * tax document and how anyone searching for it will type it. Validated rather
- * than accepted blindly: a mistyped PAN on an invoice is a problem the
- * customer only discovers at filing time, months later.
- */
-function normalisePan(value) {
-  const raw = optionalString(value, 'PAN', { max: 20 });
-  if (!raw) return null;
-
-  const pan = raw.replace(/[\s-]/g, '').toUpperCase();
-  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
-    throw badRequest('PAN must be 10 characters, like ABCDE1234F.');
-  }
-  return pan;
-}
-
-/**
- * GSTIN - 15 characters: two state digits, the holder's PAN, an entity code,
- * a literal Z, and a checksum character.
- *
- * The format is checked; the checksum is not. Getting that wrong would reject
- * a valid number, which is worse than storing one that is merely well-formed.
- */
-function normaliseGstin(value) {
-  const raw = optionalString(value, 'GST number', { max: 20 });
-  if (!raw) return null;
-
-  const gstin = raw.replace(/[\s-]/g, '').toUpperCase();
-  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
-    throw badRequest('GST number must be 15 characters, like 29ABCDE1234F1Z5.');
-  }
-  return gstin;
 }
 
 /**
@@ -158,8 +116,8 @@ export function companyProfileOf(user) {
 }
 
 /**
- * The billing block: the buyer details an invoice needs, and the ones an
- * operator legitimately needs to see to answer a support query.
+ * The contact block: who to talk to at the company and where it is - what an
+ * operator legitimately needs to see to answer a licence or support query.
  *
  * Deliberately separate from companyProfileOf rather than folded into it -
  * profileCompleteness() divides by that object's field count, so adding keys
@@ -170,20 +128,7 @@ export function billingProfileOf(user) {
     contactPerson: user?.contactPerson || null,
     mobile: user?.mobile || null,
     companyAddress: user?.companyAddress || null,
-    gstin: user?.gstin || null,
   };
-}
-
-/**
- * PAN, on its own, because it is the one field with a different audience.
- *
- * It is a government tax identifier: the account owner needs to see and edit
- * it, and it has to appear on their invoice, but an operator browsing the
- * customer list has no reason to read it. So it is never spread into the admin
- * payload - see routes/admin.js, which uses billingProfileOf and not this.
- */
-export function taxProfileOf(user) {
-  return { pan: user?.pan || null };
 }
 
 /**

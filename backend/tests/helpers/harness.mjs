@@ -36,7 +36,6 @@ export function memoryStore(store) {
     verified: new Set(),
     resets: new Map(),
     resetPointers: new Map(),
-    invoices: new Map(),
   };
 
   const key = (e) => String(e || '').trim().toLowerCase();
@@ -185,34 +184,8 @@ export function memoryStore(store) {
     },
 
     // ── Billing ──
-    saveInvoice: async (e, inv) => { db.invoices.set(inv.id, { ...inv, recruiterEmail: key(e) }); return inv; },
-    getInvoice: async (id) => db.invoices.get(id) || null,
-    getInvoicesFor: async (e) => [...db.invoices.values()].filter(i => i.recruiterEmail === key(e)),
-    getAllInvoices: async () => [...db.invoices.values()],
-    updateInvoice: async (e, id, fn) => {
-      const i = db.invoices.get(id);
-      if (!i) return null;
-      fn(i);
-      return i;
-    },
-    startBillingPeriod: async (e, patch) => {
-      const u = db.users.get(key(e));
-      if (!u) return null;
-      Object.assign(u, { planExpiresAt: patch.expiresAt, planActivatedAt: new Date().toISOString() });
-      return u;
-    },
-    applyPlanChange: async (e, { plan }) => {
-      const u = db.users.get(key(e));
-      if (!u) return null;
-      u.plan = plan;
-      u.pendingPlanChange = null;
-      return u;
-    },
     setAccountStatus: async () => {},
     markDunningSent: async () => {},
-    claimPaymentOnce: async () => true,
-    saveOrder: async () => {},
-    getOrder: async () => null,
     spendQuota: async (e) => db.users.get(key(e)) || null,
     refundQuota: async () => {},
   };

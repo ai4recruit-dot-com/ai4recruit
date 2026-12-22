@@ -3,6 +3,9 @@
   "outputDirectory": "dist",
   "installCommand": "npm install",
   "framework": "vite",
+  "redirects": [
+    { "source": "/pricing", "destination": "/", "permanent": true }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
@@ -21,7 +24,11 @@
       "destination": "/$1"
     },
     {
-      "source": "/(pricing|signup|login|privacy)",
+      "source": "/:slug/sitemap.xml",
+      "destination": "https://api-ai4recruit.onrender.com/api/public/deployment/:slug/sitemap.xml"
+    },
+    {
+      "source": "/(signup|login|privacy)",
       "destination": "/$1.html"
     },
     {
@@ -62,6 +69,18 @@
           "key": "Cache-Control",
           "value": "public, max-age=3600"
         }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" }
+      ]
+    },
+    {
+      "source": "/(ai4recruit-logo.png|ai4recruit-logo-mark.png|ai4recruit-wordmark.png|ai4recruit-wordmark-light.png|ai4recruit-fav-icon.png|og-image.png|favicon-48.png|apple-touch-icon.png|icon-192.png|icon-512.png|icon-512-maskable.png|boot.css)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" }
       ]
     }
   ]

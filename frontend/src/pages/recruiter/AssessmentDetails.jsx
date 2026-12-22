@@ -248,7 +248,7 @@ export default function AssessmentDetails() {
             <button
               onClick={() => setInviteOpen(o => !o)}
               disabled={readOnly}
-              title={readOnly ? 'Inviting candidates is paused while this account is deactivated' : undefined}
+              title={readOnly ? 'Inviting candidates is paused while this account is read-only' : undefined}
               className="btn-secondary text-sm py-1.5 px-3 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {inviteOpen ? 'Close' : '+ Invite'}
@@ -313,7 +313,7 @@ export default function AssessmentDetails() {
             <button
               onClick={() => setAddingTopics(!addingTopics)}
               disabled={readOnly}
-              title={readOnly ? 'Adding topics is paused while this account is deactivated' : undefined}
+              title={readOnly ? 'Adding topics is paused while this account is read-only' : undefined}
               className="btn-secondary text-sm py-1.5 px-3 disabled:cursor-not-allowed disabled:opacity-50"
             >
               + Add Topics

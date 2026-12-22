@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authAPI, errorMessage } from '../../api.js';
-import { brand } from '../../config/brand.js';
 import SupportWidget from '../../components/support/SupportWidget.jsx';
-import { Logo, Button, Field, Input, Alert, ArrowLeftIcon, CheckIcon } from '../../components/ui/index.jsx';
+import AuthLayout, { AUTH_SUBMIT_CLASS } from '../../components/auth/AuthLayout.jsx';
+import { Button, Field, Input, Alert, ArrowLeftIcon, CheckIcon } from '../../components/ui/index.jsx';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -35,92 +35,68 @@ export default function ForgotPassword() {
   }
 
   return (
-    <div className="grid min-h-screen bg-paper lg:grid-cols-2">
-      <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-16">
-        <div className="mx-auto w-full max-w-sm">
-          <Logo size="md" className="mb-10" />
+    <AuthLayout
+      title={sent ? 'Check your email' : 'Reset your password'}
+      subtitle={sent ? null : "Enter the email you signed up with and we'll send a link to set a new password."}
+      panel={{
+        eyebrow: 'Account security',
+        heading: 'Back to hiring in a minute.',
+        body: 'For your security, a reset link works only once and expires after 10 minutes. Requesting a new one immediately invalidates the old.',
+      }}
+      footer={(
+        <Link to="/login" className="inline-flex items-center gap-1.5 font-medium text-ink-600 hover:text-ink-900">
+          <ArrowLeftIcon /> Back to sign in
+        </Link>
+      )}
+    >
+      {sent ? (
+        <>
+          <div className="mb-5 grid h-11 w-11 place-items-center rounded-full bg-pass-50 text-pass-600">
+            <CheckIcon />
+          </div>
+          <p className="text-sm leading-relaxed text-ink-600 text-pretty">
+            If an account exists for <span className="font-medium text-ink-800">{email.trim()}</span>,
+            a link to reset the password is on its way. It expires in 10 minutes.
+          </p>
 
-          {sent ? (
-            <>
-              <div className="mb-5 grid h-11 w-11 place-items-center rounded-full bg-pass-50 text-pass-600">
-                <CheckIcon />
-              </div>
-              <h1 className="font-display text-2xl font-semibold text-ink-900">Check your email</h1>
-              <p className="mt-3 text-sm leading-relaxed text-ink-600 text-pretty">
-                If an account exists for <span className="font-medium text-ink-800">{email.trim()}</span>,
-                a link to reset the password is on its way. It expires in 10 minutes.
-              </p>
-
-              {!emailConfigured && (
-                <Alert tone="warn" className="mt-5">
-                  Email delivery isn't configured on this server, so the reset link was written to the
-                  backend terminal instead. Copy it from there.
-                </Alert>
-              )}
-
-              <div className="mt-8 space-y-3">
-                <Button variant="secondary" className="w-full" onClick={() => { setSent(false); setEmail(''); }}>
-                  Use a different email
-                </Button>
-                <Link to="/login" className="btn-ghost w-full">
-                  <ArrowLeftIcon /> Back to sign in
-                </Link>
-              </div>
-            </>
-          ) : (
-            <>
-              <h1 className="font-display text-2xl font-semibold text-ink-900">Reset your password</h1>
-              <p className="mt-2 text-sm text-ink-500 text-pretty">
-                Enter the email you signed up with and we'll send a link to set a new password.
-              </p>
-
-              <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
-                {error && <Alert tone="error">{error}</Alert>}
-
-                <Field label="Work email" required>
-                  {(props) => (
-                    <Input
-                      {...props}
-                      type="email"
-                      autoComplete="email"
-                      autoFocus
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@company.com"
-                    />
-                  )}
-                </Field>
-
-                <Button type="submit" loading={loading} className="w-full py-3">
-                  {loading ? 'Sending link' : 'Send reset link'}
-                </Button>
-              </form>
-
-              <Link to="/login" className="mt-6 inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
-                <ArrowLeftIcon /> Back to sign in
-              </Link>
-            </>
+          {!emailConfigured && (
+            <Alert tone="warn" className="mt-5">
+              Email delivery isn't configured on this server, so the reset link was written to the
+              backend terminal instead. Copy it from there.
+            </Alert>
           )}
-        </div>
-      </div>
 
-      <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-16">
-        <div className="pointer-events-none absolute inset-0 bg-dots opacity-40" aria-hidden="true" />
-        <div className="relative max-w-md">
-          <p className="eyebrow">{brand.name}</p>
-          <p className="mt-4 font-display text-2xl font-semibold leading-snug tracking-[-0.02em] text-ink-900 text-balance">
-            {brand.tagline}
-          </p>
-          <p className="mt-4 text-ink-600 text-pretty">
-            For your security, a reset link works only once and expires after 10 minutes. Requesting a
-            new one immediately invalidates the old.
-          </p>
-        </div>
-      </aside>
+          <Button variant="secondary" className="mt-8 w-full" onClick={() => { setSent(false); setEmail(''); }}>
+            Use a different email
+          </Button>
+        </>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          {error && <Alert tone="error">{error}</Alert>}
+
+          <Field label="Work email" required>
+            {(props) => (
+              <Input
+                {...props}
+                type="email"
+                autoComplete="email"
+                autoFocus
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
+              />
+            )}
+          </Field>
+
+          <Button type="submit" loading={loading} className={AUTH_SUBMIT_CLASS}>
+            {loading ? 'Sending link' : 'Send reset link'}
+          </Button>
+        </form>
+      )}
 
       {/* Public page - the same help the landing page offers. */}
       <SupportWidget />
-    </div>
+    </AuthLayout>
   );
 }

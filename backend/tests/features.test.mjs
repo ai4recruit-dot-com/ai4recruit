@@ -702,7 +702,7 @@ check('the code fits on more than one page without losing any',
 // does not merely drop one - the encoder mis-maps the rest of the line. Go is
 // formatted with tabs, so every indented line of every Go answer came out as
 // mojibake while the unindented lines above it read fine.
-const { pdfSafe } = await import('../domain/billing/invoice.js');
+const { pdfSafe } = await import('../pdf/pdfText.js');
 const zlibModule = await import('node:zlib');
 check('pdfSafe turns tabs into spaces rather than passing them to PDFKit',
   !pdfSafe('\tindented').includes('\t') && pdfSafe('\tindented').startsWith('    '),

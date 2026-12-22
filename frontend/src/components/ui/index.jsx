@@ -1,15 +1,56 @@
 import { forwardRef, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { brand } from '../../config/brand.js';
+import { assetUrl } from '../../lib/assetUrl.js';
 
 /* ─── Logo ───────────────────────────────────────────────────────────────── */
 
-/* The AI4RECRUIT logo, served as-is from public/. The source PNG is transparent
-   and slightly wider than tall (308x272), so callers set the height and let
-   the width follow rather than forcing it into a square box. */
-const LOGO_SRC = '/ai4recruit-logo.png';
+/* The AI4RECRUIT brand artwork, served from public/ with transparent
+   backgrounds. ai4recruit-logo.png is the "Ai" mark alone (about 4:3);
+   ai4recruit-wordmark.png is the mark with "AI4recruit" set beside it (about
+   4.9:1), and the -light variant has the word in white for dark backgrounds.
+   Callers set the height and let the width follow. */
+// Through assetUrl(): on a client's domain a bare "/..." path would be fetched
+// from the client's own root, so these load from the build's asset origin.
+const LOGO_SRC = assetUrl('/ai4recruit-logo.png');
+const WORDMARK_SRC = assetUrl('/ai4recruit-wordmark.png');
+const WORDMARK_LIGHT_SRC = assetUrl('/ai4recruit-wordmark-light.png');
+
+/**
+ * On a client domain (lib/deployment.js) the product carries the client's
+ * brand: their logo when one is set, otherwise their name set in type.
+ */
+function ClientBrand({ variant, className = '', tone = 'dark' }) {
+  if (brand.logoUrl) {
+    return (
+      <img
+        src={brand.logoUrl}
+        alt={brand.name}
+        draggable={false}
+        className={`w-auto max-w-[200px] flex-shrink-0 object-contain ${className}`}
+      />
+    );
+  }
+  if (variant === 'mark') {
+    return (
+      <span
+        aria-label={brand.name}
+        className={`grid aspect-square place-items-center rounded-lg font-display text-sm font-semibold text-white ${className}`}
+        style={{ backgroundColor: brand.primaryColor || '#1F3AE0' }}
+      >
+        {String(brand.name || '?').trim().charAt(0).toUpperCase()}
+      </span>
+    );
+  }
+  return (
+    <span className={`inline-flex items-center font-display text-lg font-semibold tracking-tight ${tone === 'light' ? 'text-white' : 'text-ink-900'} ${className}`}>
+      {brand.name}
+    </span>
+  );
+}
 
 export function LogoMark({ className = '', alt = '' }) {
+  if (brand.whiteLabel) return <ClientBrand variant="mark" className={className} />;
   return (
     <img
       src={LOGO_SRC}
@@ -21,17 +62,31 @@ export function LogoMark({ className = '', alt = '' }) {
   );
 }
 
-export function Logo({ to = '/', size = 'md', showName = true, className = '' }) {
-  const dims = size === 'sm' ? 'h-7' : size === 'lg' ? 'h-11' : 'h-9';
-  const nameSize = size === 'lg' ? 'text-xl' : 'text-base';
+export function Logo({ to = '/', size = 'md', showName = true, tone = 'dark', className = '' }) {
+  // The wordmark carries its own lettering, so it sits a little shorter than
+  // the bare mark to read at the same visual weight.
+  const markDims = size === 'sm' ? 'h-7' : size === 'lg' ? 'h-11' : 'h-9';
+  const wordDims = size === 'sm' ? 'h-6' : size === 'lg' ? 'h-10' : 'h-8';
 
-  const content = (
-    <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <LogoMark className={`${dims} flex-shrink-0`} alt={showName ? '' : brand.name} />
-      {showName && (
-        <span className={`font-display font-semibold tracking-[-0.02em] text-ink-900 ${nameSize}`}>
-          {brand.name}
-        </span>
+  const content = brand.whiteLabel ? (
+    <span className={`inline-flex items-center ${className}`}>
+      <ClientBrand
+        variant={showName ? 'word' : 'mark'}
+        tone={tone}
+        className={showName ? (brand.logoUrl ? wordDims : '') : `${markDims}`}
+      />
+    </span>
+  ) : (
+    <span className={`inline-flex items-center ${className}`}>
+      {showName ? (
+        <img
+          src={tone === 'light' ? WORDMARK_LIGHT_SRC : WORDMARK_SRC}
+          alt={brand.name}
+          draggable={false}
+          className={`${wordDims} w-auto flex-shrink-0 object-contain`}
+        />
+      ) : (
+        <LogoMark className={`${markDims} flex-shrink-0`} alt={brand.name} />
       )}
     </span>
   );

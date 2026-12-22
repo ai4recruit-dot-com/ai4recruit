@@ -50,8 +50,10 @@ check('Signup hangs the ref on the form', /<form ref=\{formRef\}/.test(signup));
 
 const login = read('../src/pages/auth/Login.jsx');
 check('Login toasts a failure', /toast\.error\(message\)/.test(login));
-check('Login keeps the deactivated panel rather than toasting it',
-  login.includes('setDeactivated(body)'));
+// Licences replaced deactivation: an account without a running licence signs
+// in read-only, so sign-in has no lockout branch left to show.
+check('Login has no account lockout branch (read-only accounts still sign in)',
+  !login.includes('ACCOUNT_INACTIVE') && !login.includes('setDeactivated'));
 
 const reset = read('../src/pages/auth/ResetPassword.jsx');
 check('ResetPassword toasts a mismatch', /toast\.error\(Object\.values\(errors\)\[0\]\)/.test(reset));

@@ -19,6 +19,11 @@ export const brand = {
   copyrightYear: new Date().getFullYear(),
 };
 
+// AI4RECRUIT is licensed directly, a year at a time, so there is no plans
+// page: anything that used to say "See plans" opens an email to us.
+export const salesHref =
+  `mailto:${brand.supportEmail}?subject=${encodeURIComponent(`${brand.name} licence enquiry`)}`;
+
 export const storageKeys = {
   token: `${brand.storagePrefix}_token`,
   user: `${brand.storagePrefix}_user`,

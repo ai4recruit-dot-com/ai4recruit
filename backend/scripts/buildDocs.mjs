@@ -8,7 +8,7 @@
  *
  * What each document says lives in docs/specs/*.js as structured blocks — no
  * dependencies, no layout, readable by anyone. The thing that turns those
- * blocks into a PDF lives in backend/pdf/ next to the invoice and answer-key
+ * blocks into a PDF lives in backend/pdf/ next to the report and answer-key
  * renderers, because it is the same job and it needs the same library. Putting
  * the renderer beside the content would have meant a second copy of pdfkit at
  * the repo root to relocate four files, which is a worse trade than this.

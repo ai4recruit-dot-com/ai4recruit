@@ -6,7 +6,7 @@ import { env, allowedOrigins, isProd } from './config/env.js';
 import { store } from './data/store.js';
 import { HttpError } from './shared/validate.js';
 import { LockBusyError } from './data/store.js';
-import { guardInactiveAccounts, guardInactiveWrites } from './middleware/accountStatus.js';
+import { guardInactiveWrites } from './middleware/accountStatus.js';
 
 import authRoutes from './routes/auth.js';
 import recruiterRoutes from './routes/recruiter.js';
@@ -22,6 +22,8 @@ import supportRoutes, { adminSupportRouter } from './routes/support.js';
 import appLinkRoutes, { wellKnownRouter } from './routes/appLinks.js';
 import openingRoutes, { publicApplyRouter } from './routes/openings.js';
 import privacyRoutes, { adminPrivacyRouter } from './routes/privacy.js';
+import deploymentRoutes, { publicDeploymentRouter } from './routes/deployments.js';
+import { isLiveDeploymentOrigin } from './domain/deployments/deployments.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -54,18 +56,17 @@ app.use(cors({
     const cleaned = origin.replace(/\/$/, '');
     if (allowedOrigins.includes(cleaned)) return callback(null, true);
     if (!isProd && /^http:\/\/localhost:\d+$/.test(cleaned)) return callback(null, true);
-    callback(new Error(`Origin ${origin} is not allowed by CORS`));
+    // A live client domain (e.g. https://www.dell.com serving /campus-recruit),
+    // set up from the admin panel. Cached in memory; see domain/deployments.
+    isLiveDeploymentOrigin(cleaned)
+      .catch(() => false)
+      .then(ok => (ok ? callback(null, true) : callback(new Error(`Origin ${origin} is not allowed by CORS`))));
   },
   credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
 }));
 
 // ── Body parsing ─────────────────────────────────────────────────────────
-// Webhook signatures are computed over the exact bytes the provider sent, so
-// those two routes are mounted with a raw parser before the JSON one.
-app.use('/api/billing/webhook', express.raw({ type: 'application/json' }));
-app.use('/api/billing/razorpay/webhook', express.raw({ type: '*/*' }));
-
 // Proctoring posts base64 webcam frames; the 100kb express default is too tight.
 app.use('/api/assess', express.json({ limit: '2mb' }));
 // Resume uploads carry the text of up to 25 resumes at a time.
@@ -93,30 +94,14 @@ app.get('/logo.png', (req, res, next) => {
 // root, with no /api and no auth.
 app.use('/.well-known', wellKnownRouter);
 
-// ── Deactivated accounts ─────────────────────────────────────────────────
-// Mounted as a prefix guard rather than added inside each router, so no
-// existing route needed editing and anything added later is covered by
-// default. It verifies the bearer token itself and passes through anything
-// that is not a signed-in recruiter - see middleware/accountStatus.js.
-//
-// A deactivated account is read-only, not locked out. It can still sign in,
-// still open its assessments, pipelines and reports, and still pay - because
-// paying is what gets it reopened, and a payment needs a valid session token.
-// What it cannot do is create: an assessment, a candidate invitation, an
-// interview link, a topic on an existing assessment, a disclosure run. Every
-// one of those is a POST/PATCH/PUT/DELETE, so guardInactiveWrites gates on
-// the method and covers all of them - plus anything added later - while every
-// GET passes through untouched.
-//
-// Reactivation stays an operator action: paying does not clear the flag, an
-// admin does. So leaving the payment routes open cannot reopen an account an
-// operator deliberately closed.
-//
-// INACTIVE_ALLOW_READS / _BILLING / _LOGIN restore the previous hard lockout,
-// one surface at a time.
-app.use('/api/recruiter', env.inactiveAllowReads ? guardInactiveWrites : guardInactiveAccounts);
-if (!env.inactiveAllowBilling) app.use('/api/billing', guardInactiveAccounts);
-if (!env.inactiveAllowLogin) app.use('/api/auth/me', guardInactiveAccounts);
+// ── Read-only accounts ───────────────────────────────────────────────────
+// An account whose licence has expired or been paused, or whose trial has
+// ended, is read-only - never locked out. It can sign in and open every
+// assessment, pipeline and report it has; what it cannot do is create. Every
+// create is a POST/PATCH/PUT/DELETE, so the guard gates on the method and
+// covers every recruiter route, including ones added later, while every GET
+// passes through. See middleware/accountStatus.js and domain/licence/licence.js.
+app.use('/api/recruiter', guardInactiveWrites);
 
 // ── Routes ───────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
@@ -127,6 +112,8 @@ app.use('/api/admin/support', adminSupportRouter);
 // Personal data requests under the DPDP Act. Public, proved by an emailed code.
 app.use('/api/privacy', privacyRoutes);
 app.use('/api/admin/privacy', adminPrivacyRouter);
+app.use('/api/admin/deployments', deploymentRoutes);
+app.use('/api/public/deployment', publicDeploymentRouter);
 app.use('/api/app-links', appLinkRoutes);
 // Operator-facing. Registration is gated on ADMIN_TOKEN from the environment;
 // everything else needs an admin session. See routes/admin.js.

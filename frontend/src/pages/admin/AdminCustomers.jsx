@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
 import Pagination from '../../components/common/Pagination.jsx';
-import { adminAPI, billingAPI, errorMessage } from '../../api.js';
+import { adminAPI, errorMessage } from '../../api.js';
 
 /*
  * Customer list.
@@ -17,18 +17,18 @@ import { adminAPI, billingAPI, errorMessage } from '../../api.js';
  * another page and vanishes with no indication it existed.
  */
 
-const PLAN_TONES = {
-  free: 'bg-ink-100 text-ink-600',
-  growth: 'bg-cobalt-50 text-cobalt-700 border border-cobalt-200',
-  scale: 'bg-green-50 text-green-700 border border-green-200',
+const LICENCE_TONES = {
+  licensed: 'bg-green-50 text-green-700 border border-green-200',
+  trial: 'bg-cobalt-50 text-cobalt-700 border border-cobalt-200',
+  'no-trial': 'bg-red-50 text-red-700 border border-red-200',
+  legacy: 'bg-ink-100 text-ink-600',
 };
 
 const COLUMNS = [
   { key: 'name', label: 'Customer', sortable: true },
   { key: 'company', label: 'Company', sortable: true },
-  { key: 'plan', label: 'Plan', sortable: true },
-  // Whether they can sign in at all. Ahead of usage, because an operator
-  // scanning this table is looking for the ones who cannot get in.
+  { key: 'licence', label: 'Licence', sortable: true },
+  // Active or read-only. Nobody is ever locked out.
   { key: 'status', label: 'Status', sortable: true },
   { key: 'assessments', label: 'Usage', sortable: true, align: 'right' },
   { key: 'lastLoginAt', label: 'Last seen', sortable: true },
@@ -38,10 +38,11 @@ const COLUMNS = [
 /** The account-state tabs. Counts come from the server, before its own filter. */
 const STATUS_TABS = [
   { value: '', label: 'All' },
-  { value: 'active', label: 'Active' },
-  { value: 'inactive', label: 'Deactivated' },
-  { value: 'overdue', label: 'In grace' },
-  { value: 'expiring', label: 'Renewing soon' },
+  { value: 'licensed', label: 'Licensed' },
+  { value: 'trial', label: 'On trial' },
+  { value: 'expiring', label: 'Renewal due' },
+  { value: 'read-only', label: 'Read-only' },
+  { value: 'legacy', label: 'Old plan' },
 ];
 
 function relativeDate(iso) {
@@ -108,9 +109,10 @@ export default function AdminCustomers() {
   useEffect(() => { setSearchInput(q); }, [q]);
 
   useEffect(() => {
-    billingAPI.getPlans()
-      .then(data => setPlanOptions(data.plans || []))
-      .catch(() => { /* the filter falls back to ids below */ });
+    setPlanOptions([
+      { id: 'licensed', name: 'Licensed' }, { id: 'trial', name: 'Trial' },
+      { id: 'no-trial', name: 'No licence' }, { id: 'legacy', name: 'Old plan' },
+    ]);
   }, []);
 
   useEffect(() => {
@@ -211,9 +213,8 @@ export default function AdminCustomers() {
           onChange={(e) => patchParams({ plan: e.target.value })}
           className="border border-ink-200 rounded-lg px-2.5 py-2 text-sm text-ink-700 focus:outline-none focus:border-cobalt-500"
         >
-          <option value="">All plans</option>
-          {(planOptions.length ? planOptions : [{ id: 'free', name: 'free' }, { id: 'growth', name: 'growth' }, { id: 'scale', name: 'scale' }])
-            .map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <option value="">All licence types</option>
+          {planOptions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
 
         <select
@@ -309,43 +310,36 @@ export default function AdminCustomers() {
                 </td>
 
                 <td className="px-4 py-3">
-                  <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full ${PLAN_TONES[row.plan] || PLAN_TONES.free}`}>
-                    {row.planName}
+                  <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full ${LICENCE_TONES[row.licenceKind || row.plan] || LICENCE_TONES.legacy}`}>
+                    {row.licenceLabel || row.planName}
                   </span>
                 </td>
 
                 <td className="px-4 py-3 whitespace-nowrap">
-                  {/* Absent reads as active: an API one version behind sends
-                      no status at all, and marking every customer deactivated
-                      because of that would be worse than showing nothing. */}
                   {row.accountActive !== false ? (
                     <>
                       <span className="inline-flex items-center gap-1.5 text-xs text-ink-700">
                         <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
                         Active
                       </span>
-                      {row.renewsAt && (
+                      {row.licenceEndsAt && (
                         <p className={`text-xs mt-0.5 ${
-                          row.inGrace ? 'text-red-600'
-                            : row.daysRemaining !== null && row.daysRemaining <= 7 ? 'text-amber-600'
-                              : 'text-ink-400'
+                          row.daysRemaining !== null && row.daysRemaining <= 7 ? 'text-amber-600' : 'text-ink-400'
                         }`}>
-                          {row.inGrace
-                            ? 'in grace period'
-                            : row.daysRemaining !== null && row.daysRemaining >= 0
-                              ? `renews in ${row.daysRemaining}d`
-                              : 'renewal due'}
+                          {row.licenceKind === 'trial'
+                            ? `trial · ${row.hoursRemaining}h left`
+                            : `ends in ${row.daysRemaining}d`}
                         </p>
                       )}
                     </>
                   ) : (
                     <>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                        Deactivated
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                        Read-only
                       </span>
                       <p className="text-xs text-ink-400 mt-0.5">
-                        {row.statusReason === 'payment_overdue' ? 'payment overdue' : 'by admin'}
+                        {{ expired: 'licence expired', suspended: 'licence paused', 'trial-ended': 'trial ended', 'no-trial': 'needs licence' }[row.statusReason] || 'not licensed'}
                       </p>
                     </>
                   )}
@@ -355,8 +349,8 @@ export default function AdminCustomers() {
                   <p className="text-ink-800 tabular-nums">{row.usage.assessmentsCreated}</p>
                   <p className="text-xs text-ink-400">
                     {row.usage.freeAssessmentsRemaining === null
-                      ? 'unlimited'
-                      : `${row.usage.freeAssessmentsRemaining} free left`}
+                      ? 'no cap'
+                      : `${row.usage.freeAssessmentsRemaining} trial roles left`}
                   </p>
                 </td>
 

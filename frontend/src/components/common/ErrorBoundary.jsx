@@ -1,5 +1,6 @@
 import { Component } from 'react';
 import { Button, Logo } from '../ui/index.jsx';
+import { appPath } from '../../lib/deployment.js';
 
 /**
  * Catches render errors so a single broken component shows a recoverable
@@ -32,7 +33,7 @@ export default class ErrorBoundary extends Component {
           </pre>
           <div className="mt-6 flex justify-center gap-3">
             <Button onClick={() => window.location.reload()}>Reload page</Button>
-            <Button variant="secondary" onClick={() => { window.location.href = '/'; }}>Go home</Button>
+            <Button variant="secondary" onClick={() => { window.location.href = appPath('/'); }}>Go home</Button>
           </div>
         </div>
       </div>

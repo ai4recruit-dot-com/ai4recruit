@@ -4,7 +4,7 @@ import PDFDocument from 'pdfkit';
 import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { isOwningRecruiter } from '../domain/identity/viewerRole.js';
-import { pdfSafe } from '../domain/billing/invoice.js';
+import { pdfSafe } from '../pdf/pdfText.js';
 import { sendEmail, emailShell, button } from '../services/mailer.js';
 import { escapeHtml } from '../shared/validate.js';
 import { rateLimit } from '../middleware/rateLimit.js';

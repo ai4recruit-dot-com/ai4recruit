@@ -1,0 +1,929 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import AdminShell from '../../components/admin/AdminShell.jsx';
+import { adminAPI, errorMessage } from '../../api.js';
+import { deploymentsAPI } from '../../lib/deploymentsApi.js';
+import { allSnippets, previewAddress } from '../../lib/deploymentSnippets.js';
+import { useToast } from '../../lib/toast.jsx';
+import {
+  Alert, Badge, Button, EmptyState, Field, Input, Modal, Select, Skeleton, Spinner, Tabs, Textarea,
+  AlertIcon, ArrowLeftIcon, CheckIcon, CopyIcon, EyeIcon, PlusIcon, TrashIcon, WindowIcon, XIcon,
+} from '../../components/ui/index.jsx';
+
+/*
+ * Client domains: AI4RECRUIT on a client's own site under a path, e.g.
+ * https://www.dell.com/campus-recruit, set up here once instead of a rebuild
+ * per client.
+ *
+ * The operator adds the address and the customer account, sends the
+ * generated proxy rule to the client's web team, checks the connection, and
+ * sets it live. While live, the client's site loads its branding and SEO from
+ * here, and invitations from that account link to the client's address.
+ */
+
+const STATUS = {
+  draft: { label: 'Draft', tone: 'neutral', hint: 'Not served yet. Visitors to the address see "not configured".' },
+  live: { label: 'Live', tone: 'green', hint: 'Served on the client\'s address. Invitations from the account link there.' },
+  paused: { label: 'Paused', tone: 'yellow', hint: 'Switched off. The address shows "not configured" until it is live again.' },
+};
+
+const SNIPPET_TABS = [
+  { value: 'nginx', label: 'Nginx' },
+  { value: 'cloudflare', label: 'Cloudflare Worker' },
+  { value: 'vercel', label: 'Vercel' },
+  { value: 'cloudfront', label: 'AWS CloudFront' },
+  { value: 'notes', label: 'Notes for their team' },
+];
+
+const when = (iso) => (iso
+  ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  : '-');
+
+/** "/campus-recruit" -> "Campus Recruit", as the backend names the section. */
+function sectionName(basePath) {
+  const last = String(basePath || '').split('/').filter(Boolean).pop();
+  if (!last) return 'Careers';
+  return last.split(/[-_.]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+
+function StatusBadge({ status }) {
+  const s = STATUS[status] || STATUS.draft;
+  return (
+    <Badge tone={s.tone}>
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${status === 'live' ? 'bg-pass-500' : status === 'paused' ? 'bg-warn-500' : 'bg-ink-300'}`}
+        aria-hidden="true"
+      />
+      {s.label}
+    </Badge>
+  );
+}
+
+function CheckSummary({ check }) {
+  if (!check) return <span className="text-xs text-ink-400">Never checked</span>;
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs ${check.ok ? 'text-pass-700' : 'text-fail-700'}`}>
+      {check.ok ? <CheckIcon className="h-3.5 w-3.5" /> : <AlertIcon className="h-3.5 w-3.5" />}
+      {check.ok ? 'Passed' : 'Failed'}
+      <span className="text-ink-400">· {when(check.at)}</span>
+    </span>
+  );
+}
+
+/* ── Clipboard ─────────────────────────────────────────────────────────── */
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older browsers and non-secure contexts: a hidden textarea and execCommand.
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    area.remove();
+    return ok;
+  }
+}
+
+function CopyButton({ text, label = 'Copy', copiedLabel = 'Copied', className = '' }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`btn-secondary btn-sm ${className}`}
+      onClick={async () => {
+        const ok = await copyText(text);
+        if (ok) {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1800);
+        } else {
+          toast.error('Could not copy. Select the text and copy it by hand.');
+        }
+      }}
+    >
+      {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
+      {copied ? copiedLabel : label}
+    </button>
+  );
+}
+
+function CopyLine({ value }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-ink-100 bg-paper py-1.5 pl-3 pr-1.5">
+      <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink-700" title={value}>{value}</code>
+      <CopyButton text={value} />
+    </div>
+  );
+}
+
+/* ── Customer picker ───────────────────────────────────────────────────── */
+
+function AccountPicker({ value, onChange, error, id, describedBy }) {
+  const [q, setQ] = useState('');
+  const [options, setOptions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setLoadError('');
+      adminAPI.customers({ q: q.trim() || undefined, pageSize: 50 })
+        .then(res => { if (!cancelled) setOptions(res?.data || []); })
+        .catch(err => { if (!cancelled) { setOptions([]); setLoadError(errorMessage(err, 'Customers could not be loaded.')); } })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [q]);
+
+  const known = options.some(o => o.email === value);
+  const label = (o) => [o.company || o.companyName, o.name, o.email].filter(Boolean).join(' · ');
+
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <Input
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          placeholder="Search customers by name, company or email"
+          aria-label="Search customers"
+        />
+        {loading && <Spinner size="xs" tone="ink" className="absolute right-3 top-1/2 -translate-y-1/2" />}
+      </div>
+      <Select
+        id={id}
+        aria-describedby={describedBy}
+        value={value || ''}
+        onChange={e => onChange(e.target.value)}
+        error={error}
+      >
+        <option value="">{options.length ? 'Choose the customer account' : (loading ? 'Loading customers…' : 'No customers match')}</option>
+        {value && !known && <option value={value}>{value}</option>}
+        {options.map(o => (
+          <option key={o.email} value={o.email}>{label(o)}</option>
+        ))}
+      </Select>
+      {loadError && <p className="field-error">{loadError}</p>}
+    </div>
+  );
+}
+
+/* ── The add / edit form ───────────────────────────────────────────────── */
+
+function emptyValues(d) {
+  return {
+    publicUrl: d?.publicUrl || '',
+    clientName: d?.clientName || '',
+    ownerEmail: d?.ownerEmail || '',
+    brandName: d?.brand?.name || '',
+    logoUrl: d?.brand?.logoUrl || '',
+    primaryColor: d?.brand?.primaryColor || '',
+    seoTitle: d?.seo?.title || '',
+    seoDescription: d?.seo?.description || '',
+    headline: d?.landing?.headline || '',
+    intro: d?.landing?.intro || '',
+    notes: d?.notes || '',
+  };
+}
+
+function toPayload(v) {
+  return {
+    publicUrl: v.publicUrl.trim(),
+    clientName: v.clientName.trim(),
+    ownerEmail: v.ownerEmail,
+    brand: { name: v.brandName.trim() || null, logoUrl: v.logoUrl.trim() || null, primaryColor: v.primaryColor.trim() || null },
+    seo: { title: v.seoTitle.trim() || null, description: v.seoDescription.trim() || null },
+    landing: { headline: v.headline.trim() || null, intro: v.intro.trim() || null },
+    notes: v.notes.trim() || null,
+  };
+}
+
+function FormSection({ title, description, children }) {
+  return (
+    <section className="grid gap-4 border-t border-ink-100 pt-5 first:border-t-0 first:pt-0 md:grid-cols-[200px_1fr] md:gap-6">
+      <div>
+        <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
+        {description && <p className="mt-1 text-xs text-ink-500 text-pretty">{description}</p>}
+      </div>
+      <div className="space-y-4">{children}</div>
+    </section>
+  );
+}
+
+/** How the result reads in Google: "dell.com › campus-recruit", the title, the description. */
+function SearchPreview({ values }) {
+  const where = previewAddress(values.publicUrl);
+  if (!where || where.error) return null;
+  let host = '';
+  try { host = new URL(where.origin).hostname.replace(/^www\./, ''); } catch { /* none */ }
+  const crumbs = where.basePath.split('/').filter(Boolean);
+  const name = values.brandName.trim() || values.clientName.trim() || 'Client';
+  const title = values.seoTitle.trim() || `${sectionName(where.basePath)} | ${name}`;
+  const description = values.seoDescription.trim()
+    || `${sectionName(where.basePath)} at ${name}: how the hiring process works, how to prepare for your online assessment, and where to sign in.`;
+  return (
+    <div className="rounded-lg border border-ink-100 bg-white p-4">
+      <p className="eyebrow mb-2">In Google</p>
+      <p className="truncate text-xs text-ink-600">
+        <span className="text-ink-900">{host}</span>
+        {crumbs.map(c => <span key={c}> › {c}</span>)}
+      </p>
+      <p className="mt-0.5 truncate text-lg leading-snug text-[#1a0dab]">{title}</p>
+      <p className="mt-1 line-clamp-2 text-sm text-ink-600">{description}</p>
+    </div>
+  );
+}
+
+function DeploymentForm({ formId, initial, onSubmit, serverError }) {
+  const [values, setValues] = useState(() => emptyValues(initial));
+  const [errors, setErrors] = useState({});
+  const set = (key) => (e) => setValues(v => ({ ...v, [key]: e?.target ? e.target.value : e }));
+
+  useEffect(() => { setValues(emptyValues(initial)); setErrors({}); }, [initial]);
+
+  const where = previewAddress(values.publicUrl);
+  const colorValid = /^#[0-9a-f]{6}$/i.test(values.primaryColor.trim());
+  const logoValid = /^https:\/\//i.test(values.logoUrl.trim());
+
+  function submit(e) {
+    e.preventDefault();
+    const next = {};
+    if (!values.publicUrl.trim()) next.publicUrl = 'Enter the address, e.g. https://www.dell.com/campus-recruit';
+    else if (where?.error) next.publicUrl = where.error;
+    if (values.clientName.trim().length < 2) next.clientName = 'Enter the client\'s name.';
+    if (!values.ownerEmail) next.ownerEmail = 'Pick the customer account.';
+    if (values.primaryColor.trim() && !/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(values.primaryColor.trim())) next.primaryColor = 'A hex colour such as #1F3AE0.';
+    if (values.logoUrl.trim() && !logoValid) next.logoUrl = 'Use an https:// image address.';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    onSubmit(toPayload(values));
+  }
+
+  return (
+    <form id={formId} onSubmit={submit} className="space-y-6" noValidate>
+      {serverError && <Alert tone="error" title="Not saved">{serverError}</Alert>}
+
+      <FormSection title="Address" description="Where the client publishes it. https only; a bare subdomain such as https://careers.dell.com works too.">
+        <Field label="Public URL" required error={errors.publicUrl}
+          hint={where && !where.error ? `Site ${where.origin} · path ${where.basePath}` : 'e.g. https://www.dell.com/campus-recruit'}>
+          {(p) => <Input {...p} value={values.publicUrl} onChange={set('publicUrl')} placeholder="https://www.dell.com/campus-recruit" autoComplete="off" spellCheck={false} />}
+        </Field>
+        <Field label="Client name" required error={errors.clientName}>
+          {(p) => <Input {...p} value={values.clientName} onChange={set('clientName')} placeholder="Dell" maxLength={80} />}
+        </Field>
+      </FormSection>
+
+      <FormSection title="Customer account" description="The recruiter account that runs this client's hiring. While live, its invitations link to the client's address.">
+        <Field label="Linked account" required error={errors.ownerEmail}>
+          {(p) => <AccountPicker id={p.id} describedBy={p['aria-describedby']} value={values.ownerEmail} onChange={set('ownerEmail')} error={errors.ownerEmail} />}
+        </Field>
+      </FormSection>
+
+      <FormSection title="Branding" description="Shown instead of ours everywhere on the client's address. Leave blank to use the client name in type.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Brand name" hint="Defaults to the client name.">
+            {(p) => <Input {...p} value={values.brandName} onChange={set('brandName')} placeholder={values.clientName || 'Dell'} maxLength={80} />}
+          </Field>
+          <Field label="Primary colour" error={errors.primaryColor} hint="Buttons and accents on the careers page.">
+            {(p) => (
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Pick a colour"
+                  value={colorValid ? values.primaryColor.trim() : '#1f3ae0'}
+                  onChange={set('primaryColor')}
+                  className="h-10 w-12 flex-shrink-0 cursor-pointer rounded-lg border border-ink-200 bg-white p-1"
+                />
+                <Input {...p} value={values.primaryColor} onChange={set('primaryColor')} placeholder="#0076CE" maxLength={7} className="font-mono" />
+              </div>
+            )}
+          </Field>
+        </div>
+        <Field label="Logo URL" error={errors.logoUrl} hint="An https image, ideally a transparent PNG or SVG about 4:1.">
+          {(p) => (
+            <div className="flex items-center gap-3">
+              <Input {...p} value={values.logoUrl} onChange={set('logoUrl')} placeholder="https://www.dell.com/logo.svg" spellCheck={false} />
+              {logoValid && (
+                <span className="grid h-10 w-28 flex-shrink-0 place-items-center rounded-lg border border-ink-100 bg-white px-2">
+                  <img src={values.logoUrl.trim()} alt="" className="max-h-7 w-auto object-contain" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} onLoad={e => { e.currentTarget.style.visibility = 'visible'; }} />
+                </span>
+              )}
+            </div>
+          )}
+        </Field>
+      </FormSection>
+
+      <FormSection title="Search and landing page" description="What Google shows and what the careers page says. Blank fields get sensible defaults.">
+        <Field label="SEO title" hint={`${values.seoTitle.length}/120 · e.g. Campus Recruit | Dell`}>
+          {(p) => <Input {...p} value={values.seoTitle} onChange={set('seoTitle')} maxLength={120} placeholder={where && !where.error ? `${sectionName(where.basePath)} | ${values.brandName || values.clientName || 'Dell'}` : 'Campus Recruit | Dell'} />}
+        </Field>
+        <Field label="SEO description" hint={`${values.seoDescription.length}/300 · written for students: campus recruitment, graduate hiring, the role names`}>
+          {(p) => <Textarea {...p} rows={2} value={values.seoDescription} onChange={set('seoDescription')} maxLength={300} />}
+        </Field>
+        <Field label="Landing headline">
+          {(p) => <Input {...p} value={values.headline} onChange={set('headline')} maxLength={140} placeholder={`Start your career at ${values.brandName || values.clientName || 'Dell'}`} />}
+        </Field>
+        <Field label="Landing intro" hint={`${values.intro.length}/1200`}>
+          {(p) => <Textarea {...p} rows={3} value={values.intro} onChange={set('intro')} maxLength={1200} />}
+        </Field>
+        <SearchPreview values={values} />
+      </FormSection>
+
+      <FormSection title="Internal notes" description="Only operators see these. Contract dates, the client's web contact, anything useful.">
+        <Field label="Notes">
+          {(p) => <Textarea {...p} rows={2} value={values.notes} onChange={set('notes')} maxLength={2000} />}
+        </Field>
+      </FormSection>
+    </form>
+  );
+}
+
+/* ── Connection check ──────────────────────────────────────────────────── */
+
+function CheckSteps({ check }) {
+  if (!check) {
+    return (
+      <p className="rounded-lg border border-dashed border-ink-200 px-4 py-6 text-center text-sm text-ink-500">
+        Not checked yet. Run it once the client says the proxy rule is in place.
+      </p>
+    );
+  }
+  return (
+    <div>
+      <div className={`mb-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${check.ok ? 'bg-pass-50 text-pass-700' : 'bg-fail-50 text-fail-700'}`}>
+        {check.ok ? <CheckIcon /> : <AlertIcon />}
+        <span className="font-medium">{check.ok ? 'Everything required works.' : 'Something required is not working yet.'}</span>
+        <span className="ml-auto text-xs opacity-80">{when(check.at)}</span>
+      </div>
+      <ul className="divide-y divide-ink-100">
+        {(check.details || []).map(step => (
+          <li key={step.step} className="flex gap-3 py-3">
+            <span
+              className={`mt-0.5 grid h-5 w-5 flex-shrink-0 place-items-center rounded-full ${
+                step.ok ? 'bg-pass-50 text-pass-600' : step.optional ? 'bg-warn-50 text-warn-600' : 'bg-fail-50 text-fail-600'
+              }`}
+              aria-label={step.ok ? 'Passed' : step.optional ? 'Advice' : 'Failed'}
+            >
+              {step.ok ? <CheckIcon className="h-3 w-3" /> : step.optional ? <AlertIcon className="h-3 w-3" /> : <XIcon className="h-3 w-3" />}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-ink-900">
+                {step.step}
+                {step.optional && <span className="ml-2 font-mono text-2xs font-normal uppercase tracking-eyebrow text-ink-400">advice</span>}
+              </p>
+              <p className="mt-0.5 break-words text-sm text-ink-500">{step.detail}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* ── Detail ────────────────────────────────────────────────────────────── */
+
+function ChecklistItem({ n, done, title, children }) {
+  return (
+    <li className="flex gap-3">
+      <span
+        className={`mt-0.5 grid h-6 w-6 flex-shrink-0 place-items-center rounded-full font-mono text-2xs font-semibold ${
+          done ? 'bg-pass-500 text-white' : 'border border-ink-200 bg-white text-ink-500'
+        }`}
+      >
+        {done ? <CheckIcon className="h-3.5 w-3.5" /> : n}
+      </span>
+      <div className="min-w-0 flex-1 pb-4">
+        <p className={`text-sm font-medium ${done ? 'text-ink-500' : 'text-ink-900'}`}>{title}</p>
+        {children && <div className="mt-1.5 space-y-2 text-xs text-ink-500">{children}</div>}
+      </div>
+    </li>
+  );
+}
+
+function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
+  const toast = useToast();
+  const [d, setD] = useState(null);
+  const [setup, setSetup] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [statusBusy, setStatusBusy] = useState('');
+  const [confirmLive, setConfirmLive] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [tab, setTab] = useState('nginx');
+
+  const load = useCallback(() => {
+    setLoadError('');
+    deploymentsAPI.get(id)
+      .then(res => { setD(res.deployment); setSetup(res.setup); })
+      .catch(err => setLoadError(errorMessage(err, 'This client domain could not be loaded.')));
+  }, [id]);
+  useEffect(load, [load]);
+
+  const accept = useCallback((res) => {
+    if (res?.deployment) {
+      setD(res.deployment);
+      onChanged(res.deployment);
+    }
+    if (res?.setup) setSetup(res.setup);
+  }, [onChanged]);
+
+  const snippets = useMemo(() => (d ? allSnippets(d, setup || {}) : null), [d, setup]);
+
+  if (loadError) {
+    return (
+      <div className="space-y-4">
+        <button type="button" onClick={onBack} className="btn-ghost -ml-3"><ArrowLeftIcon /> All client domains</button>
+        <Alert tone="error" title="Could not load">{loadError}</Alert>
+      </div>
+    );
+  }
+  if (!d) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  async function setStatus(next) {
+    if (next === d.status || statusBusy) return;
+    if (next === 'live' && !d.lastCheck?.ok && !confirmLive) {
+      setConfirmLive(true);
+      return;
+    }
+    setConfirmLive(false);
+    setStatusBusy(next);
+    try {
+      accept(await deploymentsAPI.update(d.id, { status: next }));
+      toast.success(next === 'live'
+        ? `${d.publicUrl} is live.`
+        : next === 'paused' ? `${d.publicUrl} is paused.` : 'Moved back to draft.');
+    } catch (err) {
+      toast.error(errorMessage(err, 'The status could not be changed.'));
+    } finally {
+      setStatusBusy('');
+    }
+  }
+
+  async function runCheck() {
+    setChecking(true);
+    try {
+      const res = await deploymentsAPI.check(d.id);
+      accept(res);
+      if (res.check?.ok) toast.success('Connection check passed.');
+      else toast.error('The connection check found a problem. The failing step says what to fix.');
+    } catch (err) {
+      toast.error(errorMessage(err, 'The check could not run.'));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function save(payload) {
+    setSaving(true);
+    setFormError('');
+    try {
+      accept(await deploymentsAPI.update(d.id, payload));
+      toast.success('Changes saved.');
+      setEditing(false);
+    } catch (err) {
+      const message = errorMessage(err, 'The changes could not be saved.');
+      setFormError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    setDeleting(true);
+    try {
+      await deploymentsAPI.remove(d.id);
+      toast.success(`${d.clientName}'s client domain was deleted.`);
+      onDeleted(d.id);
+    } catch (err) {
+      toast.error(errorMessage(err, 'It could not be deleted.'));
+      setDeleting(false);
+    }
+  }
+
+  const steps = d.lastCheck?.details || [];
+  const proxyWorks = steps.some(s => s.step === 'Is the AI4RECRUIT app' && s.ok);
+  const previewHref = `${window.location.origin}${d.basePath === '/' ? '' : d.basePath}/?deployment=${encodeURIComponent(d.publicUrl)}`;
+  const robotsLine = `Sitemap: ${d.sitemapUrl || `${d.publicUrl}/sitemap.xml`}`;
+
+  return (
+    <div className="space-y-6">
+      <button type="button" onClick={onBack} className="btn-ghost -ml-3"><ArrowLeftIcon /> All client domains</button>
+
+      {/* ── Header ── */}
+      <div className="card">
+        <div className="flex flex-wrap items-start gap-4">
+          <span className="grid h-12 w-12 flex-shrink-0 place-items-center overflow-hidden rounded-xl border border-ink-100 bg-white">
+            {d.brand?.logoUrl
+              ? <img src={d.brand.logoUrl} alt="" className="max-h-8 max-w-[40px] object-contain" />
+              : <span className="font-display text-lg font-semibold" style={{ color: d.brand?.primaryColor || '#1F3AE0' }}>{(d.clientName || '?').charAt(0).toUpperCase()}</span>}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-xl font-semibold text-ink-900">{d.clientName}</h2>
+              <StatusBadge status={d.status} />
+            </div>
+            <a href={d.publicUrl} target="_blank" rel="noreferrer" className="mt-0.5 inline-block break-all font-mono text-sm text-cobalt-700 hover:underline">
+              {d.publicUrl}
+            </a>
+            <p className="mt-2 text-xs text-ink-500">
+              Account <span className="font-medium text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail}</span>
+              {d.owner?.company || d.owner?.name ? ` (${d.ownerEmail})` : ''}
+              {d.owner?.missing && <span className="ml-1 text-fail-600">- this account no longer exists</span>}
+              {' · '}added {when(d.createdAt)}{d.createdBy ? ` by ${d.createdBy}` : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a href={previewHref} target="_blank" rel="noreferrer" className="btn-secondary btn-sm" title="Opens this client's site on our own host, even before it is live">
+              <EyeIcon className="h-3.5 w-3.5" /> Preview
+            </a>
+            <a href={d.publicUrl} target="_blank" rel="noreferrer" className="btn-secondary btn-sm">
+              <WindowIcon className="h-3.5 w-3.5" /> Open address
+            </a>
+          </div>
+        </div>
+
+        {/* Status */}
+        <div className="mt-6 border-t border-ink-100 pt-5">
+          <p className="label">Status</p>
+          <div role="radiogroup" aria-label="Status" className="inline-flex rounded-lg border border-ink-200 bg-ink-50 p-1">
+            {Object.entries(STATUS).map(([value, s]) => {
+              const active = d.status === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={!!statusBusy}
+                  onClick={() => setStatus(value)}
+                  className={`inline-flex items-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium transition ${
+                    active ? 'bg-white text-ink-900 shadow-xs' : 'text-ink-500 hover:text-ink-800'
+                  }`}
+                >
+                  {statusBusy === value && <Spinner size="xs" tone="ink" />}
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="hint">{(STATUS[d.status] || STATUS.draft).hint}</p>
+
+          {confirmLive && (
+            <div className="mt-4 rounded-lg border border-warn-100 bg-warn-50 p-4 text-sm text-warn-700">
+              <p className="font-medium">
+                {d.lastCheck ? 'The last connection check did not pass.' : 'The connection has not been checked yet.'}
+              </p>
+              <p className="mt-1 opacity-90">
+                Going live lets {d.origin} call the API and makes invitations from this account link to {d.publicUrl}.
+                If the client&apos;s proxy rule is not working, candidates will land on a broken page.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" loading={checking} onClick={runCheck} variant="secondary">Check connection first</Button>
+                <Button size="sm" onClick={() => setStatus('live')} loading={statusBusy === 'live'}>Set live anyway</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmLive(false)}>Cancel</Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-6">
+          {/* ── Check ── */}
+          <div className="card">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-ink-900">Connection check</h3>
+                <p className="mt-1 text-sm text-ink-500">
+                  Fetches {d.publicUrl}/ from our server and checks that it is our app and that its scripts load.
+                </p>
+              </div>
+              <Button onClick={runCheck} loading={checking} size="sm">
+                {checking ? 'Checking…' : 'Check connection'}
+              </Button>
+            </div>
+            <div className="mt-5"><CheckSteps check={d.lastCheck} /></div>
+          </div>
+
+          {/* ── Setup snippets ── */}
+          <div className="card-flush">
+            <div className="p-6 pb-0">
+              <h3 className="text-base font-semibold text-ink-900">Setup for {d.clientName}&apos;s web team</h3>
+              <p className="mt-1 text-sm text-ink-500 text-pretty">
+                One rule on their edge: every request under <code className="font-mono text-ink-700">{d.basePath === '/' ? '/' : `${d.basePath}/`}</code> goes
+                to <code className="font-mono text-ink-700">{setup?.upstream || 'our frontend'}</code> with the path kept, plus one for the sitemap.
+                Send them the tab that matches their setup, and the notes.
+              </p>
+            </div>
+            <Tabs tabs={SNIPPET_TABS} value={tab} onChange={setTab} className="mt-4 overflow-x-auto px-4" />
+            <div className="p-4">
+              <div className="flex items-center justify-between gap-3 rounded-t-lg bg-ink-800 px-4 py-2">
+                <span className="font-mono text-2xs uppercase tracking-eyebrow text-ink-300">
+                  {SNIPPET_TABS.find(t => t.value === tab)?.label}
+                </span>
+                <CopyButton text={snippets[tab]} label="Copy" />
+              </div>
+              <pre className="max-h-[460px] overflow-auto rounded-b-lg bg-ink-900 p-4 font-mono text-xs leading-relaxed text-ink-100">
+                {snippets[tab]}
+              </pre>
+            </div>
+          </div>
+
+          {/* ── Edit ── */}
+          <div className="card">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-ink-900">Details and branding</h3>
+                <p className="mt-1 text-sm text-ink-500">Address, linked account, logo, colour, SEO and landing text.</p>
+              </div>
+              {!editing && <Button variant="secondary" size="sm" onClick={() => { setFormError(''); setEditing(true); }}>Edit</Button>}
+            </div>
+            {editing ? (
+              <div className="mt-6">
+                <DeploymentForm formId="edit-deployment" initial={d} onSubmit={save} serverError={formError} />
+                <div className="mt-6 flex justify-end gap-2 border-t border-ink-100 pt-4">
+                  <Button variant="ghost" onClick={() => setEditing(false)} disabled={saving}>Cancel</Button>
+                  <Button type="submit" form="edit-deployment" loading={saving}>Save changes</Button>
+                </div>
+              </div>
+            ) : (
+              <dl className="mt-5 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                {[
+                  ['Brand name', d.brand?.name || d.clientName],
+                  ['Primary colour', d.brand?.primaryColor || 'Default'],
+                  ['Logo', d.brand?.logoUrl || 'Client name in type'],
+                  ['SEO title', d.seo?.title || `${d.sectionName || sectionName(d.basePath)} | ${d.brand?.name || d.clientName}`],
+                  ['SEO description', d.seo?.description || 'Default'],
+                  ['Headline', d.landing?.headline || 'Default'],
+                  ['Notes', d.notes || '-'],
+                  ['Last changed', `${when(d.updatedAt)}${d.updatedBy ? ` by ${d.updatedBy}` : ''}`],
+                ].map(([k, v]) => (
+                  <div key={k} className="min-w-0">
+                    <dt className="text-xs text-ink-400">{k}</dt>
+                    <dd className="mt-0.5 break-words text-ink-800">
+                      {k === 'Primary colour' && d.brand?.primaryColor && (
+                        <span className="mr-1.5 inline-block h-3 w-3 rounded-sm align-middle" style={{ backgroundColor: d.brand.primaryColor }} />
+                      )}
+                      {v}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        </div>
+
+        {/* ── Aside ── */}
+        <aside className="space-y-6">
+          <div className="card">
+            <h3 className="text-base font-semibold text-ink-900">Go-live checklist</h3>
+            <ol className="mt-4">
+              <ChecklistItem n={1} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
+                <p>Send the snippet for their edge and the notes. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
+              </ChecklistItem>
+              <ChecklistItem n={2} done={!!d.lastCheck?.ok} title="Check connection passes">
+                <p>Every required step green. Advice steps (camera, sitemap) are worth fixing before launch.</p>
+              </ChecklistItem>
+              <ChecklistItem n={3} done={d.status === 'live'} title="Set the status to Live">
+                <p>The client&apos;s site then loads, and invitations from the account link there.</p>
+              </ChecklistItem>
+              <ChecklistItem n={4} done={false} title="They submit the sitemap to Google">
+                <p>In their Search Console, submit:</p>
+                <CopyLine value={d.sitemapUrl || `${d.publicUrl}/sitemap.xml`} />
+                <p>and add this line to {d.origin}/robots.txt:</p>
+                <CopyLine value={robotsLine} />
+                <p>Then URL Inspection, Request indexing on {d.publicUrl}/.</p>
+              </ChecklistItem>
+            </ol>
+          </div>
+
+          <div className="card">
+            <h3 className="text-base font-semibold text-ink-900">Danger zone</h3>
+            {!confirmDelete ? (
+              <>
+                <p className="mt-1 text-sm text-ink-500">Removes this configuration. Pausing is usually what you want.</p>
+                <Button variant="secondary" size="sm" className="mt-4 text-fail-700" onClick={() => setConfirmDelete(true)}>
+                  <TrashIcon className="h-3.5 w-3.5" /> Delete client domain
+                </Button>
+              </>
+            ) : (
+              <div className="mt-3 rounded-lg border border-fail-100 bg-fail-50 p-4 text-sm text-fail-700">
+                <p className="font-medium">Delete {d.clientName}&apos;s client domain?</p>
+                <p className="mt-1 opacity-90">
+                  {d.publicUrl} will show &quot;This page is not configured&quot; straight away, and new invitations will link
+                  to our own site. The customer account and its data are not touched.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button variant="danger" size="sm" loading={deleting} onClick={remove}>Yes, delete it</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)} disabled={deleting}>Keep it</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+/* ── List ──────────────────────────────────────────────────────────────── */
+
+function HowItWorks({ onAdd }) {
+  return (
+    <EmptyState
+      title="No client domains yet"
+      description="Put AI4RECRUIT on a client's own website, such as www.dell.com/campus-recruit, branded as theirs and found in Google under their name. Add the address and the customer account here, send the client's web team one proxy rule, check the connection and set it live. No rebuild per client."
+      action={<Button onClick={onAdd}><PlusIcon /> Add client domain</Button>}
+    />
+  );
+}
+
+export default function AdminDeployments() {
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get('id');
+  const [list, setList] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [createError, setCreateError] = useState('');
+
+  const load = useCallback(() => {
+    setLoadError('');
+    deploymentsAPI.list()
+      .then(res => setList(res.data || []))
+      .catch(err => setLoadError(errorMessage(err, 'Client domains could not be loaded.')));
+  }, []);
+  useEffect(load, [load]);
+
+  const open = (id) => setParams(id ? { id } : {});
+
+  const onChanged = useCallback((updated) => {
+    setList(current => (current ? current.map(x => (x.id === updated.id ? updated : x)) : current));
+  }, []);
+
+  async function create(payload) {
+    setSaving(true);
+    setCreateError('');
+    try {
+      const res = await deploymentsAPI.create(payload);
+      setList(current => [res.deployment, ...(current || [])]);
+      setCreating(false);
+      toast.success(`${res.deployment.clientName} added as a draft. Send their web team the setup below.`);
+      open(res.deployment.id);
+    } catch (err) {
+      const message = errorMessage(err, 'The client domain could not be added.');
+      setCreateError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const counts = useMemo(() => (list || []).reduce((acc, d) => {
+    acc[d.status] = (acc[d.status] || 0) + 1;
+    return acc;
+  }, {}), [list]);
+
+  const addButton = (
+    <Button size="sm" onClick={() => { setCreateError(''); setCreating(true); }}>
+      <PlusIcon className="h-3.5 w-3.5" /> Add client domain
+    </Button>
+  );
+
+  return (
+    <AdminShell
+      title="Client domains"
+      description="AI4RECRUIT on a client's own website, e.g. dell.com/campus-recruit"
+      actions={selectedId ? null : (
+        <>
+          <button type="button" onClick={load} className="text-sm text-cobalt-600 hover:underline">Refresh</button>
+          {addButton}
+        </>
+      )}
+    >
+      {selectedId ? (
+        <DeploymentDetail
+          key={selectedId}
+          id={selectedId}
+          onBack={() => open(null)}
+          onChanged={onChanged}
+          onDeleted={(id) => { setList(current => (current || []).filter(x => x.id !== id)); open(null); }}
+        />
+      ) : (
+        <div className="space-y-6">
+          {loadError && <Alert tone="error" title="Could not load">{loadError}</Alert>}
+
+          {list && list.length > 0 && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              {['live', 'draft', 'paused'].map(s => (
+                <div key={s} className="card py-4">
+                  <p className="eyebrow">{STATUS[s].label}</p>
+                  <p className="mt-1 font-display text-2xl font-semibold tabular-nums text-ink-900">{counts[s] || 0}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!list && !loadError && (
+            <div className="space-y-2">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          )}
+
+          {list && list.length === 0 && <HowItWorks onAdd={() => { setCreateError(''); setCreating(true); }} />}
+
+          {list && list.length > 0 && (
+            <div className="card-flush overflow-x-auto">
+              <table className="w-full min-w-[760px] text-sm">
+                <thead className="border-b border-ink-100 bg-ink-50/60">
+                  <tr>
+                    <th className="table-head px-5 py-3 text-left">Client</th>
+                    <th className="table-head px-5 py-3 text-left">Public URL</th>
+                    <th className="table-head px-5 py-3 text-left">Account</th>
+                    <th className="table-head px-5 py-3 text-left">Status</th>
+                    <th className="table-head px-5 py-3 text-left">Last check</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ink-100">
+                  {list.map(d => (
+                    <tr
+                      key={d.id}
+                      tabIndex={0}
+                      onClick={() => open(d.id)}
+                      onKeyDown={e => { if (e.key === 'Enter') open(d.id); }}
+                      className="cursor-pointer transition-colors hover:bg-ink-50/60 focus-visible:bg-ink-50"
+                    >
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg font-display text-sm font-semibold text-white"
+                            style={{ backgroundColor: d.brand?.primaryColor || '#1F3AE0' }}
+                            aria-hidden="true"
+                          >
+                            {(d.clientName || '?').charAt(0).toUpperCase()}
+                          </span>
+                          <span className="font-medium text-ink-900">{d.clientName}</span>
+                        </div>
+                      </td>
+                      <td className="max-w-[280px] px-5 py-3.5">
+                        <span className="block truncate font-mono text-xs text-ink-700" title={d.publicUrl}>{d.publicUrl}</span>
+                      </td>
+                      <td className="max-w-[220px] px-5 py-3.5">
+                        <span className="block truncate text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail}</span>
+                        <span className="block truncate text-xs text-ink-400">{d.ownerEmail}</span>
+                      </td>
+                      <td className="px-5 py-3.5"><StatusBadge status={d.status} /></td>
+                      <td className="px-5 py-3.5"><CheckSummary check={d.lastCheck} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {creating && (
+        <Modal
+          title="Add client domain"
+          description="It starts as a draft. Nothing is served until you set it live."
+          size="xl"
+          onClose={() => { if (!saving) setCreating(false); }}
+          footer={(
+            <>
+              <Button variant="ghost" onClick={() => setCreating(false)} disabled={saving}>Cancel</Button>
+              <Button type="submit" form="create-deployment" loading={saving}>Add as draft</Button>
+            </>
+          )}
+        >
+          <DeploymentForm formId="create-deployment" initial={null} onSubmit={create} serverError={createError} />
+        </Modal>
+      )}
+    </AdminShell>
+  );
+}

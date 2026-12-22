@@ -715,11 +715,10 @@ async function draftQuotaRefusal(user) {
     return {
       status: 403,
       body: {
-        error: `The free plan includes ${allowance.limit} assessments and you have used all of them. `
-          + 'Upgrade to Growth or Scale to create more.',
-        code: 'ASSESSMENT_QUOTA_EXCEEDED',
+        error: `Your trial covers ${allowance.limit} role${allowance.limit === 1 ? '' : 's'} and you have used all of them. `
+          + 'A licence removes the limit - contact us to get one.',
+        code: 'TRIAL_ROLE_LIMIT',
         usage: { used: allowance.used, limit: allowance.limit, remaining: 0 },
-        upgradeUrl: '/pricing',
       },
     };
   }

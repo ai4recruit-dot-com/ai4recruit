@@ -193,13 +193,13 @@ export function claimKeys(signals) {
 /** What to tell someone whose trial was refused, by which signal matched. */
 export const REFUSAL_MESSAGE = {
   email: 'A free trial has already been used with this email address. '
-    + 'Your account is ready to use — choose a plan to start creating assessments.',
+    + 'Your account is ready to use — contact us for a licence to start creating assessments.',
   device: 'A free trial has already been used from this device. '
-    + 'Your account is ready to use — choose a plan to start creating assessments.',
+    + 'Your account is ready to use — contact us for a licence to start creating assessments.',
   ip: 'A free trial has already been used from this network. '
-    + 'Your account is ready to use — choose a plan, or contact support if you are on a shared office connection.',
+    + 'Your account is ready to use — contact us for a licence, or if you are on a shared office connection.',
   subnet: 'A free trial has already been used from this network. '
-    + 'Your account is ready to use — choose a plan, or contact support if you are on a shared office connection.',
+    + 'Your account is ready to use — contact us for a licence, or if you are on a shared office connection.',
 };
 
 /**

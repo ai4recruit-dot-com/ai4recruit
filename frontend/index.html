@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#FBFCFD" />
+    <!-- Lets the admin panel's "Check connection" confirm that a client's
+         address (e.g. www.dell.com/campus-recruit) really serves this app. -->
+    <meta name="ai4recruit-app" content="1" />
 
     <title>AI4RECRUIT | AI Skill Assessments &amp; Proctored Hiring Tests</title>
     <meta name="description" content="Competency-based hiring: create role-specific technical tests from a job description, proctor them in the browser and get evidence-backed, AI-scored reports." />
@@ -53,7 +56,7 @@
     <!-- Site-level structured data: the organisation, the site name Google
          shows above a result, and the product. Only facts - no ratings or
          review counts, which must come from real reviews. Page-level JSON-LD
-         (FAQ, plan pricing) is added per route by src/lib/seo.js. -->
+         (FAQ) is added per route by src/lib/seo.js. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -116,26 +119,37 @@
               "Live technical interviews with a shared code editor",
               "Candidate pipeline and offer letters"
             ],
-            "offers": {
-              "@type": "Offer",
-              "name": "Starter",
-              "price": "0",
-              "priceCurrency": "INR",
-              "description": "Free plan with three assessments"
-            },
             "publisher": { "@id": "https://www.ai4recruit.com/#organization" }
           }
         ]
       }
     </script>
+    <!-- The loading splash in <body> shows only when JavaScript runs; with it
+         off, the <noscript> text version of the page is what is seen. -->
+    <link rel="stylesheet" href="/boot.css" />
+    <script>document.documentElement.className += ' js';</script>
   </head>
   <body>
     <div id="root">
-      <!-- Replaced by React on mount. Present so a crawler that does not run
-           JavaScript, and a visitor on a slow connection, both get the real
-           heading and description rather than a blank page. -->
-      <div id="prerender" style="max-width:44rem;margin:0 auto;padding:3rem 1.25rem;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14181f">
-        <img src="/ai4recruit-logo.png" alt="AI4RECRUIT" width="41" height="36" style="height:36px;width:auto">
+      <!-- Replaced by React on mount.
+
+           What a person sees while the app loads is a short branded splash.
+           The text version of the page sits inside <noscript>: link previews
+           and crawlers that read raw HTML still get the real heading and
+           description (scripts/prerender-meta.mjs rewrites them per page), but
+           nobody with JavaScript on is ever shown a plain-text page. -->
+      <div id="boot" style="position:fixed;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#FBFCFD">
+        <img src="/ai4recruit-wordmark.png" alt="AI4RECRUIT" width="214" height="44" style="height:44px;width:auto">
+        <div style="width:140px;height:3px;border-radius:3px;background:#E3E8EF;overflow:hidden">
+          <div class="bar" style="width:40%;height:100%;border-radius:3px;background:linear-gradient(90deg,#00A8FF,#1F3AE0)"></div>
+        </div>
+      </div>
+      <!-- On a client's domain (www.dell.com/campus-recruit) the splash shows
+           no AI4RECRUIT logo: the client's branding arrives with the app. -->
+      <script>(function(){var h=location.hostname.toLowerCase();if(!/(^|\.)ai4recruit\.com$|\.vercel\.app$|^localhost$|^127\.0\.0\.1$|^\[::1\]$|^(10|192\.168)\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)){var i=document.querySelector('#boot img');if(i)i.style.visibility='hidden';}})();</script>
+      <div id="prerender">
+        <noscript>
+          <div style="max-width:44rem;margin:0 auto;padding:3rem 1.25rem;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#14181f">
         <h1 style="font-size:1.9rem;line-height:1.25;letter-spacing:-0.02em;margin:1.5rem 0 0">
           Technical hiring assessments you can defend
         </h1>
@@ -156,10 +170,10 @@
           <li>Produces an AI disclosure report and a fairness audit for each assessment</li>
         </ul>
 
-        <h2 style="font-size:1.15rem;margin:2rem 0 0.5rem">Plans</h2>
+        <h2 style="font-size:1.15rem;margin:2rem 0 0.5rem">Licensing</h2>
         <p style="line-height:1.7;color:#4b5563;margin:0">
-          Starter is free and includes three assessments. Growth and Enterprise add unlimited
-          assessments, higher monthly candidate limits, PDF reports and coding challenges.
+          AI4RECRUIT is licensed directly to each organisation, 12 months at a time. It can run as a
+          dedicated instance on your own domain. Write to ai4recruit@ai4recruit.com for a demo.
         </p>
 
         <p style="margin:2rem 0 0">
@@ -167,16 +181,14 @@
           &nbsp;·&nbsp;
           <a href="/login" style="color:#1F3AE0;font-weight:600">Sign in</a>
           &nbsp;·&nbsp;
-          <a href="/pricing" style="color:#1F3AE0;font-weight:600">Pricing</a>
-          &nbsp;·&nbsp;
           <a href="/privacy" style="color:#1F3AE0;font-weight:600">Privacy policy</a>
         </p>
 
-        <noscript>
           <p style="margin-top:2rem;padding:1rem;border:1px solid #e5e7eb;border-radius:8px;color:#4b5563">
-            AI4RECRUIT needs JavaScript to run an assessment. Enable it, or write to
-            <a href="mailto:support@ai4recruit.com" style="color:#1F3AE0">support@ai4recruit.com</a>.
+            AI4RECRUIT needs JavaScript to run. Enable it, or write to
+            <a href="mailto:ai4recruit@ai4recruit.com" style="color:#1F3AE0">ai4recruit@ai4recruit.com</a>.
           </p>
+          </div>
         </noscript>
       </div>
     </div>

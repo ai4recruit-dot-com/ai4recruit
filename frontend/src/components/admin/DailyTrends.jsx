@@ -2,13 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { adminAPI, errorMessage } from '../../api.js';
 
 /**
- * Money collected and new sign-ups, day by day, for a chosen date range.
- *
- * Two charts rather than one with two y-axes: rupees and head-counts have
- * unrelated scales, and lining two scales up on one plot invents a
- * correlation that is not in the data. Instead both charts share the date
- * range and the x-axis, and hovering either one moves the crosshair on both,
- * so "what happened on 27 Nov" is read straight down.
+ * New sign-ups, day by day, for a chosen date range.
  *
  * Days are Indian calendar days (the API buckets in IST).
  */
@@ -32,9 +26,6 @@ const asDate = (day) => new Date(`${day}T00:00:00Z`);
 const fmtShort = (day) => asDate(day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fmtLong = (day) => asDate(day).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-const rupees = (paise) => `₹${Math.round((paise || 0) / 100).toLocaleString('en-IN')}`;
-const compact = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
-
 const PRESETS = [
   { id: '7', label: 'Last 7 days', days: 7 },
   { id: '30', label: 'Last 30 days', days: 30 },
@@ -42,14 +33,13 @@ const PRESETS = [
   { id: 'custom', label: 'Custom' },
 ];
 
-/** Clean, round tick values from 0 to just above `max`. */
-function niceTicks(max, integer) {
-  if (!(max > 0)) return integer ? [0, 1] : [0, 1000];
+/** Clean, round, whole-number tick values from 0 to just above `max`. */
+function niceTicks(max) {
+  if (!(max > 0)) return [0, 1];
   const raw = max / 4;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const n = raw / mag;
-  let step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
-  if (integer) step = Math.max(1, Math.round(step));
+  const step = Math.max(1, Math.round((n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag));
   const top = Math.ceil(max / step) * step;
   const ticks = [];
   for (let v = 0; v <= top + step / 1000; v += step) ticks.push(Math.round(v * 1000) / 1000);
@@ -68,16 +58,11 @@ function useWidth() {
   return [ref, width];
 }
 
-/**
- * One single-series line chart. `hover` is shared with the sibling chart so
- * the crosshairs move together.
- */
+/** One single-series line chart, with a crosshair that follows the pointer or the arrow keys. */
 function TrendChart({ days, metric, hover, onHover, describe }) {
   const [wrapRef, width] = useWidth();
   const titleId = useId();
   const H = 240;
-  // The same left margin on both charts, so a date sits at the same x on each
-  // and the shared crosshair reads straight down.
   const M = { top: 22, right: 18, bottom: 30, left: 58 };
   const pw = width - M.left - M.right;
   const ph = H - M.top - M.bottom;
@@ -85,10 +70,9 @@ function TrendChart({ days, metric, hover, onHover, describe }) {
 
   const values = days.map(metric.value);
   const max = Math.max(0, ...values);
-  const ticks = niceTicks(max, !metric.money);
+  const ticks = niceTicks(max);
   const top = ticks[ticks.length - 1] || 1;
-  const useCompact = metric.money && top >= 10_000;
-  const tickLabel = (v) => (metric.money ? `₹${useCompact ? compact.format(v) : v.toLocaleString('en-IN')}` : v.toLocaleString('en-IN'));
+  const tickLabel = (v) => v.toLocaleString('en-IN');
 
   const x = (i) => M.left + (n <= 1 ? pw / 2 : (i * pw) / (n - 1));
   const y = (v) => M.top + ph - (v / top) * ph;
@@ -219,14 +203,14 @@ function TrendChart({ days, metric, hover, onHover, describe }) {
   );
 }
 
-function Delta({ now, before, money, span }) {
+function Delta({ now, before, span }) {
   const diff = now - before;
   if (!before && !now) return <span className="text-ink-500">No change vs previous {span} days</span>;
   if (!before) return <span className="text-pass-700">▲ New vs previous {span} days</span>;
   const pct = Math.round((diff / before) * 100);
   const up = diff > 0;
   const flat = diff === 0;
-  const amount = money ? rupees(Math.abs(diff)) : Math.abs(diff).toLocaleString('en-IN');
+  const amount = Math.abs(diff).toLocaleString('en-IN');
   return (
     <span className={flat ? 'text-ink-500' : up ? 'text-pass-700' : 'text-fail-600'}>
       {flat ? '■ No change' : `${up ? '▲' : '▼'} ${amount} (${up ? '+' : '−'}${Math.abs(pct)}%)`} vs previous {span} days
@@ -276,28 +260,13 @@ export default function DailyTrends() {
   const days = data?.days || [];
   const span = days.length;
 
-  const moneyMetric = useMemo(() => ({
-    title: 'Payments collected',
-    subtitle: 'Paid invoices per day, in rupees',
-    money: true,
-    value: (d) => d.collectedPaise / 100,
-    format: (d) => rupees(d.collectedPaise),
-    rows: (d) => [
-      { key: true, value: rupees(d.collectedPaise), label: 'collected' },
-      { value: d.payments.toLocaleString('en-IN'), label: d.payments === 1 ? 'payment' : 'payments' },
-      { value: d.signups.toLocaleString('en-IN'), label: d.signups === 1 ? 'new user' : 'new users' },
-    ],
-  }), []);
-
   const userMetric = useMemo(() => ({
     title: 'New users',
     subtitle: 'Recruiter sign-ups per day',
-    money: false,
     value: (d) => d.signups,
     format: (d) => `${d.signups} ${d.signups === 1 ? 'user' : 'users'}`,
     rows: (d) => [
       { key: true, value: d.signups.toLocaleString('en-IN'), label: d.signups === 1 ? 'new user' : 'new users' },
-      { value: rupees(d.collectedPaise), label: 'collected' },
     ],
   }), []);
 
@@ -373,29 +342,12 @@ export default function DailyTrends() {
         <div className={`space-y-4 transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="rounded-xl border border-ink-200 bg-white p-4">
-              <p className="text-xs font-medium text-ink-500">Collected in range</p>
-              <p className="mt-1 text-2xl font-semibold text-ink-900">{rupees(data.totals.collectedPaise)}</p>
-              <p className="mt-1 text-xs"><Delta now={data.totals.collectedPaise} before={data.previous.collectedPaise} money span={span} /></p>
-            </div>
-            <div className="rounded-xl border border-ink-200 bg-white p-4">
-              <p className="text-xs font-medium text-ink-500">Payments in range</p>
-              <p className="mt-1 text-2xl font-semibold text-ink-900">{data.totals.payments.toLocaleString('en-IN')}</p>
-              <p className="mt-1 text-xs"><Delta now={data.totals.payments} before={data.previous.payments} span={span} /></p>
-            </div>
-            <div className="rounded-xl border border-ink-200 bg-white p-4">
               <p className="text-xs font-medium text-ink-500">New users in range</p>
               <p className="mt-1 text-2xl font-semibold text-ink-900">{data.totals.signups.toLocaleString('en-IN')}</p>
               <p className="mt-1 text-xs"><Delta now={data.totals.signups} before={data.previous.signups} span={span} /></p>
             </div>
           </div>
 
-          <TrendChart
-            days={days}
-            metric={moneyMetric}
-            hover={hover}
-            onHover={setHover}
-            describe={describe('Payments collected', rupees(data.totals.collectedPaise))}
-          />
           <TrendChart
             days={days}
             metric={userMetric}
@@ -407,21 +359,17 @@ export default function DailyTrends() {
           {showTable && (
             <div className="overflow-x-auto rounded-xl border border-ink-200 bg-white">
               <table className="min-w-full text-sm">
-                <caption className="sr-only">Payments collected and new users per day</caption>
+                <caption className="sr-only">New users per day</caption>
                 <thead>
                   <tr className="border-b border-ink-100 text-left text-xs text-ink-500">
                     <th scope="col" className="px-4 py-2 font-medium">Date</th>
-                    <th scope="col" className="px-4 py-2 text-right font-medium">Collected</th>
-                    <th scope="col" className="px-4 py-2 text-right font-medium">Payments</th>
                     <th scope="col" className="px-4 py-2 text-right font-medium">New users</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-50" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {[...days].reverse().map((d) => (
-                    <tr key={d.date} className={d.payments || d.signups ? '' : 'text-ink-400'}>
+                    <tr key={d.date} className={d.signups ? '' : 'text-ink-400'}>
                       <td className="px-4 py-1.5">{fmtLong(d.date)}</td>
-                      <td className="px-4 py-1.5 text-right">{rupees(d.collectedPaise)}</td>
-                      <td className="px-4 py-1.5 text-right">{d.payments}</td>
                       <td className="px-4 py-1.5 text-right">{d.signups}</td>
                     </tr>
                   ))}

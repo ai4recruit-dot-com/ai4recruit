@@ -44,9 +44,9 @@ const DATA = [
   },
   {
     who: 'Recruiters (account holders)',
-    what: 'Name, work email, password (stored only as a hash), company, contact person, mobile, address, GSTIN and PAN if given, plan and invoices. '
+    what: 'Name, work email, password (stored only as a hash), company, contact person, mobile, address, and the licence period. '
       + 'At sign-up, hashed signals of the device, network and browser.',
-    why: 'To run the account, bill it and issue tax invoices, and to stop repeated free trials. The signals are stored only as one-way hashes.',
+    why: 'To run the account and its licence, and to stop repeated free trials. The signals are stored only as one-way hashes.',
   },
   {
     who: 'Anyone using the help widget',
@@ -89,7 +89,6 @@ export default function Privacy() {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <Logo to="/" size="sm" />
           <nav className="flex items-center gap-4 text-sm">
-            <Link to="/pricing" className="text-ink-600 hover:text-ink-900">Pricing</Link>
             <Link to="/login" className="text-ink-600 hover:text-ink-900">Sign in</Link>
           </nav>
         </div>
@@ -189,7 +188,7 @@ export default function Privacy() {
               Assessment attempts, webcam snapshots and job applications are kept while the hiring company needs them for the
               hiring round, and are erased when it deletes the assessment or opening, when you ask us to erase them, or when
               our retention period ends, whichever comes first. Verification codes expire in 10 minutes, help-desk messages
-              after 90 days. Invoices are kept for as long as tax law requires.
+              after 90 days.
             </p>
           </Section>
 
@@ -289,7 +288,6 @@ export default function Privacy() {
         <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-8 text-sm text-ink-400 sm:px-6">
           <span>© {brand.copyrightYear} {brand.name}</span>
           <Link to="/" className="hover:text-ink-700">Home</Link>
-          <Link to="/pricing" className="hover:text-ink-700">Pricing</Link>
           <Link to={PRIVACY_REQUEST_PATH} className="hover:text-ink-700">Data requests</Link>
         </div>
       </footer>

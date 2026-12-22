@@ -12,7 +12,7 @@
 // something the format was not built for.
 
 import PDFDocument from 'pdfkit';
-import { pdfSafe } from '../domain/billing/invoice.js';
+import { pdfSafe } from './pdfText.js';
 
 const PAGE = { width: 595, height: 842 };          // A4 portrait
 const M = 52;

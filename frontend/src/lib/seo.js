@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { brand } from '../config/brand.js';
+import { deploymentUrl, isDeploymentMode } from './deployment.js';
 
 /**
  * Per-page document metadata.
@@ -16,11 +17,19 @@ import { brand } from '../config/brand.js';
  * from a noindex page does not leave the directive behind.
  */
 
-const SITE_NAME = brand.name;
+// Read on each call rather than once at import: on a client domain the name
+// is the client's, set by lib/deployment.js after this module has loaded.
+const siteName = () => brand.name;
 
-/** The deployed origin, for absolute canonical and og:url values. */
+/**
+ * The deployed origin, for absolute canonical and og:url values. On a client
+ * domain it is the client's public address, path included
+ * (https://www.dell.com/campus-recruit), so Google credits the client's URL.
+ */
 export function siteOrigin() {
   if (typeof window === 'undefined') return '';
+  const onClient = deploymentUrl('');
+  if (onClient) return onClient.replace(/\/$/, '');
   const configured = import.meta.env.VITE_SITE_URL;
   return (configured || window.location.origin).replace(/\/$/, '');
 }
@@ -35,6 +44,9 @@ export const PUBLIC_APP_URL = 'https://www.ai4recruit.com';
 
 export function publicLink(pathname = '') {
   if (typeof window === 'undefined') return `${PUBLIC_APP_URL}${pathname}`;
+  // On a client domain, links handed to candidates stay on the client's site.
+  const onClient = deploymentUrl(pathname || '/');
+  if (onClient) return onClient;
   const configured = import.meta.env.VITE_SITE_URL;
   const { hostname, origin } = window.location;
   const local = hostname === 'localhost' || hostname === '127.0.0.1';
@@ -54,7 +66,12 @@ export function absoluteUrl(pathname) {
  * summary_large_image card is cropped and blurry on every network, so the
  * share image is its own file. VITE_SHARE_IMAGE overrides it.
  */
-export const shareImage = () => absoluteUrl(import.meta.env.VITE_SHARE_IMAGE || '/og-image.png');
+export const shareImage = () => {
+  // A client domain shares the client's logo, never our card. Null leaves the
+  // tag as the page already has it.
+  if (isDeploymentMode()) return brand.logoUrl || null;
+  return absoluteUrl(import.meta.env.VITE_SHARE_IMAGE || '/og-image.png');
+};
 
 function upsertMeta({ name, property, content }) {
   if (content === undefined || content === null) return null;
@@ -135,13 +152,19 @@ export function useSeo({
     const previousTitle = document.title;
     // "Pricing - AI4RECRUIT", but never "AI4RECRUIT - AI4RECRUIT" on the home
     // page, where the title already carries the brand.
+    // On a client domain the suffix is the client: "Sign in | Dell".
+    const name = siteName();
+    const onClient = isDeploymentMode();
+    const sep = onClient ? ' | ' : ' - ';
     const fullTitle = !title
-      ? `${SITE_NAME} - ${brand.tagline}`
-      : title.includes(SITE_NAME) ? title : `${title} - ${SITE_NAME}`;
+      ? (onClient ? `${brand.tagline}${sep}${name}` : `${name}${sep}${brand.tagline}`)
+      : title.includes(name) ? title : `${title}${sep}${name}`;
     document.title = fullTitle;
 
     const url = path ? absoluteUrl(path) : (typeof window !== 'undefined' ? window.location.href.split('?')[0] : '');
     const shareImg = image || shareImage();
+    // A client's logo is not a 1200x630 card, so it is offered as a small one.
+    const card = onClient ? 'summary' : 'summary_large_image';
 
     const cleanups = [
       upsertMeta({ name: 'description', content: description }),
@@ -156,9 +179,9 @@ export function useSeo({
       upsertMeta({ property: 'og:url', content: url }),
       upsertMeta({ property: 'og:image', content: shareImg }),
       upsertMeta({ property: 'og:image:alt', content: fullTitle }),
-      upsertMeta({ property: 'og:site_name', content: SITE_NAME }),
+      upsertMeta({ property: 'og:site_name', content: name }),
 
-      upsertMeta({ name: 'twitter:card', content: 'summary_large_image' }),
+      upsertMeta({ name: 'twitter:card', content: card }),
       upsertMeta({ name: 'twitter:title', content: fullTitle }),
       upsertMeta({ name: 'twitter:description', content: description }),
       upsertMeta({ name: 'twitter:image', content: shareImg }),
@@ -189,7 +212,8 @@ export const organisationJsonLd = {
   email: brand.supportEmail,
 };
 
-export function softwareApplicationJsonLd(plans = []) {
+// No offers or prices: AI4RECRUIT is licensed directly and publishes none.
+export function softwareApplicationJsonLd() {
   return {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
@@ -197,15 +221,6 @@ export function softwareApplicationJsonLd(plans = []) {
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web',
     description: brand.description,
-    // Prices come from the live catalogue, so the structured data cannot drift
-    // from what the page and the checkout actually charge.
-    offers: plans.map(plan => ({
-      '@type': 'Offer',
-      name: plan.name,
-      price: ((plan.amount || 0) / 100).toFixed(2),
-      priceCurrency: plan.currency || 'INR',
-      category: plan.amount === 0 ? 'free' : 'subscription',
-    })),
   };
 }
 
@@ -217,6 +232,23 @@ export function faqJsonLd(items = []) {
       '@type': 'Question',
       name: question,
       acceptedAnswer: { '@type': 'Answer', text: answer },
+    })),
+  };
+}
+
+/**
+ * BreadcrumbList for a trail of { name, url } items, e.g. on a client domain
+ * "Dell > Campus Recruit", which Google can show in place of the raw path.
+ */
+export function breadcrumbJsonLd(items = []) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: item.name,
+      item: item.url,
     })),
   };
 }

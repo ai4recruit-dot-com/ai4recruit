@@ -12,6 +12,7 @@ import { emailShell, button } from '../services/mailer.js';
 import { escapeHtml } from '../shared/validate.js';
 import { primaryFrontendUrl } from '../config/env.js';
 import { smartLink } from '../config/appLinks.js';
+import { frontendUrlFor, hasLiveDeployment } from '../domain/deployments/deployments.js';
 
 /**
  * A short "what to expect" block, built from the assessment's real shape so
@@ -95,8 +96,14 @@ export function buildInviteEmail(assessment, invite, recruiterName) {
   // emailed URL is the smart link: it offers the app and falls back to the
   // website. With deep links switched off smartLink() returns the plain web
   // URL, which is exactly what this line used to be.
-  const webLink = `${primaryFrontendUrl}/assess/${assessment.id}`;
-  const link = smartLink(`/assess/${assessment.id}`);
+  //
+  // A recruiter with a live client domain (e.g. www.dell.com/campus-recruit)
+  // sends links on that domain instead, so the candidate never leaves the
+  // client's site. Those skip the app chooser: it lives on our host only.
+  const onClientDomain = hasLiveDeployment(assessment.recruiterId);
+  const site = onClientDomain ? frontendUrlFor(assessment.recruiterId) : primaryFrontendUrl;
+  const webLink = `${site}/assess/${assessment.id}`;
+  const link = onClientDomain ? webLink : smartLink(`/assess/${assessment.id}`);
 
   // A later round says so, so a shortlisted candidate knows this is the next step.
   const roundNo = Number(assessment.round?.number) > 1 ? Number(assessment.round.number) : null;

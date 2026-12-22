@@ -1,10 +1,8 @@
-// The one place the product explains a restricted account.
+// The one place the product explains a read-only account.
 //
-// Before this, deactivation was invisible until something failed: the sign-in
-// was simply refused, or a button 403'd without saying which of the several
-// possible reasons applied. A restricted account now reads the same sentence
-// on every screen, next to the two things that resolve it - Billing, and a
-// human.
+// An account whose licence has lapsed or been paused, or whose trial has
+// ended, reads the same sentence on every screen, next to the two things that
+// resolve it - the Licence page, and a human.
 //
 // Both components render nothing at all for a healthy account, so they are
 // safe to drop in unconditionally.
@@ -27,7 +25,7 @@ function formatDate(value) {
 const STILL_ALLOWED = [
   'Open your assessments, pipelines and candidate reports',
   'Download reports and the AI disclosure PDF',
-  'View invoices, renew, or change plan',
+  'View your licence and its dates',
 ];
 
 const BLOCKED = [
@@ -38,8 +36,8 @@ const BLOCKED = [
 
 /**
  * Full-width banner for the top of a recruiter screen. Three states, in order
- * of urgency: deactivated (read-only, with the way out), in grace (expired but
- * still working, with the deadline), healthy (nothing).
+ * of urgency: read-only (with the way out), licence ending this week (still
+ * working, with the date), healthy (nothing).
  */
 export default function AccountStatusBanner({ className = '' }) {
   const status = useAccountStatus();
@@ -60,10 +58,8 @@ export default function AccountStatusBanner({ className = '' }) {
                 {status.message || status.nextStep}
               </p>
               <p className="mt-2 text-sm text-fail-700/90 text-pretty">
-                Your account is <strong>read-only</strong>. Nothing has been deleted and nothing has
-                been cancelled - you can still open and download everything.
-                {status.daysOverdue > 0
-                  && ` Payment is ${status.daysOverdue} day${status.daysOverdue === 1 ? '' : 's'} overdue.`}
+                Your account is <strong>read-only</strong>. Nothing has been deleted and nobody is
+                locked out - you can still open and download everything.
               </p>
             </div>
           </div>
@@ -81,7 +77,7 @@ export default function AccountStatusBanner({ className = '' }) {
               </ul>
             </div>
             <div>
-              <p className="font-mono text-2xs uppercase tracking-eyebrow text-fail-700/70">Paused until reactivation</p>
+              <p className="font-mono text-2xs uppercase tracking-eyebrow text-fail-700/70">Paused until renewed</p>
               <ul className="mt-2 space-y-1">
                 {BLOCKED.map(item => (
                   <li key={item} className="flex gap-2 text-sm text-fail-700/90">
@@ -95,19 +91,16 @@ export default function AccountStatusBanner({ className = '' }) {
 
           <div className="flex flex-col gap-2 border-t border-fail-100 pt-4 sm:flex-row sm:items-center">
             <Link to="/recruiter/billing" className="btn-primary w-full sm:w-auto">
-              <CardIcon /> Go to Billing
+              <CardIcon /> View licence
             </Link>
             <button type="button" onClick={openSupport} className="btn-secondary w-full sm:w-auto">
               <ChatIcon /> Get help
             </button>
-            {/* Paying does not lift the lock by itself. Saying so here is the
-                difference between a resolved problem and a support ticket. */}
             <p className="text-xs text-fail-700/80 sm:ml-1">
-              Reactivation is done by our team - write to{' '}
+              Licences are arranged with our team - write to{' '}
               <a href={`mailto:${brand.supportEmail}`} className="font-medium underline">
                 {brand.supportEmail}
-              </a>{' '}
-              once payment is through.
+              </a>.
             </p>
           </div>
         </div>
@@ -115,10 +108,10 @@ export default function AccountStatusBanner({ className = '' }) {
     );
   }
 
-  // Expired but inside the grace window: everything still works, and saying so
-  // now is the only chance to avoid the banner above.
-  if (status.inGrace) {
-    const deadline = formatDate(status.graceEndsAt);
+  // A running licence in its last week: everything still works, and saying so
+  // now is the chance to renew before the banner above.
+  if (status.endingSoon) {
+    const deadline = formatDate(status.renewsAt);
     return (
       <section
         role="status"
@@ -126,16 +119,16 @@ export default function AccountStatusBanner({ className = '' }) {
       >
         <span className="flex-shrink-0 text-warn-700" aria-hidden="true"><ClockIcon /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-warn-700">Your subscription has expired</p>
+          <p className="text-sm font-medium text-warn-700">Your licence ends {status.daysRemaining <= 1 ? 'very soon' : `in ${status.daysRemaining} days`}</p>
           <p className="mt-0.5 text-sm text-warn-700/90 text-pretty">
-            Everything still works for now.
+            Everything works as normal.
             {deadline
               ? ` Renew by ${deadline} to keep it that way - after that the account becomes read-only.`
               : ' Renew to keep the account out of read-only mode.'}
           </p>
         </div>
         <Link to="/recruiter/billing" className="btn-primary w-full flex-shrink-0 sm:w-auto">
-          <CardIcon /> Renew now
+          <CardIcon /> Renewal details
         </Link>
       </section>
     );
@@ -161,17 +154,15 @@ export function ReadOnlyNotice({ action = 'This action', className = '' }) {
       <span className="flex-shrink-0 text-fail-600" aria-hidden="true"><AlertIcon /></span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-fail-700">
-          {action} is paused while this account is deactivated
+          {action} is paused while this account is read-only
         </p>
         <p className="mt-0.5 text-sm text-fail-700/90 text-pretty">
-          {status.reason === 'payment_overdue'
-            ? 'Settle the outstanding invoice from Billing, then ask us to reactivate the account.'
-            : 'Contact support to have the account reactivated.'}{' '}
+          {status.nextStep}{' '}
           Everything already here stays readable.
         </p>
       </div>
       <div className="flex flex-shrink-0 flex-col gap-2 sm:flex-row">
-        <Link to="/recruiter/billing" className="btn-secondary btn-sm w-full sm:w-auto">Billing</Link>
+        <Link to="/recruiter/billing" className="btn-secondary btn-sm w-full sm:w-auto">Licence</Link>
         <button type="button" onClick={openSupport} className="btn-secondary btn-sm w-full sm:w-auto">
           Get help
         </button>

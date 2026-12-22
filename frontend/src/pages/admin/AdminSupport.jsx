@@ -6,11 +6,9 @@ import { adminAPI, errorMessage } from '../../api.js';
 /*
  * The support queue.
  *
- * Everything the help widget collected, including from people who could not
- * sign in when they wrote it - which is most of them, because the widget exists
- * for exactly that case. A deactivated customer's only route back is a message
- * here followed by an operator reactivating their account, so this screen and
- * the customer page are two halves of one job: the reply, and the switch.
+ * Everything the help widget collected, from visitors and signed-in customers
+ * alike. Licence questions are sales conversations: the reply goes from here,
+ * and the licence itself is set on the customer page or under Licences.
  */
 
 const STATUS_TONES = {
@@ -20,10 +18,12 @@ const STATUS_TONES = {
   closed: 'bg-ink-100 text-ink-600 border border-ink-200',
 };
 
+// Older queries keep the category they were filed under; every one of these
+// is a licence question now.
+const LICENCE_CATEGORIES = ['licence', 'invoice', 'account-activation', 'billing', 'payment'];
+
 const CATEGORY_LABELS = {
-  'account-activation': 'Activation',
-  billing: 'Billing',
-  payment: 'Payment',
+  ...Object.fromEntries(LICENCE_CATEGORIES.map(id => [id, 'Licence'])),
   assessment: 'Assessment',
   interview: 'Interview',
   technical: 'Technical',
@@ -79,7 +79,7 @@ function QueryCard({ query, onChanged }) {
     }
   }
 
-  const isActivation = query.category === 'account-activation';
+  const isLicence = LICENCE_CATEGORIES.includes(query.category);
 
   return (
     <div className="rounded-xl border border-ink-200 bg-white">
@@ -97,10 +97,10 @@ function QueryCard({ query, onChanged }) {
             <span className="rounded-full bg-ink-100 px-2 py-0.5 text-2xs text-ink-600">
               {CATEGORY_LABELS[query.category] || query.category}
             </span>
-            {/* The one flag worth calling out: somebody is locked out. */}
-            {isActivation && (
-              <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-2xs font-medium text-red-700">
-                Needs activation
+            {/* A licence question is a sales conversation - worth seeing first. */}
+            {isLicence && (
+              <span className="rounded-full border border-cobalt-200 bg-cobalt-50 px-2 py-0.5 text-2xs font-medium text-cobalt-700">
+                Licence
               </span>
             )}
           </div>
@@ -191,8 +191,8 @@ function QueryCard({ query, onChanged }) {
               value={reply}
               onChange={(e) => setReply(e.target.value)}
               rows={3}
-              placeholder={isActivation
-                ? 'e.g. Your invoice is settled and your account has been reactivated - you can sign in now.'
+              placeholder={isLicence
+                ? 'e.g. Thanks - your licence has been renewed and now runs to next year.'
                 : 'Write a reply…'}
               aria-label="Reply"
               className="w-full resize-y rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-300 focus:border-cobalt-500 focus:outline-none"

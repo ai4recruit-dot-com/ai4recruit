@@ -11,6 +11,7 @@
 // which plans have it, both come from the same place the server decides from.
 
 import { Link } from 'react-router-dom';
+import { salesHref } from '../../config/brand.js';
 import { useFeatureAvailability, usePlanFeatures } from '../../lib/planFeatures.js';
 
 export default function UpgradeNotice({ feature, children, className = '' }) {
@@ -39,7 +40,7 @@ export default function UpgradeNotice({ feature, children, className = '' }) {
         )}
 
         {planNames.length > 0 && (
-          <Link to="/pricing" className="btn-secondary btn-sm mt-3 inline-flex">See plans</Link>
+          <a href={salesHref} className="btn-secondary btn-sm mt-3 inline-flex">Contact sales</a>
         )}
       </div>
     </div>

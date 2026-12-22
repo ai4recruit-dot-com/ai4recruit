@@ -10,8 +10,7 @@
 //   - support queries they left
 // What it keeps, and says so:
 //   - signed offer letters: a contract both sides may need to rely on
-//   - a recruiter account: closing one is a separate step (invoices must be
-//     kept under tax law)
+//   - a recruiter account: closing one is a separate step, done by an operator
 //   - interview records are listed, not deleted: they hold no answers or
 //     recordings, only the name and email on the invitation
 

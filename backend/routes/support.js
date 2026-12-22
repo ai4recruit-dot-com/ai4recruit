@@ -1,9 +1,8 @@
 // Support API - mounted at /api/support.
 //
-// Deliberately public. The people who most need it are the ones who cannot get
-// past the sign-in screen: an account deactivated for non-payment has no
-// dashboard left to explain itself, so the help has to live in front of the
-// login, not behind it.
+// Deliberately public. People ask before they have an account, and people who
+// have forgotten their password cannot reach the dashboard, so the help has to
+// live in front of the login, not behind it.
 //
 // Being public shapes what it is allowed to do. It never reveals whether an
 // email has an account, never reports another account's status, and never
@@ -19,7 +18,7 @@ import { rateLimit, clientIp } from '../middleware/rateLimit.js';
 import { asyncRoute, requireString, requireEmail, optionalString, badRequest, escapeHtml } from '../shared/validate.js';
 import { sendEmail, emailShell } from '../services/mailer.js';
 import { env, primaryFrontendUrl } from '../config/env.js';
-import { subscriptionSnapshot } from '../domain/billing/billingCycle.js';
+import { licenceState } from '../domain/licence/licence.js';
 import {
   scriptedAnswer, modelAnswer, fallbackAnswer, QUICK_TOPICS,
 } from '../domain/support/knowledgeBase.js';
@@ -41,7 +40,7 @@ const MAX_MESSAGE = 1500;
 const MAX_TURNS = 12;
 
 export const SUPPORT_CATEGORIES = [
-  'account-activation', 'billing', 'payment', 'assessment', 'interview', 'technical', 'other',
+  'licence', 'assessment', 'interview', 'technical', 'other',
 ];
 
 const SUPPORT_STATUSES = ['open', 'in-progress', 'resolved', 'closed'];
@@ -61,14 +60,14 @@ async function optionalAccount(req) {
     if (payload.role !== 'recruiter' || !payload.email) return null;
     const user = await store.getUser(payload.email);
     if (!user) return null;
-    const snapshot = subscriptionSnapshot(user);
+    const state = licenceState(user);
     return {
       email: user.email,
       name: user.name,
-      plan: user.plan || 'free',
-      accountStatus: snapshot.accountStatus,
-      statusReason: snapshot.statusReason,
-      renewsAt: snapshot.renewsAt,
+      licenceKind: state.kind,
+      readOnly: !state.active,
+      statusReason: state.reason,
+      endsAt: state.endsAt,
     };
   } catch {
     return null;
@@ -81,8 +80,8 @@ router.get('/topics', (req, res) => {
     enabled: env.supportBotEnabled,
     supportEmail: env.supportEmail,
     greeting:
-      `Hi - I can help with account activation, payments and invoices, plans, and getting `
-      + `assessments or interviews running. Ask me anything, or leave a query for a human.`,
+      `Hi - I can help with licences and renewals, the trial, and getting `
+      + `assessments or interviews running. Ask me anything, or leave a query for our team.`,
     topics: QUICK_TOPICS,
     categories: SUPPORT_CATEGORIES,
   });
@@ -93,7 +92,7 @@ router.get('/topics', (req, res) => {
  * Body: { messages: [{ role: 'user' | 'assistant', content }] }
  *
  * The scripted layer is tried first and wins when it matches, because the
- * answers that matter most here - what deactivation means, who can undo it -
+ * answers that matter most here - what a lapsed licence means, how to renew -
  * must be identical every time and must not depend on a model being reachable.
  */
 router.post('/chat', chatLimiter, asyncRoute(async (req, res) => {
@@ -129,7 +128,7 @@ router.post('/chat', chatLimiter, asyncRoute(async (req, res) => {
       suggestions: scripted.suggestions || [],
       // "Leave a query" is always offered for the suspension answers, since
       // that is the only route that actually resolves them.
-      escalate: scripted.id === 'reactivate' || scripted.id === 'paid-not-applied',
+      escalate: scripted.id === 'renew',
       account: account ? { accountStatus: account.accountStatus, plan: account.plan } : null,
     });
   }
@@ -166,7 +165,9 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
   const email = requireEmail(req.body.email, 'email');
   const message = requireString(req.body.message, 'Message', { min: 10, max: 4000 });
   const subject = optionalString(req.body.subject, 'Subject', { max: 140 }) || 'Support request';
-  const category = SUPPORT_CATEGORIES.includes(req.body.category) ? req.body.category : 'other';
+  const category = SUPPORT_CATEGORIES.includes(req.body.category) ? req.body.category
+    : ['account-activation', 'billing', 'payment', 'invoice'].includes(req.body.category)
+      ? 'licence' : 'other';
   const transcript = Array.isArray(req.body.transcript)
     ? req.body.transcript
       .slice(-MAX_TURNS)
@@ -225,7 +226,6 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
       <p>Hi ${escapeHtml(name)},</p>
       <p>Your query has been logged as <strong>${escapeHtml(query.id)}</strong>. Quote that reference in any reply and we will find it straight away.</p>
       <p style="white-space:pre-wrap;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px;font-size:14px;color:#374151">${escapeHtml(message)}</p>
-      <p style="color:#6b7280;font-size:13px">If this is about a deactivated account: reactivation is done by an administrator, so nothing further is needed from you until we reply.</p>
     `),
   }).catch(e => console.error('[support] acknowledgement email failed:', e.message));
 

@@ -1,23 +1,31 @@
-// How much of the free trial is left, on every recruiter screen.
+// How much of the trial is left, on every recruiter screen.
 //
-// A trial that ends without warning feels like the product broke. The point of
-// this strip is that the day it runs out should be the least surprising thing
-// that happens all week — so it is present from day one, it counts down, and
-// it changes tone as the end approaches rather than appearing only once it is
+// A trial that ends without warning feels like the product broke. So this
+// strip is present from the first hour, counts down in hours and roles, and
+// changes tone as the end approaches rather than appearing only once it is
 // too late to act.
 //
 // After the trial has ended the message changes completely, and the thing it
-// leads with is that nothing was deleted. Somebody whose trial expires and
-// whose first thought is "where did my candidates go" does not come back to
-// buy a plan.
+// leads with is that nothing was deleted: the account is read-only, not gone.
 
-import { Link } from 'react-router-dom';
+import { salesHref } from '../../config/brand.js';
 import { useTrial } from '../../lib/planFeatures.js';
+import { ClockIcon, MailIcon } from '../ui/index.jsx';
+
+function timeLeft(hours) {
+  if (hours === null || hours === undefined) return '';
+  if (hours >= 24) {
+    const d = Math.floor(hours / 24);
+    const h = hours % 24;
+    return h ? `${d}d ${h}h` : `${d}d`;
+  }
+  return `${hours}h`;
+}
 
 export default function TrialBanner() {
   const trial = useTrial();
 
-  // Paying customers, and accounts from before trials existed, see nothing.
+  // Licensed customers, and accounts from before trials existed, see nothing.
   if (!trial?.applies) return null;
 
   if (trial.expired) {
@@ -27,25 +35,27 @@ export default function TrialBanner() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-amber-900">
-              {refused ? 'This account has no free trial' : 'Your free trial has ended'}
+              {refused ? 'This account has no trial' : 'Your trial has ended'}
             </p>
             <p className="mt-0.5 text-sm text-amber-800">
               {refused
                 ? 'A trial has already been used from this email, device or network. '
-                  + 'Choose a plan to start creating assessments.'
-                : 'Nothing has been deleted — every assessment, result and report is still here and still '
-                  + 'readable. Choose a plan to start creating again.'}
+                  + 'Contact us for a licence to start creating assessments.'
+                : 'Nothing has been deleted - every assessment, result and report is still here and still '
+                  + 'readable. A licence for your company switches creating back on.'}
             </p>
           </div>
-          <Link to="/pricing" className="btn-primary btn-sm flex-shrink-0">See plans</Link>
+          <a href={salesHref} className="btn-primary btn-sm flex-shrink-0"><MailIcon /> Get a licence</a>
         </div>
       </div>
     );
   }
 
-  // The last day is worth saying differently from the first.
-  const urgent = trial.daysRemaining <= 1;
-  const used = Math.max(0, trial.daysTotal - trial.daysRemaining);
+  const hoursTotal = trial.hoursTotal || 48;
+  const hoursLeft = Math.max(0, trial.hoursRemaining ?? hoursTotal);
+  const urgent = hoursLeft <= 12;
+  const elapsed = Math.min(100, Math.round(((hoursTotal - hoursLeft) / hoursTotal) * 100));
+  const roles = trial.roles;
 
   return (
     <div
@@ -55,38 +65,40 @@ export default function TrialBanner() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className={`text-sm font-semibold ${urgent ? 'text-amber-900' : 'text-cobalt-900'}`}>
-            {trial.daysRemaining === 1
-              ? 'Last day of your free trial'
-              : `${trial.daysRemaining} days left in your free trial`}
+          <p className={`flex items-center gap-1.5 text-sm font-semibold ${urgent ? 'text-amber-900' : 'text-cobalt-900'}`}>
+            <ClockIcon className="h-4 w-4" />
+            {timeLeft(hoursLeft)} left in your {hoursTotal}-hour trial
+            {roles && (
+              <span className={`ml-1 font-normal ${urgent ? 'text-amber-800' : 'text-cobalt-800'}`}>
+                · {roles.used} of {roles.limit} role{roles.limit === 1 ? '' : 's'} used
+              </span>
+            )}
           </p>
           <p className={`mt-0.5 text-sm ${urgent ? 'text-amber-800' : 'text-cobalt-800'}`}>
-            Unlimited assessments and 10 candidate invitations. Choose a plan any time - you keep everything
+            Every feature is switched on. When the trial ends the account becomes read-only - you keep everything
             you have made.
           </p>
 
-          {/* A bar rather than only a number: five days is short enough that
-              seeing the shape of it lands faster than reading it. */}
           <div
             className={`mt-2 h-1.5 w-full max-w-xs overflow-hidden rounded-full ${
               urgent ? 'bg-amber-200' : 'bg-cobalt-100'
             }`}
             role="img"
-            aria-label={`Day ${used + 1} of ${trial.daysTotal}`}
+            aria-label={`${timeLeft(hoursLeft)} of ${hoursTotal} hours left`}
           >
             <div
               className={`h-full rounded-full ${urgent ? 'bg-amber-500' : 'bg-cobalt-500'}`}
-              style={{ width: `${Math.min(100, Math.round((used / trial.daysTotal) * 100))}%` }}
+              style={{ width: `${elapsed}%` }}
             />
           </div>
         </div>
 
-        <Link
-          to="/pricing"
+        <a
+          href={salesHref}
           className={`btn-sm flex-shrink-0 ${urgent ? 'btn-primary' : 'btn-secondary'}`}
         >
-          {urgent ? 'Choose a plan' : 'See plans'}
-        </Link>
+          <MailIcon /> Get a licence
+        </a>
       </div>
     </div>
   );

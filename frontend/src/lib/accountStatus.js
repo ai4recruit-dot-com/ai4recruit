@@ -1,10 +1,10 @@
-// What a deactivated account is allowed to do, read from one place.
+// What a read-only account is allowed to do, read from one place.
 //
-// The rule lives on the server (backend/middleware/accountStatus.js): a
-// deactivated account is read-only, not locked out. It signs in, reads
-// everything it already has, and pays - because paying is what gets it
-// reopened. What it cannot do is create: an assessment, a candidate
-// invitation, an interview link, a topic, a new AI disclosure run.
+// The rule lives on the server (backend/middleware/accountStatus.js): an
+// account whose licence has expired or been paused, or whose trial has ended,
+// is read-only, never locked out. It signs in and reads everything it already
+// has. What it cannot do is create: an assessment, a candidate invitation, an
+// interview link, a topic, a new AI disclosure run.
 //
 // This module is the client's copy of that rule, and it is only ever a
 // courtesy: it exists so the interface explains the restriction and stops
@@ -18,21 +18,27 @@ import { getUser, saveUser, isLoggedIn } from './auth.js';
 
 /** Reasons the server sends back, mapped to what the customer should do next. */
 const REASON_COPY = {
-  payment_overdue: {
-    title: 'Account deactivated - payment overdue',
-    // Paying does not reactivate on its own, and saying otherwise would send
-    // someone to Checkout expecting the lock to lift the moment it clears.
-    next: 'Settle the outstanding invoice from Billing, then ask us to reactivate the account.',
+  expired: {
+    title: 'Your licence has expired',
+    next: 'Renew the licence and everything switches back on straight away.',
   },
-  admin: {
-    title: 'Account deactivated',
-    next: 'Contact support and we will look at what is needed to reopen it.',
+  suspended: {
+    title: 'Your licence is paused',
+    next: 'Contact us and we will resume it.',
+  },
+  'trial-ended': {
+    title: 'Your trial has ended',
+    next: 'Get a licence for your company and carry on from where you left off.',
+  },
+  'no-trial': {
+    title: 'This account needs a licence',
+    next: 'A trial was already used from this email, device or network. Contact us for a licence.',
   },
 };
 
 const FALLBACK = {
-  title: 'Account deactivated',
-  next: 'Contact support to have the account reactivated.',
+  title: 'This account is read-only',
+  next: 'Contact us to renew the licence.',
 };
 
 /**
@@ -63,13 +69,16 @@ export function accountStatusOf(user = getUser()) {
     message: snapshot?.statusMessage || null,
 
     plan: user?.plan || 'free',
+    licenceKind: snapshot?.licenceKind || null,
     renewsAt: snapshot?.renewsAt || null,
     graceEndsAt: snapshot?.graceEndsAt || null,
     daysRemaining: snapshot?.daysRemaining ?? null,
     daysOverdue: snapshot?.daysOverdue ?? 0,
     expired: !!snapshot?.expired,
-    /** Expired but still inside the grace window - a warning, not a lockout. */
-    inGrace: !!snapshot?.inGrace,
+    /** A running licence inside its last week - worth a reminder. */
+    endingSoon: snapshot?.licenceKind === 'licensed' && active
+      && snapshot?.daysRemaining !== null && snapshot?.daysRemaining !== undefined && snapshot.daysRemaining <= 7,
+    inGrace: false,
   };
 }
 
@@ -105,7 +114,7 @@ function refreshUser({ force = false } = {}) {
  *
  * Returns immediately from the cached user so there is no flash of the wrong
  * state, then refreshes in the background. `reload` forces a re-read, which is
- * what a screen calls after a payment completes.
+ * what a screen calls after something changes the account.
  */
 export function useAccountStatus() {
   const [user, setUser] = useState(getUser);

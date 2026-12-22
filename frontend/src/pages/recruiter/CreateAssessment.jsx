@@ -11,6 +11,16 @@ import AppShell, { PageBack } from '../../components/recruiter/AppShell.jsx';
 import InvitePanel from '../../components/recruiter/InvitePanel.jsx';
 import UpgradeNotice from '../../components/common/UpgradeNotice.jsx';
 import { LoadingScreen, EmptyState } from '../../components/ui/index.jsx';
+import { salesHref } from '../../config/brand.js';
+
+// A trial that has used its roles, or a licence that is not running, has one
+// fix: talk to us. Anything else carries its own link, if any.
+const LICENCE_CODES = new Set(['TRIAL_ROLE_LIMIT', 'LICENCE_INACTIVE']);
+function licenceFix(data) {
+  if (!data) return null;
+  if (LICENCE_CODES.has(data.code)) return salesHref;
+  return data.upgradeUrl || null;
+}
 
 // Inside AppShell like every other recruiter screen. The form, its validation
 // and the job-description flow are untouched; only the header and the page
@@ -550,7 +560,7 @@ export default function CreateAssessment() {
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState('');
   // Creating an assessment is the one thing this whole screen does, so a
-  // deactivated account gets told that up front rather than after filling the
+  // read-only account gets told that up front rather than after filling the
   // form in. The API refuses the POST either way.
   const { readOnly } = useAccountStatus();
 
@@ -766,8 +776,8 @@ export default function CreateAssessment() {
 
     if (readOnly) {
       return setError(
-        `This account is deactivated, so assessments cannot be ${editing ? 'changed' : 'created'}. `
-        + 'Settle the outstanding invoice from Billing, then ask us to reactivate it.'
+        `This account is read-only (no running licence), so assessments cannot be ${editing ? 'changed' : 'created'}. `
+        + 'Renew the licence and creating switches back on straight away.'
       );
     }
 
@@ -868,7 +878,7 @@ export default function CreateAssessment() {
     } catch (err) {
       const data = err.response?.data;
       setError(data?.error || 'Failed to generate the questions. Try again, or pick another AI model.');
-      setUpgradeUrl(data?.upgradeUrl || null);
+      setUpgradeUrl(licenceFix(data));
       setLoading(false);
     }
   }
@@ -915,7 +925,7 @@ export default function CreateAssessment() {
       } catch (err) {
         const data = err.response?.data;
         setError(data?.error || 'Could not save the changes. Try again.');
-        setUpgradeUrl(data?.upgradeUrl || null);
+        setUpgradeUrl(licenceFix(data));
         setSaving(false);
       }
       return undefined;
@@ -945,7 +955,7 @@ export default function CreateAssessment() {
     } catch (err) {
       const data = err.response?.data;
       setError(data?.error || 'Could not open the questions. Try again, or pick another AI model.');
-      setUpgradeUrl(data?.upgradeUrl || null);
+      setUpgradeUrl(licenceFix(data));
     } finally {
       setLoading(false);
     }
@@ -968,10 +978,10 @@ export default function CreateAssessment() {
     } catch (err) {
       // A plan limit reached between generating and publishing has a fix the
       // recruiter can act on; show it on the form with its link.
-      if (err.response?.data?.upgradeUrl) {
+      if (licenceFix(err.response?.data)) {
         setReviewDraft(null);
         setError(err.response.data.error);
-        setUpgradeUrl(err.response.data.upgradeUrl);
+        setUpgradeUrl(licenceFix(err.response.data));
         return;
       }
       throw err;
@@ -1620,7 +1630,7 @@ export default function CreateAssessment() {
                 {upgradeUrl && (
                   <>
                     {' '}
-                    <Link to={upgradeUrl} className="underline font-semibold">View plans →</Link>
+                    <a href={upgradeUrl} className="underline font-semibold">Contact us →</a>
                   </>
                 )}
               </p>
@@ -1642,7 +1652,7 @@ export default function CreateAssessment() {
                 <button
                   type="submit"
                   disabled={loading || saving || readOnly}
-                  title={readOnly ? 'Changes are paused while this account is deactivated' : undefined}
+                  title={readOnly ? 'Changes are paused while this account is read-only' : undefined}
                   className="btn-primary px-8 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {editing

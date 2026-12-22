@@ -6,7 +6,7 @@ import { brand } from '../config/brand.js';
 /** Changes whenever the candidate notice's wording does; stored with each consent. */
 export const CANDIDATE_NOTICE_VERSION = 'candidate-2026-12-17';
 
-export const PRIVACY_UPDATED = '17 December 2026';
+export const PRIVACY_UPDATED = '21 December 2026';
 
 export const PRIVACY_CONTACT = {
   role: 'Grievance Officer',
@@ -28,5 +28,4 @@ export const PROCESSORS = [
   ['Resend', 'Email delivery (codes, invitations, reports)', 'United States'],
   ['AI model providers (Azure OpenAI, OpenAI, Anthropic, Google, Groq)', 'Marking written answers and code, reading and scoring resumes', 'United States / other'],
   ['Judge0 (RapidAPI)', 'Running submitted code', 'Outside India'],
-  ['Razorpay', 'Payments by recruiters', 'India'],
 ];

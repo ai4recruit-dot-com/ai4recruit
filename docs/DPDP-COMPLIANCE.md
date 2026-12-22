@@ -64,8 +64,8 @@ Candidates see the hiring company's name on the invitation and on the assessment
 
 | Data | Why it is necessary | Kept until |
 | --- | --- | --- |
-| Name, work email, password (as a one-way hash only), company, contact person, mobile, address, GSTIN and PAN if given | To run and bill the account | The account is closed |
-| Plan and invoices | Billing and tax invoices | As long as tax law requires |
+| Name, work email, password (as a one-way hash only), company, contact person, mobile, address | To run the account and contact the company about its licence | The account is closed |
+| Licence dates (from - to, active or paused) | To know whether the account may create new assessments | With the account |
 | Hashed device, network and browser signals at sign-up | To stop repeated free trials. Stored only as one-way hashes. | With the account |
 
 ### 3.5 Help widget
@@ -90,7 +90,7 @@ AI models mark written answers and code, and read and score resumes. Multiple-ch
 ## 6. Retention and erasure (s.8(7), s.12)
 
 - **Erasure on request** removes a person's assessment attempts and invitations (with their webcam snapshots and answer photos), job applications (row, resume text, AI profile and marks), and help-desk messages.
-- Signed offer letters are kept, as contracts. A recruiter account is closed as a separate step, because invoices must be kept under tax law.
+- Signed offer letters are kept, as contracts. A recruiter account is closed as a separate step, done by an operator. No payment or invoice data is held.
 - **Automatic retention:** a daily sweep erases assessment attempts and applications a set number of days after they end (`CANDIDATE_RETENTION_DAYS`). It can also delete webcam snapshots earlier than the attempt itself (`PROCTORING_RETENTION_DAYS`).
 - When a hiring company deletes an assessment or opening, its candidate data is deleted with it.
 
@@ -107,7 +107,6 @@ Personal data is shared only with the hiring company concerned and with these se
 | Resend | Email delivery (codes, invitations, reports) | Japan, `ap-northeast-1` |
 | AI model providers (Azure OpenAI, OpenAI, Anthropic, Google, Groq) | Marking written answers and code; reading and scoring resumes | United States / other |
 | Judge0 (RapidAPI) | Running submitted code | Outside India |
-| Razorpay | Payments by recruiters | India |
 
 None is in a country the Central Government has restricted under s.16. Data is disclosed to authorities only when the law requires it.
 

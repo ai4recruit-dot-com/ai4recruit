@@ -1,0 +1,8 @@
+/* The loading splash in index.html. Shown only once the inline script has
+   marked the page as running JavaScript; with JavaScript off, the <noscript>
+   text version of the page is what a visitor sees instead. */
+#boot { display: none; }
+.js #boot { display: flex; }
+@keyframes ai4r-boot { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+#boot .bar { animation: ai4r-boot 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #boot .bar { animation: none; } }

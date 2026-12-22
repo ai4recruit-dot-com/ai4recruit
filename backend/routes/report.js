@@ -2,7 +2,7 @@ import { Router } from 'express';
 import PDFDocument from 'pdfkit';
 import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
-import { pdfSafe } from '../domain/billing/invoice.js';
+import { pdfSafe } from '../pdf/pdfText.js';
 import { scoreSummary, TYPE_LABELS, POINTS_PER_ANSWER } from '../domain/assessment/competency.js';
 
 const router = Router();
@@ -256,7 +256,7 @@ export function drawReport(doc, assessment, session, { images = new Map() } = {}
         // "Yes"/"No" rather than a tick and a cross: PDFKit's built-in
         // Helvetica is WinAnsi-encoded and has no glyph for U+2713 or U+2717,
         // so those rendered as stray characters - the same class of bug that
-        // turned the rupee sign into a superscript one on invoices.
+        // turned the rupee sign into a superscript one.
         doc.fontSize(9).font('Helvetica-Bold')
           .fillColor(r.isCorrect ? '#16a34a' : '#dc2626')
           .text(r.isCorrect ? 'OK' : 'X', MARGIN, y + 1, { width: 16, lineBreak: false });

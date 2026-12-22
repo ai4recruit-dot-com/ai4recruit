@@ -3,14 +3,14 @@
 // A single-page app serves one index.html to every URL, and src/lib/seo.js
 // fixes the title and tags only once JavaScript runs. Google runs it; link
 // previews do not. WhatsApp, LinkedIn, Slack, X and email clients read the raw
-// HTML, so without this every shared link (/pricing, /signup ...) previews as
+// HTML, so without this every shared link (/signup, /login ...) previews as
 // the home page.
 //
 // For each page below this copies dist/index.html to dist/<page>.html with
 // that page's own title, description, canonical, Open Graph and Twitter tags,
 // a BreadcrumbList, and the heading a no-JavaScript visitor sees. The app
 // bundle is the same file, so React takes over exactly as on any other route.
-// vercel.json maps /pricing to /pricing.html and so on.
+// vercel.json maps /signup to /signup.html and so on.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -20,26 +20,15 @@ const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 
 export const PAGES = [
   {
-    file: 'pricing.html',
-    path: '/pricing',
-    crumb: 'Pricing',
-    title: 'Pricing - AI4RECRUIT | Free Skill Assessments, Then Growth & Enterprise',
-    description: 'AI4RECRUIT plans in INR: start free with three assessments, then Growth and Enterprise for unlimited '
-      + 'assessments, more candidates, coding challenges and PDF reports. Billed monthly.',
-    h1: 'Pricing',
-    lead: 'Start free with three assessments. Growth and Enterprise add unlimited assessments, higher monthly '
-      + 'candidate limits, coding challenges and PDF reports. Prices are in INR and billed monthly.',
-  },
-  {
     file: 'signup.html',
     path: '/signup',
     crumb: 'Create an account',
-    title: 'Create a free account - AI4RECRUIT',
-    description: 'Start with three free assessments. AI4RECRUIT generates role-specific technical assessments, '
-      + 'runs them proctored in the browser and returns a score with the evidence behind it.',
-    h1: 'Create your free AI4RECRUIT account',
-    lead: 'Three assessments free. Generate a role-specific test from a job description, invite candidates, '
-      + 'and get an evidence-backed report for every one of them.',
+    title: 'Create your workspace - AI4RECRUIT',
+    description: 'Create your AI4RECRUIT workspace. Generate role-specific technical assessments, run them '
+      + 'proctored in the browser and get a score with the evidence behind it.',
+    h1: 'Create your AI4RECRUIT workspace',
+    lead: 'Generate a role-specific test from a job description, invite candidates, and get an '
+      + 'evidence-backed report for every one of them.',
   },
   {
     file: 'login.html',

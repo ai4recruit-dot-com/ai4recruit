@@ -9,10 +9,11 @@ import { asyncRoute, requireEmail, requireString, badRequest, escapeHtml } from 
 import { sendEmail, emailShell, button, mailerConfigured } from '../services/mailer.js';
 import { env, primaryFrontendUrl, isProd } from '../config/env.js';
 import {
-  readCompanyProfile, companyProfileOf, billingProfileOf, taxProfileOf,
+  readCompanyProfile, companyProfileOf, billingProfileOf,
   companyLabel, INDUSTRIES, COMPANY_SIZES,
 } from '../domain/billing/customer.js';
-import { accountState, subscriptionSnapshot, ACCOUNT_INACTIVE } from '../domain/billing/billingCycle.js';
+import { accountState, subscriptionSnapshot } from '../domain/billing/billingCycle.js';
+import { publicLicence } from '../domain/licence/licence.js';
 import {
   signupSignals, claimKeys, isDisposableEmail, NETWORK_TRIAL_ALLOWANCE, REFUSAL_MESSAGE,
 } from '../domain/identity/signupIdentity.js';
@@ -76,11 +77,8 @@ function publicUser(user) {
     // just a login. All optional, so an account created before these fields
     // existed reads back with nulls instead of failing.
     ...companyProfileOf(user),
-    // The billing identity, and PAN with it. This payload only ever goes to
-    // the account owner (login, signup, GET/PATCH /me), which is why PAN is
-    // here and absent from the admin serialiser.
+    // Contact person, mobile and company address.
     ...billingProfileOf(user),
-    ...taxProfileOf(user),
     company: companyLabel(user),
     // The billing cycle, so the dashboard can warn about a renewal before it
     // becomes a lockout. Additive: every field above reads exactly as before.
@@ -176,7 +174,7 @@ router.post('/signup', signupLimiter, asyncRoute(async (req, res) => {
       : {
           trialRefused: true,
           trialMessage: REFUSAL_MESSAGE[claim.refusedOn]
-            || 'A free trial has already been used. Your account is ready - choose a plan to begin.',
+            || 'A free trial has already been used. Your account is ready - contact us to license it.',
         }),
   });
 }));
@@ -202,45 +200,12 @@ router.post('/login', authLimiter, asyncRoute(async (req, res) => {
   // only after the password, so this cannot be used to discover which accounts
   // are suspended without knowing their password first.
   //
-  // Being switched off no longer refuses the sign-in. A deactivated account
-  // signs in, reads everything it already has, and pays - paying is the whole
-  // point of still letting it in, and a payment needs a session token. What it
-  // cannot do is create anything, and that is enforced server-side by
+  // An account without a running licence or trial is read-only, never locked
+  // out: it signs in and reads everything it already has. What it cannot do is
+  // create anything, and that is enforced server-side by
   // middleware/accountStatus.js rather than by withholding the token, so the
   // rule holds for every client and not just this web app.
-  //
-  // A lapsed subscription is still evaluated live rather than read from a
-  // flag, so an account whose grace window ended between two sweeps is
-  // recorded here too.
   const state = accountState(user);
-
-  if (!state.active && state.derived) {
-    // Persist what the sweep has not caught up with yet, so the panel, the
-    // dashboard and the write guard never disagree about why someone is
-    // restricted.
-    store.setAccountStatus(email, {
-      status: ACCOUNT_INACTIVE,
-      reason: state.reason,
-      by: 'system',
-      note: 'Grace period elapsed without a renewal payment.',
-    }).catch(err => console.error(`[auth] could not suspend ${email}:`, err.message));
-  }
-
-  // The old hard lockout, kept behind INACTIVE_ALLOW_LOGIN=false for a
-  // deployment that wants sign-in refused outright. Response shape unchanged.
-  if (!state.active && !env.inactiveAllowLogin) {
-    return res.status(403).json({
-      error: state.message,
-      code: 'ACCOUNT_INACTIVE',
-      accountStatus: state.status,
-      reason: state.reason,
-      deactivatedAt: state.deactivatedAt,
-      // Reactivation is an operator action by design, so the message points at
-      // support rather than at a payment page that would not restore access.
-      reactivation: 'admin-only',
-      supportEmail: env.supportEmail,
-    });
-  }
 
   await store.updateUser(email, (u) => { u.lastLoginAt = new Date().toISOString(); });
 
@@ -253,14 +218,12 @@ router.post('/login', authLimiter, asyncRoute(async (req, res) => {
     // place for the screen that has to explain the restriction.
     ...(state.active ? {} : {
       account: {
-        code: 'ACCOUNT_INACTIVE',
+        code: 'LICENCE_INACTIVE',
         accountStatus: state.status,
         reason: state.reason,
         message: state.message,
-        deactivatedAt: state.deactivatedAt,
-        // Read, and pay. Nothing else.
         readOnly: true,
-        reactivation: 'admin-only',
+        licence: publicLicence(state.licence, user),
         supportEmail: env.supportEmail,
       },
     }),

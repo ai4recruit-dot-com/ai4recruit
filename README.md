@@ -30,12 +30,12 @@ candidate - plus live interviews, offer letters, billing and an operator console
 
 | For recruiters | For candidates | For the business (operator) |
 |---|---|---|
-| Generate an assessment from a job description (JD autofill) | One link, email-verified with a one-time code | Admin panel: customers, MRR, collected revenue, plan mix |
+| Generate an assessment from a job description (JD autofill) | One link, email-verified with a one-time code | Admin panel: customers, licences (from - to), trials, renewals due |
 | Pick the AI that writes the questions - Claude, Gemini, Azure OpenAI, OpenAI, GitHub Copilot or Groq | Proctored in the browser - camera, microphone, face and tab checks, nothing to install | AI usage per provider, with an estimated balance left |
-| Review every question before publishing: regenerate one, a skill or all, or tell the AI what to change ("make these tougher") | Environment check before starting: alone, quiet room, face visible | Activate / deactivate accounts, grace periods, dunning |
-| MCQ topics + real code challenges (executed against tests) | Timed questions, in-browser code editor | Invoice ledger with GST-ready PDF invoices |
+| Review every question before publishing: regenerate one, a skill or all, or tell the AI what to change ("make these tougher") | Environment check before starting: alone, quiet room, face visible | Renew a licence for 12 months; automatic reminders 30, 7 and 1 days before it ends |
+| MCQ topics + real code challenges (executed against tests) | Timed questions, in-browser code editor | 48-hour trial with a 1-5 role cap, set per company |
 | Bulk-invite from `.xlsx` / `.csv` (up to 500 rows) | Score + explanation at the end | Support inbox fed by the public help assistant |
-| Pipeline, per-candidate report, fairness / bias audit | Opens in the mobile app when installed | Razorpay subscriptions and autopay with webhook-safe upgrades |
+| Pipeline, per-candidate report, fairness / bias audit | Opens in the mobile app when installed | Client domains, e.g. company.com/campus-recruit, set up from the panel |
 | Live interview rooms (video + shared code editor) | | |
 | Offer letters, signed online, with an optional company logo | | |
 
@@ -71,7 +71,7 @@ The operator console at **`/admin`** - what you see after signing in at `/admin/
 | Code execution | Judge0 CE via RapidAPI |
 | Real-time | socket.io - interview signalling + shared editor, WebRTC video |
 | Email | Resend |
-| Payments | Razorpay Orders + webhooks (Stripe kept for legacy subscriptions) |
+| Licensing | Direct 12-month licences set from the admin panel. No payment gateway, no invoices or payment records |
 | Hosting | Frontend on Vercel, backend on Render (or Railway) |
 
 ## 📁 Project structure
@@ -85,8 +85,8 @@ The operator console at **`/admin`** - what you see after signing in at `/admin/
 │   ├── data/store.js        every Redis read/write
 │   ├── domain/              business rules (assessment, billing, identity, support)
 │   ├── routes/              auth, recruiter, candidate, admin, billing, interview, offer …
-│   ├── jobs/                dunning sweep, mail queue
-│   ├── email/ pdf/          email templates, invoice / answer-key PDFs
+│   ├── jobs/                licence reminder sweep, mail queue
+│   ├── email/ pdf/          email templates, report / answer-key PDFs
 │   ├── scripts/             db backup / restore / prune, seed test accounts, docs
 │   └── tests/               security, integrity, routes, feature suites
 ├── frontend/                React app (port 3000)
@@ -167,14 +167,12 @@ Integrations - each one missing disables only its own feature:
 | `GROQ_API_KEY` | Groq |
 | `AI_DEFAULT_PROVIDER` | Which configured AI is used when nobody picks one (JD reading, code review, support bot). Admin → AI usage can override it |
 | `JUDGE0_API_KEY` | Running candidate code in code challenges |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Verification codes, invitations, invoices, offer letters |
-| `RAZORPAY_API_KEY`, `RAZORPAY_API_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Paid plans |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Verification codes, invitations, licence reminders, offer letters |
 | `ADMIN_TOKEN` | Registering admins for the `/admin` panel |
 | `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Interview video on restrictive networks |
 | `FRONTEND_URL` | CORS allowlist, comma-separated. **First entry is used in email links** |
 | `PUBLIC_API_URL` | Public origin of this API (interview socket, email logo). Locally `http://localhost:5000` |
-| `INVOICE_*` | Seller details printed on invoices (GSTIN, PAN, address, tax %) |
-| `PLAN_*`, `DUNNING_*`, `INACTIVE_*` | Billing cycle, grace period, what a deactivated account can do |
+| `TRIAL_HOURS`, `TRIAL_ROLE_LIMIT`, `LICENCE_SWEEP_MINUTES` | Trial length (48), default trial role cap (1-5), how often licence reminders are checked |
 | `APP_*`, `ANDROID_*`, `IOS_*` | Mobile deep links |
 | `TEST_MODE_ENABLED`, `TEST_*` | Store-review test accounts (`npm run seed:test-accounts`) |
 | `BACKUP_DIR` | Where database backups are written |
@@ -214,9 +212,9 @@ npm run db:prune -- --keep owner@company.com,demo@company.com --keep-admin ops@c
 ```
 
 `db:prune` deletes users, their assessments (and candidate sessions inside them), interviews,
-interview rooms, offers, invoices, support queries, per-account indexes, admin logins not kept, and
+interview rooms, offers, support queries, per-account indexes, admin logins not kept, and
 leftover trial / rate-limit counters. Kept accounts are untouched - unless you add
-`--clear-history`, which also empties their plan history, status history and invoice copies
+`--clear-history`, which also empties their plan history and status history
 (their current plan and status stay as they are).
 
 ## 🔐 Creating the first admin
@@ -356,13 +354,13 @@ Endpoints added since the collection was exported, and not yet in it:
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `GET /api/billing/invoices` | recruiter | This account's invoices |
-| `GET /api/billing/invoices/:id` · `/pdf` | recruiter | One invoice, and its PDF |
-| `GET /api/admin/payments` | admin | The platform-wide invoice ledger |
-| `GET /api/admin/payments/:id` · `/pdf` | admin | One invoice, and its PDF |
-| `GET /api/admin/customers/:email/payments` | admin | One customer's payments |
-| `POST /api/admin/customers/:email/activate` | admin | Switch an account back on |
-| `POST /api/admin/customers/:email/deactivate` | admin | Switch an account off |
+| `GET /api/billing/licence` | recruiter | This account's licence: from - to, days left, read-only or not |
+| `GET /api/admin/licences` | admin | Every company's licence, soonest to end first |
+| `PUT /api/admin/customers/:email/licence` | admin | Set or edit a licence: start, end, active/paused, notes |
+| `POST /api/admin/customers/:email/licence/renew` | admin | Renew for another 12 months |
+| `POST /api/admin/customers/:email/licence/notice` | admin | Email a renewal notice now |
+| `PUT /api/admin/customers/:email/trial-limit` | admin | Trial role cap, 1-5 |
+| `POST /api/admin/licences/sweep` | admin | Send any reminders that are due now |
 | `GET /api/admin/support/queries` | admin | The support queue |
 | `PATCH /api/admin/support/queries/:id` | admin | Change status, add an internal note |
 | `POST /api/admin/support/queries/:id/reply` | admin | Reply to the sender by email |
@@ -385,15 +383,14 @@ Candidate activity appears only as counts.
 | Route | What it shows |
 |---|---|
 | `/admin/login` | Sign in. No registration link, by design |
-| `/admin` | Customers, paying accounts, MRR, revenue collected, plan mix, account health |
+| `/admin` | Customers, active licences, renewals due, trials, sign-ups by day |
 | `/admin/customers` | Every customer - searchable, filterable by plan **and account status**, sortable, paginated |
-| `/admin/customers/:email` | One customer: company, contact, billing, payments, plan history, usage, and the activate/deactivate switch |
-| `/admin/payments` | The invoice ledger - every payment on the platform, with PDF download |
+| `/admin/customers/:email` | One customer: company, contact, usage and their licence (set, renew, pause, notice) |
+| `/admin/licences` | Every company's licence - from - to, time left - with renew and reminder actions |
 | `/admin/support` | Questions left with the help widget, answerable by email from the panel |
 
-The overview shows **MRR and collected revenue side by side on purpose**. MRR is a projection from
-the plan mix; collected is the invoice ledger - what actually cleared. A gap between them is the
-thing worth noticing, so neither stands in for the other.
+The app keeps **no payment or invoice records**. How and when a customer pays is handled outside
+it; the panel only holds each company's licence dates.
 
 ### Customer records
 
@@ -421,118 +418,35 @@ Render `from`/`to` rather than recomputing them from `page`: a page past the end
 last page, so client-side arithmetic would disagree with the rows on screen. Filtering client-side
 has the same problem in a worse form - a match that falls on another page simply disappears.
 
-## Plans and quotas
+## Licences and trials
 
-| Plan | Price | Assessments | Candidates / month | Code challenges |
-|---|---|---|---|---|
-| Starter (`free`) | ₹0 | 3, lifetime | 10 | no |
-| Growth (`growth`) | ₹4,999 / mo | unlimited | 50 | no |
-| Enterprise (`scale`) | ₹14,999 / mo | unlimited | 500 | yes |
+AI4RECRUIT is sold directly, a company at a time. There is no pricing page, no checkout, no payment
+gateway and no invoice or payment record in the app - payment happens outside it.
 
-Prices and quotas live in `backend/domain/billing/plans.js` and are the only copy. `/pricing`, the admin
-panel and `GET /api/billing/plan` all read from there, so changing a price or renaming a tier takes
-effect everywhere at once - the marketing copy cannot drift from what is charged or enforced.
-
-The three free assessments are a **lifetime consumed-quota counter**, and only assessments created
-*while on the free plan* spend it:
-
-- Create 1 on free → 1 spent, 2 remaining
-- Upgrade to Growth, create 10 more → still 1 spent; paid creations never touch the free counter
-- Downgrade back to free → allowed, 2 remaining
-- Spend all 3 → creating another on free is refused, and so is downgrading back to free, because
-  there would be no allowance left to return to
-
-Deleting an assessment does not return the slot - otherwise delete-and-recreate would be unlimited
-free usage. The counter is incremented inside the same lock that checks it, so two simultaneous
-creates cannot both pass a "1 remaining" test.
-
-Limits live in `backend/domain/billing/plans.js`, and both the pricing page and `GET /api/billing/plan` read
-them from there, so the marketing copy and the enforced limit cannot drift apart.
-
-### Payment integrity
-
-`POST /api/billing/razorpay/verify` upgrades an account only when all four hold: the HMAC signature
-matches, the order was one we created for that account, Razorpay itself reports the payment
-captured, and the captured amount is at least the ordered amount. The payment id is then claimed
-exactly once, so a replayed verify - or the webhook arriving at the same moment - cannot upgrade
-twice. The amount is always read from the server-side catalogue; nothing about the price comes from
-the client.
-
-### Invoices
-
-Every captured payment produces a numbered invoice - `A4R-<year>-<hex>` - emailed immediately with
-a PDF attached, listed on the customer's `/recruiter/billing` page, and filed in the ledger the
-admin panel reads. Both the verify path and the webhook call the same `finalisePayment()`, so a
-payer who closes the tab before verification still gets their invoice.
-
-An invoice never recomputes a price. Amount, plan name and period are copied from what the gateway
-reported and stored flat, so re-downloading a two-year-old invoice shows what was actually charged
-rather than today's catalogue. `INVOICE_TAX_PERCENT` splits that same total into an **inclusive**
-net + tax breakdown - switching it on changes how a charge is described, never what it was.
-
-### Autopay (Razorpay Subscriptions)
-
-Paid plans are sold as **monthly autopay**. The customer approves a mandate once in Razorpay Checkout
-(card, UPI AutoPay or netbanking), the first month is charged straight away, and Razorpay debits the
-same amount every month after that until it is cancelled.
-
-```
-subscribe ──► month 1 charged ──► subscription.charged (each month) ──► period extended + invoice emailed
-                                    │
-     cancel (Billing page, bank or UPI app) ──► no more debits; plan works until the paid period ends
-     every retry of a debit fails (halted)   ──► "payment failed" email; same as cancel
-                                    │
-                         period ends ──► account read-only + "payment overdue" email
-```
-
-- Cancelling never shortens what was paid for: cancel on day 20 of 30 and the plan works to day 30.
-- While a mandate is live, `AUTOPAY_GRACE_DAYS` (default 3) extra days cover Razorpay's retries and a
-  late webhook. A cancelled or halted mandate gets none.
-- **Required setup:**
-  1. Enable **Subscriptions** on the Razorpay account.
-  2. In Razorpay → Settings → Webhooks, add `https://<api-host>/api/billing/razorpay/webhook` with the
-     events `payment.captured`, `order.paid` and every `subscription.*` event.
-  3. Set the same secret as `RAZORPAY_WEBHOOK_SECRET` on the API.
-
-  Without the webhook secret, autopay is refused and checkout falls back to a one-time monthly
-  payment. This is on purpose: renewals arrive only by webhook.
-- Razorpay Plans (`AI4RECRUIT Growth`, `AI4RECRUIT Enterprise`) are created automatically on first
-  use, one per price, and cached in Redis under `rzp:plan:*`.
-
-### Subscription expiry and account deactivation
-
-Plans are sold monthly, and now actually expire. `backend/domain/billing/billingCycle.js` is the single set of
-rules; `backend/jobs/dunning.js` runs them on a timer and sends the mail.
-
-```
-payment ──► PLAN_CYCLE_DAYS (30) ──► expiry ──► PLAN_GRACE_DAYS (7) ──► DEACTIVATED
-              reminders at 7/3/1d      "lapsed" email     works normally    admin-only recovery
-```
-
-- **Free accounts are never deactivated for non-payment.** The free quota is what limits them.
-- A deactivated account is refused at `POST /api/auth/login` **and** on every authenticated
-  endpoint, via the `guardInactiveAccounts` prefix guard in `app.js`. Blocking only the login would
-  leave a 7-day recruiter token fully usable for the rest of the week.
-- **Reactivation is administrator-only.** There is no customer-facing route that does it, so an
-  account cannot pay its way back in, and one an operator closed cannot be reopened by a stray
-  webhook. An operator uses the switch on `/admin/customers/:email`, usually with a granted period
-  so the next sweep does not immediately re-suspend it.
-- Nothing is deleted. Assessments, candidates and reports come back exactly as they were.
-
-The rules are evaluated live on the request path as well as by the sweep, so an account whose grace
-window ends between two sweeps is still refused at the door rather than staying open until the next
-run - and the request path persists that decision so the panel and the login screen never disagree.
-
-Set `AUTO_SUSPEND_ON_OVERDUE=false` on staging to keep expired accounts usable.
+- **Licence** - an operator sets it from `/admin/licences` (or the customer's page): a start date, an
+  end date (12 months by default), active or paused, and notes. **Renew** moves it on another 12
+  months - from its current end date while it is still running, from today once it has lapsed. The
+  customer's `/recruiter/billing` page shows only the licence period, from - to, and time left.
+- **Trial** - every new signup gets `TRIAL_HOURS` (48) with every feature, capped at
+  `TRIAL_ROLE_LIMIT` roles (1-5, adjustable per company). One trial per company: an email, device or
+  network that already had one is not granted another.
+- **Reminders** - `backend/jobs/dunning.js` (the licence sweep, every `LICENCE_SWEEP_MINUTES`) emails
+  30, 7 and 1 days before a licence ends and on the day, and about a day before a trial ends.
+- **When a licence or trial ends the account becomes read-only, never locked out.** Sign-in, every
+  assessment, result and report, and downloads keep working; creating assessments, inviting
+  candidates and scheduling interviews is refused with `403 LICENCE_INACTIVE` until it is renewed.
+  Nothing is deleted. Rules: `backend/domain/licence/licence.js`; guard:
+  `backend/middleware/accountStatus.js`.
+- Accounts from before licensing (they paid under the old monthly plans) show as **Old plan** and stay
+  fully usable until an operator sets their licence.
 
 ## Support assistant
 
-A help widget on the public site - the landing page, the sign-in screen and the pricing page.
+A help widget on the public site - the landing page and the sign-in screen.
 
 It is on the **public** side deliberately. The person who most needs it is the one who cannot get
-past the sign-in screen: a deactivated account has no dashboard left to explain itself, and
-reactivation is an operator action, so the only useful thing the product can do is say so clearly
-and take their message.
+past the sign-in screen, or a customer whose licence has ended and wants to renew, so the useful
+thing the product can do is answer clearly and take their message.
 
 Two layers, in `backend/domain/support/knowledgeBase.js`:
 
@@ -613,9 +527,8 @@ for every screen inside them so a page added later is covered without anyone rem
 `public/robots.txt` blocks the same paths plus anything carrying a `?t=` or `?token=`; blocking the
 crawl alone would not stop a URL discovered elsewhere from being listed, which is why both exist.
 
-Structured data comes from live data where it exists: the pricing page's `Offer` blocks are built
-from the catalogue endpoint, so what a search engine reads and what the checkout charges have one
-source.
+Structured data comes from live data where it exists, so what a search engine reads matches what
+the product shows.
 
 ## Live interviews
 

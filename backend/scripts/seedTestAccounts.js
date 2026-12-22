@@ -23,7 +23,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { store } from '../data/store.js';
 import { env, primaryFrontendUrl } from '../config/env.js';
 import { smartLink } from '../config/appLinks.js';
-import { cycleEndFrom } from '../domain/billing/billingCycle.js';
+import { termEndFrom } from '../domain/licence/licence.js';
 
 /* ── Who the reviewer is ─────────────────────────────────────────────────
    Both addresses are on our own domain, so nothing is ever sent to a real
@@ -139,7 +139,7 @@ async function seed() {
     contactPerson: 'Play Store Reviewer',
     createdAt: existing?.createdAt || now,
     planActivatedAt: now,
-    planExpiresAt: cycleEndFrom(now, 365),
+    planExpiresAt: termEndFrom(now),
     planProvider: 'seed',
     accountStatus: 'active',
     statusReason: null,

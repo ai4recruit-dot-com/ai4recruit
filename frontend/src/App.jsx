@@ -7,6 +7,7 @@ import { LoadingScreen } from './components/ui/index.jsx';
 // Keeps the host page's address bar in step when this app is embedded in an
 // allowed host page. A no-op outside an iframe.
 import EmbedRouteSync from './lib/embed.js';
+import { getBasename, isDeploymentMode } from './lib/deployment.js';
 
 // Eager: the public entry points, so first paint is not gated on a chunk.
 import Landing from './pages/public/Landing.jsx';
@@ -34,7 +35,6 @@ const OpeningDetails = lazy(() => import('./pages/recruiter/OpeningDetails.jsx')
 const Apply = lazy(() => import('./pages/public/Apply.jsx'));
 const Settings = lazy(() => import('./pages/recruiter/Settings.jsx'));
 const Billing = lazy(() => import('./pages/recruiter/Billing.jsx'));
-const Pricing = lazy(() => import('./pages/public/Pricing.jsx'));
 // The fork an emailed link lands on: the mobile app when it is installed, the
 // website when it is not. Eager would be wrong - most visitors never see it -
 // but it is small, so the chunk lands fast.
@@ -51,23 +51,28 @@ const AdminLogin = lazy(() => import('./pages/admin/AdminLogin.jsx'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard.jsx'));
 const AdminCustomers = lazy(() => import('./pages/admin/AdminCustomers.jsx'));
 const AdminCustomerDetail = lazy(() => import('./pages/admin/AdminCustomerDetail.jsx'));
-const AdminPayments = lazy(() => import('./pages/admin/AdminPayments.jsx'));
+const AdminLicences = lazy(() => import('./pages/admin/AdminLicences.jsx'));
+const AdminDeployments = lazy(() => import('./pages/admin/AdminDeployments.jsx'));
 const AdminSupport = lazy(() => import('./pages/admin/AdminSupport.jsx'));
 const AdminAI = lazy(() => import('./pages/admin/AdminAI.jsx'));
 const AdminPrivacy = lazy(() => import('./pages/admin/AdminPrivacy.jsx'));
 const PrivacyRequest = lazy(() => import('./pages/public/PrivacyRequest.jsx'));
+// A client domain's own home page (www.dell.com/campus-recruit). Lazy: our own
+// visitors never load it.
+const DeploymentHome = lazy(() => import('./pages/public/DeploymentHome.jsx'));
 
 function guarded(element) {
   return <PrivateRoute>{element}</PrivateRoute>;
 }
 
-// Vite's BASE_URL keeps a trailing slash, which makes react-router reject the
-// bare "/ai4recruit" path. Strip it so both /ai4recruit and /ai4recruit/ match.
-const basename = import.meta.env.BASE_URL.endsWith('/')
-  ? import.meta.env.BASE_URL.slice(0, -1) || '/'
-  : import.meta.env.BASE_URL;
-
 export default function App() {
+  // The basename comes from the client domain this page is served on
+  // ("/campus-recruit" on www.dell.com/campus-recruit), or "/" on our own
+  // site. It is not Vite's BASE_URL any more: that is where assets load from,
+  // which on a client domain is our absolute origin, not a path.
+  const basename = getBasename();
+  const onClientDomain = isDeploymentMode();
+
   return (
     <ErrorBoundary>
       <ToastProvider>
@@ -78,12 +83,15 @@ export default function App() {
               {/* Public. "/" is now a real landing page - it previously
                   redirected to /recruiter, which redirected to /login, so a
                   logged-out visitor could never reach marketing or pricing. */}
-              <Route path="/" element={<Landing />} />
+              {/* On a client domain "/" is that client's careers page, never
+                  our marketing page. See lib/deployment.js. */}
+              <Route path="/" element={onClientDomain ? <DeploymentHome /> : <Landing />} />
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />
               <Route path="/reset-password" element={<ResetPassword />} />
-              <Route path="/pricing" element={<Pricing />} />
+              {/* Sold directly, so there is no plans page. Old links land home. */}
+              <Route path="/pricing" element={<Navigate to="/" replace />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/privacy/request" element={<PrivacyRequest />} />
               {/* The other spelling people type, and the one an app store
@@ -129,7 +137,10 @@ export default function App() {
               <Route path="/admin" element={<AdminDashboard />} />
               <Route path="/admin/customers" element={<AdminCustomers />} />
               <Route path="/admin/customers/:email" element={<AdminCustomerDetail />} />
-              <Route path="/admin/payments" element={<AdminPayments />} />
+              <Route path="/admin/licences" element={<AdminLicences />} />
+              {/* The old payments page is gone; its link lands on Licences. */}
+              <Route path="/admin/payments" element={<Navigate to="/admin/licences" replace />} />
+              <Route path="/admin/deployments" element={<AdminDeployments />} />
               <Route path="/admin/support" element={<AdminSupport />} />
               <Route path="/admin/ai" element={<AdminAI />} />
               <Route path="/admin/privacy" element={<AdminPrivacy />} />

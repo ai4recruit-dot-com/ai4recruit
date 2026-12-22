@@ -112,10 +112,24 @@ function loggerWithoutProxyNoise() {
   };
 }
 
+/**
+ * Where built assets are loaded from.
+ *
+ * The app is served at the root of www.ai4recruit.com, so '/' is right there.
+ * On a client domain (www.dell.com/campus-recruit, proxied to us) a root path
+ * would hit the client's own site, so production builds set
+ * VITE_ASSET_BASE=https://www.ai4recruit.com/ and every script, stylesheet
+ * and chunk is fetched from our origin directly. The router's basename is not
+ * taken from this: it comes from the client domain at runtime (lib/deployment.js).
+ */
+function assetBase() {
+  const value = String(process.env.VITE_ASSET_BASE || '').trim();
+  if (!value) return '/';
+  return value.endsWith('/') ? value : `${value}/`;
+}
+
 export default defineConfig({
-  // The app is served at the root of www.ai4recruit.com - sitemap.xml,
-  // robots.txt and the og:url declare that, so assets resolve from / too.
-  base: '/',
+  base: assetBase(),
   customLogger: loggerWithoutProxyNoise(),
   plugins: [react()],
   server: {

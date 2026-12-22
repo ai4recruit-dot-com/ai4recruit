@@ -19,6 +19,17 @@
     scroll-behavior: smooth;
   }
 
+  /* Big screens. Everything here is sized in rem, so growing the root size
+     scales the whole site - type, spacing, buttons and the content column -
+     instead of leaving a narrow column in the middle of a 27-inch or 4K
+     monitor. Phones, tablets and laptops (up to 1536px) keep exactly 16px;
+     from there it grows smoothly to 24px at about 3350px wide. */
+  @media (min-width: 1536px) {
+    html {
+      font-size: clamp(16px, 0.48vw + 8.63px, 24px);
+    }
+  }
+
   body {
     @apply bg-paper text-ink-900 font-sans antialiased;
     font-feature-settings: 'kern' 1, 'liga' 1, 'cv05' 1;

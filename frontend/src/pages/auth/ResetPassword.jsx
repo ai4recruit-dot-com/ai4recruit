@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authAPI, errorMessage } from '../../api.js';
 import { saveAuth } from '../../lib/auth.js';
 import { useToast } from '../../lib/toast.jsx';
-import { brand } from '../../config/brand.js';
-import { Logo, Button, Field, Input, Alert, ArrowLeftIcon, ArrowRightIcon, PasswordInput } from '../../components/ui/index.jsx';
+import AuthLayout, { AUTH_SUBMIT_CLASS } from '../../components/auth/AuthLayout.jsx';
+import { Button, Field, Input, Alert, ArrowLeftIcon, ArrowRightIcon, PasswordInput } from '../../components/ui/index.jsx';
 
 const MIN_PASSWORD = 8;
 
@@ -65,17 +65,21 @@ export default function ResetPassword() {
   }
 
   return (
-    <div className="grid min-h-screen bg-paper lg:grid-cols-2">
-      <div className="flex flex-col justify-center px-4 py-12 sm:px-8 lg:px-16">
-        <div className="mx-auto w-full max-w-sm">
-          <Logo size="md" className="mb-10" />
-
-          <h1 className="font-display text-2xl font-semibold text-ink-900">Choose a new password</h1>
-          <p className="mt-2 text-sm text-ink-500 text-pretty">
-            Set a new password for your account. You'll be signed in once it's saved.
-          </p>
-
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+    <AuthLayout
+      title="Choose a new password"
+      subtitle="Set a new password for your account. You'll be signed in once it's saved."
+      panel={{
+        eyebrow: 'Account security',
+        heading: 'Back to hiring in a minute.',
+        body: 'Use a password you do not use anywhere else. Once it is saved, you go straight to your dashboard.',
+      }}
+      footer={(
+        <Link to="/login" className="inline-flex items-center gap-1.5 font-medium text-ink-600 hover:text-ink-900">
+          <ArrowLeftIcon /> Back to sign in
+        </Link>
+      )}
+    >
+          <form onSubmit={handleSubmit} className="space-y-5" noValidate>
             {error && <Alert tone="error">{error}</Alert>}
 
             <Field
@@ -114,26 +118,10 @@ export default function ResetPassword() {
               )}
             </Field>
 
-            <Button type="submit" loading={loading} disabled={missingToken} className="w-full py-3">
+            <Button type="submit" loading={loading} disabled={missingToken} className={AUTH_SUBMIT_CLASS}>
               {loading ? 'Saving' : 'Save new password'} {!loading && <ArrowRightIcon />}
             </Button>
           </form>
-
-          <Link to="/login" className="mt-6 inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
-            <ArrowLeftIcon /> Back to sign in
-          </Link>
-        </div>
-      </div>
-
-      <aside className="relative hidden border-l border-ink-100 bg-white lg:flex lg:flex-col lg:justify-center lg:px-16">
-        <div className="pointer-events-none absolute inset-0 bg-dots opacity-40" aria-hidden="true" />
-        <div className="relative max-w-md">
-          <p className="eyebrow">{brand.name}</p>
-          <p className="mt-4 font-display text-2xl font-semibold leading-snug tracking-[-0.02em] text-ink-900 text-balance">
-            {brand.tagline}
-          </p>
-        </div>
-      </aside>
-    </div>
+    </AuthLayout>
   );
 }

@@ -50,13 +50,13 @@ export function diagnose() {
     findings.push(fail(
       'email.provider',
       'No email is being delivered',
-      'RESEND_API_KEY is not set, so invoices, invitations and verification codes are all skipped.',
+      'RESEND_API_KEY is not set, so invitations, licence reminders and verification codes are all skipped.',
       'Set RESEND_API_KEY in the server environment.',
     ));
   } else {
     findings.push(ok('email.provider', 'Email provider configured'));
 
-    // The single most common cause of "the invoice never arrived": Resend
+    // The single most common cause of "the invitation never arrived": Resend
     // refuses to send from a domain that has not been verified, and the
     // rejection is per-message rather than at boot, so nothing fails loudly.
     const fromDomain = (env.emailFrom.match(/@([^\s>]+)/) || [])[1];
@@ -65,7 +65,7 @@ export function diagnose() {
         'email.domain',
         `Sending as @${fromDomain} - is that domain verified?`,
         'Resend rejects mail from an unverified domain, one message at a time. '
-        + 'Invoices and invitations then fail silently for everyone except your own address.',
+        + 'Invitations and reminders then fail silently for everyone except your own address.',
         `Verify ${fromDomain} in the Resend dashboard (Domains → Add domain), or set EMAIL_FROM to a domain that is.`,
       ));
     }
@@ -223,18 +223,6 @@ export function diagnose() {
     findings.push(ok('testmode.on', 'No fixed verification codes are active'));
   }
 
-  /* ── Invoicing ───────────────────────────────────────────────────────── */
-  if (!env.invoiceSellerGstin) {
-    findings.push(warn(
-      'invoice.gstin',
-      'Invoices carry no GST number',
-      'INVOICE_SELLER_GSTIN is blank, so what we issue is a receipt rather than a tax invoice.',
-      'Set INVOICE_SELLER_GSTIN (and INVOICE_SELLER_ADDRESS) in the server environment.',
-    ));
-  } else {
-    findings.push(ok('invoice.gstin', 'Invoices carry our GST number'));
-  }
-
   /* ── Running candidate code ──────────────────────────────────────────── */
   // A coding assessment that cannot execute anything fails in the worst
   // possible place: the candidate has already started, the questions are on
@@ -252,18 +240,6 @@ export function diagnose() {
     ));
   } else {
     findings.push(ok('judge0.key', 'Coding challenges can run candidate code'));
-  }
-
-  if (env.paymentNotifyAdmin && !env.adminNotifyEmail) {
-    findings.push(warn(
-      'notify.admin',
-      'Nobody is told when a customer pays',
-      'Paying does not reactivate an account - an operator does - so a payment nobody hears about '
-      + 'leaves a paying customer read-only.',
-      'Set ADMIN_NOTIFY_EMAIL (or SUPPORT_INBOX_EMAIL) in the server environment.',
-    ));
-  } else {
-    findings.push(ok('notify.admin', 'Payment notifications have a recipient'));
   }
 
   return findings;

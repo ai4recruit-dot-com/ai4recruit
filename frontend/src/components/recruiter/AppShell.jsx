@@ -21,9 +21,8 @@ const NAV = [
   { to: '/recruiter/jobs', label: 'Jobs', Icon: BriefcaseIcon },
   { to: '/recruiter/interviews', label: 'Interviews', Icon: VideoIcon },
   { to: '/recruiter/offers', label: 'Offer Letters', Icon: FileTextIcon },
-  // Invoices and the renewal date. Previously there was nowhere to find either,
-  // which matters more now that a lapsed plan ends in a deactivated account.
-  { to: '/recruiter/billing', label: 'Billing', Icon: CardIcon },
+  // The company's licence: from when to when, and how to renew.
+  { to: '/recruiter/billing', label: 'Licence', Icon: CardIcon },
   { to: '/recruiter/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 
@@ -31,7 +30,7 @@ export default function AppShell({ title, description, actions, children, wide =
   const navigate = useNavigate();
   const user = getUser();
   const [menuOpen, setMenuOpen] = useState(false);
-  // A deactivated account keeps every screen in this shell - it just cannot
+  // A read-only account keeps every screen in this shell - it just cannot
   // start anything new, so the one creating control here stops offering.
   const { readOnly } = useAccountStatus();
 
@@ -148,7 +147,7 @@ export default function AppShell({ title, description, actions, children, wide =
       {/* ── Content ── */}
       <div className="flex min-h-screen flex-col lg:pl-60">
         <header className="sticky top-0 z-20 border-b border-ink-100 bg-paper/85 backdrop-blur">
-          <div className={`mx-auto flex min-h-16 items-center gap-3 px-4 py-3 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
+          <div className={`mx-auto flex min-h-16 items-center gap-3 px-4 py-3 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl 2xl:max-w-7xl'}`}>
             <button
               onClick={() => setMenuOpen(true)}
               aria-label="Open menu"
@@ -166,30 +165,29 @@ export default function AppShell({ title, description, actions, children, wide =
           </div>
         </header>
 
-        <main id="main" className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
+        <main id="main" className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 ${wide ? 'max-w-none' : 'max-w-6xl 2xl:max-w-7xl'}`}>
           {/* Renders nothing for a healthy account, so it costs the common
               case one hook and no layout. */}
           <AccountStatusBanner className="mb-6" />
-          {/* Below the account-status strip: a deactivated account is a
+          {/* Below the account-status strip: a read-only account is a
               bigger fact than a trial counting down, and should be read
               first. Renders nothing for paying accounts. */}
           <TrialBanner />
           {children}
         </main>
 
-        <footer className={`mx-auto w-full px-4 pb-8 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl'}`}>
+        <footer className={`mx-auto w-full px-4 pb-8 sm:px-6 ${wide ? 'max-w-none' : 'max-w-6xl 2xl:max-w-7xl'}`}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-100 pt-5 text-xs text-ink-400">
             <span>© {brand.copyrightYear} {brand.name}</span>
-            <Link to="/pricing" className="hover:text-ink-700">Plans</Link>
-            <Link to="/recruiter/billing" className="hover:text-ink-700">Billing</Link>
+            <Link to="/recruiter/billing" className="hover:text-ink-700">Licence</Link>
             <Link to="/privacy" className="hover:text-ink-700">Privacy</Link>
           </div>
         </footer>
       </div>
 
       {/* Help inside the product too, not only in front of it. A signed-in
-          recruiter in a grace period is exactly the person with a billing
-          question, and here the assistant can see their own plan and status. */}
+          recruiter whose licence is ending is exactly the person with a renewal
+          question, and here the assistant can see their own licence. */}
       <SupportWidget />
     </div>
   );
@@ -198,7 +196,7 @@ export default function AppShell({ title, description, actions, children, wide =
 /**
  * The "New assessment" control.
  *
- * A deactivated account gets a disabled button rather than a hidden one: the
+ * A read-only account gets a disabled button rather than a hidden one: the
  * action still exists, it is only paused, and removing it would leave someone
  * hunting for a button that used to be there. The API refuses the POST either
  * way - this is the explanation, not the enforcement.
@@ -209,7 +207,7 @@ function NewAssessmentAction({ readOnly, className = '', onNavigate }) {
       <button
         type="button"
         disabled
-        title="Creating assessments is paused while this account is deactivated"
+        title="Creating assessments is paused while this account is read-only"
         className={`btn-primary w-full cursor-not-allowed opacity-50 ${className}`}
       >
         <PlusIcon /> New assessment
