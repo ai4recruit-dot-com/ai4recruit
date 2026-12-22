@@ -1,14 +1,13 @@
 // Privacy notice.
 //
 // A public, indexable page - the one part of the site a compliance reviewer,
-// a candidate or an app store will look for and expect to find without an
-// account. It carries its own SEO block and the help widget, like the other
-// marketing pages.
+// a customer, a candidate or an app store will look for and expect to find
+// without an account. It carries its own SEO block and the help widget, like
+// the other marketing pages.
 //
 // Written for the Digital Personal Data Protection Act, 2023 and the DPDP
-// Rules, 2025: an itemised list of what is collected and why (s.5, r.3), who
-// it is shared with, how long it is kept, the rights a Data Principal has
-// (s.11-14) and how to use them, and who answers grievances (s.8(10), r.9).
+// Rules, 2025: tailored for a B2B hiring software vendor licensing software to
+// customer organisations (not a recruitment agency or shared SaaS job portal).
 // Everything here is content: nothing on this page reads or writes account
 // state, so it renders identically signed in or out.
 
@@ -23,35 +22,35 @@ import {
 
 const CONTACT = PRIVACY_CONTACT;
 
-// What is collected, from whom, and why. Kept as a table: it is what people
-// come to this page to check.
+// What the licensed software processes (on the customer's behalf) vs. what we
+// collect directly as a software vendor.
 const DATA = [
   {
-    who: 'Candidates taking an assessment',
-    what: 'Name and email (from the recruiter\'s invitation), a one-time code to verify the email, answers, code, photos of written work, scores and AI feedback. '
-      + 'On camera-proctored assessments: a webcam snapshot every 20 seconds and when something is flagged, and integrity flags (tab switches, copy and paste, no face or more than one face in view, fullscreen exits, sound-level warnings).',
-    why: 'To verify the candidate, run the assessment, mark it and report the result to the hiring company. Face detection runs only in the browser; audio is never recorded.',
+    who: 'Candidates taking a customer\'s assessment',
+    what: 'Name and email (entered by the customer\'s recruiter), a one-time code to verify the email, answers, code, photos of written work, scores and AI feedback. '
+      + 'Where the customer enables camera proctoring: a webcam snapshot every 20 seconds and when something is flagged, and integrity flags (tab switches, copy and paste, no face or more than one face in view, fullscreen exits, sound-level warnings).',
+    why: 'Processed by the customer\'s licensed software instance to verify the candidate, run the assessment, score it and report the result to that customer. Face detection runs only in the browser; audio is never recorded.',
   },
   {
-    who: 'Job applicants',
+    who: 'Job applicants submitting to a customer',
     what: 'Name, email, phone and the text of the resume, and what an AI model reads from it (education, roles, skills) with a screening score.',
-    why: 'To let the hiring company screen applications for the job applied to.',
+    why: 'Processed within the customer\'s software deployment so that customer can screen applications for its own roles.',
   },
   {
     who: 'Offer and interview recipients',
     what: 'Name, email, the offer terms, the signature (typed or drawn) and the IP address it was signed from; interview invitations.',
-    why: 'To send and sign offer letters and to run interviews. Interviews are not recorded.',
+    why: 'Processed for the customer to send and sign offer letters and facilitate interviews. Interviews are not recorded.',
   },
   {
-    who: 'Recruiters (account holders)',
+    who: 'Software licensees (B2B customer accounts & administrators)',
     what: 'Name, work email, password (stored only as a hash), company, contact person, mobile, address, and the licence period. '
-      + 'At sign-up, hashed signals of the device, network and browser.',
-    why: 'To run the account and its licence, and to stop repeated free trials. The signals are stored only as one-way hashes.',
+      + 'At sign-up or trial activation, hashed signals of the device, network and browser.',
+    why: 'To issue and manage software licences, provision dedicated deployments, and prevent repeated trial abuse. Device and network signals are stored only as one-way hashes.',
   },
   {
-    who: 'Anyone using the help widget',
+    who: 'Anyone using the help widget or contacting support',
     what: 'Name, email and the message or chat.',
-    why: 'To answer the question. Kept for 90 days.',
+    why: 'To provide technical support and answer licensing enquiries. Kept for 90 days.',
   },
 ];
 
@@ -78,8 +77,8 @@ export default function Privacy() {
   useSeo({
     title: 'Privacy Notice',
     description:
-      `How ${brand.name} collects, uses, shares and protects personal data, and the rights you have under `
-      + "India's Digital Personal Data Protection Act, 2023.",
+      `How ${brand.name} licenses hiring platform software, how personal data is handled under customer deployments, `
+      + "and your rights under India's Digital Personal Data Protection Act, 2023.",
     path: '/privacy',
   });
 
@@ -106,28 +105,35 @@ export default function Privacy() {
         <p className="mt-2 text-sm text-ink-400">Last updated: {PRIVACY_UPDATED}</p>
 
         <p className="mt-6 text-ink-600 text-pretty">
-          {brand.name} is a hiring platform. This notice explains what personal data the platform
-          collects, why, who it is shared with, how long it is kept, and the rights you have under the Digital
-          Personal Data Protection Act, 2023 (DPDP Act) and the DPDP Rules, 2025.
+          {brand.name} develops and licenses <strong className="font-medium text-ink-800">hiring platform software</strong>{' '}
+          to organisations. We do not operate a public job board, recruitment agency, or shared hiring marketplace, and we
+          do not recruit, employ, or place candidates. This notice explains how personal data is handled through our licensed
+          software and our vendor website, who is responsible for it, and the rights you have under the Digital Personal
+          Data Protection Act, 2023 (DPDP Act) and the DPDP Rules, 2025.
         </p>
 
         <div className="mt-10 space-y-10">
           <Section n={1} title="Who is responsible">
             <p>
-              For assessments, job applications, offers and interviews, the <strong className="font-medium text-ink-800">hiring
-              company</strong> that invited you decides why and how your data is used: it is the Data Fiduciary, and{' '}
-              {brand.name} processes the data on its behalf. Its name is shown on the invitation and on the assessment page.
+              For assessments, job applications, offers and interviews run on a licensed copy or dedicated deployment of our
+              software, the <strong className="font-medium text-ink-800">customer organisation</strong> that licensed the
+              software and invited you decides why and how your data is collected and used. That organisation is the Data
+              Fiduciary, and its name is shown on your invitation and assessment page. {brand.name} only supplies the
+              software (and, where contracted for support or managed hosting, acts strictly as a Data Processor on the
+              customer&apos;s instructions).
             </p>
             <p>
-              For recruiter accounts, billing, and messages sent to our help desk, {brand.name} is the Data Fiduciary.
+              For B2B software licensing, customer account administration, billing, trial activation, and messages sent to
+              our help desk, {brand.name} is the Data Fiduciary.
             </p>
             <p>
-              Either way, you can send any request or complaint to us; where the hiring company has to act, we pass it on and
-              follow it up.
+              Candidates should contact the customer organisation that invited them for decisions about their application.
+              If you send a request or complaint to us regarding a customer&apos;s deployment, we will forward it to that
+              customer organisation where appropriate.
             </p>
           </Section>
 
-          <Section n={2} title="What we collect and why">
+          <Section n={2} title="What the software processes and why">
             <div className="overflow-hidden rounded-card border border-ink-100 bg-white">
               {DATA.map(row => (
                 <div key={row.who} className="border-b border-ink-100 p-4 text-sm last:border-b-0">
@@ -138,24 +144,27 @@ export default function Privacy() {
               ))}
             </div>
             <p>
-              We collect only what these purposes need. We do not sell personal data, use it for advertising, or collect
-              location. Candidates' consent is asked for on the assessment page before it starts, and job applicants' on the
-              application form; each consent is recorded with the time it was given.
+              The software processes only what these purposes require. We do not sell personal data, use it for advertising,
+              cross-share candidate data between customers, or collect location. Candidates&apos; consent is captured on the
+              assessment page before it starts, and job applicants&apos; on the application form; each consent is recorded
+              with the time it was given.
             </p>
           </Section>
 
           <Section n={3} title="AI and automated marking">
             <p>
-              AI models mark written answers and code, and read and score resumes. Multiple-choice answers are marked against
-              a fixed key. Scores are advice for the hiring company: a person there makes every hiring decision. To have a
-              score reviewed by a person, use the request form below.
+              Inside the licensed software, AI models mark written answers and code, and read and score resumes.
+              Multiple-choice answers are marked against a fixed key. Scores are advisory tools generated for the customer
+              organisation: a person at the customer organisation makes every hiring decision. To have a score reviewed by
+              a person, contact the customer organisation or submit a request below.
             </p>
           </Section>
 
-          <Section n={4} title="Who we share it with">
+          <Section n={4} title="Who data is shared with">
             <p>
-              With the hiring company concerned, and with the service providers below, only to run the platform and
-              under their data processing terms.
+              Data processed in a customer&apos;s deployment is available only to that customer organisation and, depending
+              on the customer&apos;s deployment setup, the infrastructure and service providers below under their respective
+              data processing terms.
             </p>
             <div className="overflow-x-auto rounded-card border border-ink-100 bg-white">
               <table className="w-full text-left text-sm">
@@ -183,12 +192,12 @@ export default function Privacy() {
             </p>
           </Section>
 
-          <Section n={5} title="How long we keep it">
+          <Section n={5} title="How long data is kept">
             <p>
-              Assessment attempts, webcam snapshots and job applications are kept while the hiring company needs them for the
-              hiring round, and are erased when it deletes the assessment or opening, when you ask us to erase them, or when
-              our retention period ends, whichever comes first. Verification codes expire in 10 minutes, help-desk messages
-              after 90 days.
+              Assessment attempts, webcam snapshots and job applications are controlled and retained by the customer
+              organisation for its hiring round, and are erased when the customer deletes the assessment or opening, when
+              erasure is requested and instructed by the customer, or when the applicable licence retention period ends,
+              whichever comes first. Verification codes expire in 10 minutes, and support messages after 90 days.
             </p>
           </Section>
 
@@ -205,8 +214,8 @@ export default function Privacy() {
             </ul>
             <p>
               Use our <Link to={PRIVACY_REQUEST_PATH} className="font-medium text-cobalt-700 hover:underline">personal data
-              request form</Link>. We confirm it is you with a code sent to your email, and reply within 90 days at the latest,
-              usually much sooner. You can also write to{' '}
+              request form</Link>. We verify your identity with a code sent to your email, and reply within 90 days at the
+              latest (or coordinate with the customer organisation where it acts as Data Fiduciary). You can also write to{' '}
               <a href={`mailto:${CONTACT.email}`} className="font-medium text-cobalt-700 hover:underline">{CONTACT.email}</a>.
               Please give accurate information and do not file false or frivolous complaints (s.15).
             </p>
@@ -214,43 +223,46 @@ export default function Privacy() {
 
           <Section n={7} title="Children">
             <p>
-              Under the DPDP Act a child is anyone under 18. The platform is for adults: candidates confirm they are 18 or
-              older before an assessment starts. A child's data needs verifiable consent from a parent or guardian, and
-              children are never monitored by camera. If we learn we hold a child's data without that consent, we erase it.
+              Under the DPDP Act a child is anyone under 18. Our software is licensed for adult hiring workflows: candidates
+              confirm they are 18 or older before an assessment starts. A child&apos;s data needs verifiable consent from a
+              parent or guardian, and children are never monitored by camera. If we become aware of a child&apos;s data
+              held without that consent in a system we manage, we erase it.
             </p>
           </Section>
 
           <Section n={8} title="Security">
             <p>
-              Data travels only over encrypted connections (HTTPS), and the database is encrypted at rest by its provider.
-              Passwords and verification codes are stored only as one-way hashes. Access is limited by role: a recruiter sees
-              only their own candidates. Backups are kept for recovery.
+              Data travels only over encrypted connections (HTTPS), and databases are encrypted at rest by their providers.
+              Passwords and verification codes are stored only as one-way hashes. Access is isolated by customer and role: a
+              recruiter sees only their own organisation&apos;s candidates. Backups are kept for recovery.
             </p>
             <p>
-              If a breach affects your data, we tell you and the Data Protection Board of India without delay, with what
-              happened, what it may mean for you and what we are doing about it.
+              If a breach affects personal data for which we are responsible, we notify affected users and the Data
+              Protection Board of India without delay, with what happened, what it may mean for you and what we are doing
+              about it. For customer-controlled deployments, we notify the affected customer organisation promptly so it
+              can meet its obligations.
             </p>
           </Section>
 
           <Section n={9} title="Cookies and browser storage">
             <p>
-              We do not use advertising or analytics cookies. The site keeps your sign-in and an in-progress assessment in
-              your browser's local and session storage; these stay on your device. Fonts are loaded from Google Fonts and
+              We do not use advertising or analytics cookies. The software keeps sign-in tokens and in-progress assessments
+              in browser local and session storage; these stay on your device. Fonts are loaded from Google Fonts and
               face-detection models from jsDelivr, which see your IP address when they serve them.
             </p>
           </Section>
 
           <Section n={10} title="Changes to this notice">
             <p>
-              When this notice changes, the date above changes. A material change is shown to candidates before their next
-              assessment.
+              When this notice changes, the date above changes. A material change is shown to users before their next
+              assessment or licence renewal.
             </p>
           </Section>
 
           <Section n={11} title={`${CONTACT.role} and complaints`}>
             <p>
-              Questions, requests and complaints about personal data go to our {CONTACT.role}. If we do not resolve your
-              complaint, you can take it to the Data Protection Board of India.
+              Questions, requests and complaints about personal data handled by {brand.name} go to our {CONTACT.role}. If
+              we do not resolve your complaint, you can take it to the Data Protection Board of India.
             </p>
             <address className="rounded-card border border-ink-100 bg-white p-5 not-italic">
               <dl className="space-y-3 text-sm">
@@ -268,10 +280,12 @@ export default function Privacy() {
                     <a href={`tel:${CONTACT.phone}`} className="font-medium text-ink-900 hover:underline">{CONTACT.phone}</a>
                   </dd>
                 </div>
-                <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
-                  <dt className="w-24 flex-shrink-0 text-ink-500">Address</dt>
-                  <dd className="text-ink-700 text-pretty">{CONTACT.address}</dd>
-                </div>
+                {CONTACT.address && (
+                  <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
+                    <dt className="w-24 flex-shrink-0 text-ink-500">Address</dt>
+                    <dd className="text-ink-700 text-pretty">{CONTACT.address}</dd>
+                  </div>
+                )}
                 <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
                   <dt className="w-24 flex-shrink-0 text-ink-500">Online</dt>
                   <dd>
