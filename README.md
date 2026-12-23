@@ -95,7 +95,6 @@ The operator console at **`/admin`** - what you see after signing in at `/admin/
 │   └── vite.config.js       dev proxy /api -> backend
 ├── api/                     Postman collection (full API surface)
 ├── docs/                    feature PDFs + screenshots
-├── mobile/                  deep-link contract for the Flutter app
 └── scripts/dev.mjs          runs backend + frontend together
 ```
 
@@ -508,9 +507,6 @@ publishing none.
 The `to=` parameter is attacker-controlled and treated that way on both sides. Absolute URLs,
 `javascript:`, protocol-relative `//evil.com`, and the backslash spellings browsers normalise into
 it (`/\evil.com`, `\/evil.com`) all collapse to `/` rather than being repaired.
-
-See [`mobile/README.md`](mobile/README.md) for the Flutter side: the values that must match, the
-intent filters, and the URLs the app receives.
 
 ## SEO
 

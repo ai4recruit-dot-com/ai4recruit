@@ -10,6 +10,3 @@ ff.txt
 .env
 .env.local
 frontend/.env
-
-# The Flutter app's own config. Only mobile/.env.example is committed.
-mobile/.env
