@@ -1,7 +1,7 @@
 // Address rules for client domains ("deployments").
 //
 // A client domain is AI4RECRUIT served on a client's own site under a path,
-// e.g. https://www.dell.com/campus-recruit. The client's edge proxies that path
+// e.g. https://www.example.com/campus-recruit. The client's edge proxies that path
 // to our frontend; the app notices it is on a foreign host and asks the API
 // which deployment it is (see routes/deployments.js).
 //
@@ -32,7 +32,13 @@ export function isOwnHost(hostname, extraHosts = []) {
   const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
   if (!host) return true;
   if (host === 'ai4recruit.com' || host.endsWith('.ai4recruit.com')) return true;
-  if (host.endsWith('.vercel.app')) return true;
+  // Only our own Vercel project: ai4recruit.vercel.app and its previews
+  // (ai4recruit-<hash>-<team>.vercel.app, ai4recruit-git-<branch>-...). Any
+  // other *.vercel.app site belongs to someone else and can be a client.
+  if (host.endsWith('.vercel.app')) {
+    const label = host.slice(0, -'.vercel.app'.length);
+    if (label === 'ai4recruit' || label.startsWith('ai4recruit-')) return true;
+  }
   if (host === 'localhost' || host.endsWith('.localhost')) return true;
   return extraHosts.map(h => String(h || '').toLowerCase()).filter(Boolean).includes(host);
 }
@@ -51,23 +57,23 @@ export function hostsOf(urls = []) {
 /**
  * Normalises what an operator typed into the address the client will publish.
  *
- *   "www.dell.com/campus-recruit/"         -> https://www.dell.com/campus-recruit
- *   "https://WWW.Dell.com//campus-recruit" -> https://www.dell.com/campus-recruit
- *   "https://careers.dell.com"             -> https://careers.dell.com   (basePath "/")
+ *   "www.example.com/campus-recruit/"         -> https://www.example.com/campus-recruit
+ *   "https://WWW.Example.com//campus-recruit" -> https://www.example.com/campus-recruit
+ *   "https://careers.example.com"             -> https://careers.example.com   (basePath "/")
  *
  * Returns { publicUrl, origin, basePath, hostname }. Throws DeploymentUrlError
  * with a message fit for the form when the address cannot be used.
  */
 export function normalisePublicUrl(input, { extraOwnHosts = [] } = {}) {
   let raw = String(input ?? '').trim();
-  if (!raw) throw new DeploymentUrlError('Enter the public address, e.g. https://www.dell.com/campus-recruit');
+  if (!raw) throw new DeploymentUrlError('Enter the public address, e.g. https://www.example.com/campus-recruit');
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = `https://${raw}`;
 
   let url;
   try {
     url = new URL(raw);
   } catch {
-    throw new DeploymentUrlError('That is not a web address. Use the form https://www.dell.com/campus-recruit');
+    throw new DeploymentUrlError('That is not a web address. Use the form https://www.example.com/campus-recruit');
   }
 
   if (url.protocol !== 'https:') {
@@ -85,10 +91,10 @@ export function normalisePublicUrl(input, { extraOwnHosts = [] } = {}) {
     throw new DeploymentUrlError('Use the client\'s domain name, not an IP address.');
   }
   if (!hostname.includes('.')) {
-    throw new DeploymentUrlError('Use the client\'s full domain name, e.g. www.dell.com.');
+    throw new DeploymentUrlError('Use the client\'s full domain name, e.g. www.example.com.');
   }
   if (isOwnHost(hostname, extraOwnHosts)) {
-    throw new DeploymentUrlError('That is one of our own addresses. Enter the client\'s address, e.g. https://www.dell.com/campus-recruit');
+    throw new DeploymentUrlError('That is one of our own addresses. Enter the client\'s address, e.g. https://www.example.com/campus-recruit');
   }
 
   const segments = url.pathname.split('/').filter(Boolean);
@@ -113,7 +119,7 @@ export function normalisePublicUrl(input, { extraOwnHosts = [] } = {}) {
 /**
  * A short, readable id built from the address: "/campus-recruit" gives
  * "campus-recruit", "/careers/campus" gives "careers-campus" and a bare
- * subdomain such as careers.dell.com gives "careers-dell-com".
+ * subdomain such as careers.example.com gives "careers-example-com".
  */
 export function slugFromUrl({ basePath, hostname }) {
   const source = basePath && basePath !== '/'

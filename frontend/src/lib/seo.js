@@ -24,7 +24,7 @@ const siteName = () => brand.name;
 /**
  * The deployed origin, for absolute canonical and og:url values. On a client
  * domain it is the client's public address, path included
- * (https://www.dell.com/campus-recruit), so Google credits the client's URL.
+ * (https://www.example.com/campus-recruit), so Google credits the client's URL.
  */
 export function siteOrigin() {
   if (typeof window === 'undefined') return '';
@@ -152,7 +152,7 @@ export function useSeo({
     const previousTitle = document.title;
     // "Pricing - AI4RECRUIT", but never "AI4RECRUIT - AI4RECRUIT" on the home
     // page, where the title already carries the brand.
-    // On a client domain the suffix is the client: "Sign in | Dell".
+    // On a client domain the suffix is the client: "Sign in | Example Ltd".
     const name = siteName();
     const onClient = isDeploymentMode();
     const sep = onClient ? ' | ' : ' - ';
@@ -238,7 +238,7 @@ export function faqJsonLd(items = []) {
 
 /**
  * BreadcrumbList for a trail of { name, url } items, e.g. on a client domain
- * "Dell > Campus Recruit", which Google can show in place of the raw path.
+ * "Example Ltd > Campus Recruit", which Google can show in place of the raw path.
  */
 export function breadcrumbJsonLd(items = []) {
   return {

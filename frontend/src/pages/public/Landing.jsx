@@ -95,7 +95,7 @@ function PipelineMock() {
           <span className="h-2.5 w-2.5 rounded-full bg-[#FEBC2E]" />
           <span className="h-2.5 w-2.5 rounded-full bg-[#28C840]" />
           <span className="ml-3 flex-1 truncate rounded-md bg-white px-3 py-1 font-mono text-2xs text-ink-400 ring-1 ring-ink-100">
-            careers.yourcompany.com/campus-recruit
+            careers.example.com/campus-recruit
           </span>
         </div>
 
@@ -416,7 +416,7 @@ const FAQS = [
     question: 'Can it run on our own website?',
     answer:
       `Yes. ${brand.name} can be deployed as a dedicated instance for your organisation and served from your own `
-      + 'domain, for example yourcompany.com/campus-recruit, with your branding and a separate data store.',
+      + 'domain, such as example.com/campus-recruit, with your branding and a separate data store.',
   },
   {
     question: 'How is it licensed?',
@@ -779,8 +779,8 @@ export default function Landing() {
                 <p className="eyebrow">How candidates see it</p>
                 <div className="mt-4 space-y-3">
                   {[
-                    ['yourcompany.com', 'campus-recruit'],
-                    ['yourcompany.com', 'careers', 'assessment'],
+                    ['example.com', 'campus-recruit'],
+                    ['example.com', 'careers', 'assessment'],
                   ].map(parts => (
                     <div key={parts.join('/')} className="flex items-center gap-2 rounded-xl bg-ink-50 px-4 py-3">
                       <GlobeIcon className="h-4 w-4 flex-shrink-0 text-ink-400" />

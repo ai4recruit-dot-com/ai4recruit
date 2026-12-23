@@ -1,5 +1,5 @@
 // Client domains - AI4RECRUIT on a client's own site under a path, e.g.
-// https://www.dell.com/campus-recruit. Two routers:
+// https://www.example.com/campus-recruit. Two routers:
 //
 //   /api/admin/deployments    operator-only: list, create, edit, delete, check
 //   /api/public/deployment    no auth: the config a page on the client's site
@@ -103,14 +103,14 @@ function isAdminRequest(req) {
 }
 
 /**
- * GET /api/public/deployment?origin=https://www.dell.com&path=/campus-recruit/login
+ * GET /api/public/deployment?origin=https://www.example.com&path=/campus-recruit/login
  *
  * The live deployment whose origin matches and whose basePath is the longest
  * prefix of the path. 404 when there is none.
  */
 publicDeploymentRouter.get('/', asyncRoute(async (req, res) => {
   const origin = normaliseOrigin(req.query.origin);
-  if (!origin) throw badRequest('origin must be a full origin such as https://www.dell.com');
+  if (!origin) throw badRequest('origin must be a full origin such as https://www.example.com');
   const path = String(req.query.path || '/').slice(0, 2000);
 
   let match = null;

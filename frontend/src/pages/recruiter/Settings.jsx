@@ -211,7 +211,7 @@ export default function Settings() {
             <div className="grid sm:grid-cols-2 gap-4">
               <Field label="Website">
                 {(props) => (
-                  <Input {...props} value={company.companyWebsite} placeholder="acme.com"
+                  <Input {...props} value={company.companyWebsite} placeholder="example.com"
                     onChange={e => setCompany(c => ({ ...c, companyWebsite: e.target.value }))} />
                 )}
               </Field>

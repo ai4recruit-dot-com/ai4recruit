@@ -1,8 +1,8 @@
 // URLs for files in public/ (logos, icons, the share image).
 //
 // On our own site these are plain root paths. On a client domain such as
-// www.dell.com/campus-recruit, "/ai4recruit-logo.png" would be requested from
-// Dell's root, so the build's asset base (VITE_ASSET_BASE, surfaced by Vite as
+// www.example.com/campus-recruit, "/ai4recruit-logo.png" would be requested from
+// the client's root, so the build's asset base (VITE_ASSET_BASE, surfaced by Vite as
 // import.meta.env.BASE_URL) is put in front: https://www.ai4recruit.com/ai4recruit-logo.png.
 
 const BASE = String(import.meta.env.BASE_URL || '/').replace(/\/$/, '');

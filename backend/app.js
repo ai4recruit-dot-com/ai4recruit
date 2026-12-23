@@ -56,7 +56,7 @@ app.use(cors({
     const cleaned = origin.replace(/\/$/, '');
     if (allowedOrigins.includes(cleaned)) return callback(null, true);
     if (!isProd && /^http:\/\/localhost:\d+$/.test(cleaned)) return callback(null, true);
-    // A live client domain (e.g. https://www.dell.com serving /campus-recruit),
+    // A live client domain (e.g. https://www.example.com serving /campus-recruit),
     // set up from the admin panel. Cached in memory; see domain/deployments.
     isLiveDeploymentOrigin(cleaned)
       .catch(() => false)

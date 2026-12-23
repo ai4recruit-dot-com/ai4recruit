@@ -57,7 +57,7 @@ const AdminSupport = lazy(() => import('./pages/admin/AdminSupport.jsx'));
 const AdminAI = lazy(() => import('./pages/admin/AdminAI.jsx'));
 const AdminPrivacy = lazy(() => import('./pages/admin/AdminPrivacy.jsx'));
 const PrivacyRequest = lazy(() => import('./pages/public/PrivacyRequest.jsx'));
-// A client domain's own home page (www.dell.com/campus-recruit). Lazy: our own
+// A client domain's own home page (www.example.com/campus-recruit). Lazy: our own
 // visitors never load it.
 const DeploymentHome = lazy(() => import('./pages/public/DeploymentHome.jsx'));
 
@@ -67,7 +67,7 @@ function guarded(element) {
 
 export default function App() {
   // The basename comes from the client domain this page is served on
-  // ("/campus-recruit" on www.dell.com/campus-recruit), or "/" on our own
+  // ("/campus-recruit" on www.example.com/campus-recruit), or "/" on our own
   // site. It is not Vite's BASE_URL any more: that is where assets load from,
   // which on a client domain is our absolute origin, not a path.
   const basename = getBasename();

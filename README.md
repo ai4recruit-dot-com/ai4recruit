@@ -229,7 +229,7 @@ server environment, so whoever holds the deployment controls who becomes an oper
 curl -X POST http://localhost:5000/api/admin/register \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"name":"Ops Admin","email":"ops@yourcompany.com","password":"a-long-strong-password"}'
+  -d '{"name":"Ops Admin","email":"ops@example.com","password":"a-long-strong-password"}'
 
 # 3. Sign in at /admin/login
 ```

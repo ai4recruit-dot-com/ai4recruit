@@ -49,7 +49,7 @@ function ownHosts() {
 
 /**
  * Where the client's proxy sends traffic: our frontend origin. The path is
- * kept, so https://www.dell.com/campus-recruit/x is fetched from
+ * kept, so https://www.example.com/campus-recruit/x is fetched from
  * <upstream>/campus-recruit/x.
  */
 export function upstreamOrigin() {
@@ -247,7 +247,7 @@ function withDeploymentLock(id, fn) {
 export async function createDeployment(body = {}, { by } = {}) {
   const where = address(body.publicUrl);
   const clientName = text(body.clientName, 'Client name', LIMITS.clientName);
-  if (!clientName || clientName.length < 2) throw badRequest('Enter the client\'s name, e.g. Dell');
+  if (!clientName || clientName.length < 2) throw badRequest('Enter the client\'s name, e.g. Example Ltd');
   const ownerEmail = await ownerFrom(body.ownerEmail);
 
   const status = body.status === undefined ? 'draft' : body.status;
@@ -326,7 +326,7 @@ export async function updateDeployment(id, body = {}, { by } = {}) {
 
     if (body.clientName !== undefined) {
       const clientName = text(body.clientName, 'Client name', LIMITS.clientName);
-      if (!clientName || clientName.length < 2) throw badRequest('Enter the client\'s name, e.g. Dell');
+      if (!clientName || clientName.length < 2) throw badRequest('Enter the client\'s name, e.g. Example Ltd');
       next.clientName = clientName;
     }
     if (body.ownerEmail !== undefined) next.ownerEmail = await ownerFrom(body.ownerEmail);

@@ -12,7 +12,7 @@ import {
 
 /*
  * Client domains: AI4RECRUIT on a client's own site under a path, e.g.
- * https://www.dell.com/campus-recruit, set up here once instead of a rebuild
+ * https://www.example.com/campus-recruit, set up here once instead of a rebuild
  * per client.
  *
  * The operator adds the address and the customer account, sends the
@@ -219,7 +219,7 @@ function FormSection({ title, description, children }) {
   );
 }
 
-/** How the result reads in Google: "dell.com › campus-recruit", the title, the description. */
+/** How the result reads in Google: "example.com › campus-recruit", the title, the description. */
 function SearchPreview({ values }) {
   const where = previewAddress(values.publicUrl);
   if (!where || where.error) return null;
@@ -257,7 +257,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
   function submit(e) {
     e.preventDefault();
     const next = {};
-    if (!values.publicUrl.trim()) next.publicUrl = 'Enter the address, e.g. https://www.dell.com/campus-recruit';
+    if (!values.publicUrl.trim()) next.publicUrl = 'Enter the address, e.g. https://www.example.com/campus-recruit';
     else if (where?.error) next.publicUrl = where.error;
     if (values.clientName.trim().length < 2) next.clientName = 'Enter the client\'s name.';
     if (!values.ownerEmail) next.ownerEmail = 'Pick the customer account.';
@@ -272,13 +272,13 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
     <form id={formId} onSubmit={submit} className="space-y-6" noValidate>
       {serverError && <Alert tone="error" title="Not saved">{serverError}</Alert>}
 
-      <FormSection title="Address" description="Where the client publishes it. https only; a bare subdomain such as https://careers.dell.com works too.">
+      <FormSection title="Address" description="Where the client publishes it. https only; a bare subdomain such as https://careers.example.com works too.">
         <Field label="Public URL" required error={errors.publicUrl}
-          hint={where && !where.error ? `Site ${where.origin} · path ${where.basePath}` : 'e.g. https://www.dell.com/campus-recruit'}>
-          {(p) => <Input {...p} value={values.publicUrl} onChange={set('publicUrl')} placeholder="https://www.dell.com/campus-recruit" autoComplete="off" spellCheck={false} />}
+          hint={where && !where.error ? `Site ${where.origin} · path ${where.basePath}` : 'e.g. https://www.example.com/campus-recruit'}>
+          {(p) => <Input {...p} value={values.publicUrl} onChange={set('publicUrl')} placeholder="https://www.example.com/campus-recruit" autoComplete="off" spellCheck={false} />}
         </Field>
         <Field label="Client name" required error={errors.clientName}>
-          {(p) => <Input {...p} value={values.clientName} onChange={set('clientName')} placeholder="Dell" maxLength={80} />}
+          {(p) => <Input {...p} value={values.clientName} onChange={set('clientName')} placeholder="Example Ltd" maxLength={80} />}
         </Field>
       </FormSection>
 
@@ -291,7 +291,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
       <FormSection title="Branding" description="Shown instead of ours everywhere on the client's address. Leave blank to use the client name in type.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Brand name" hint="Defaults to the client name.">
-            {(p) => <Input {...p} value={values.brandName} onChange={set('brandName')} placeholder={values.clientName || 'Dell'} maxLength={80} />}
+            {(p) => <Input {...p} value={values.brandName} onChange={set('brandName')} placeholder={values.clientName || 'Example Ltd'} maxLength={80} />}
           </Field>
           <Field label="Primary colour" error={errors.primaryColor} hint="Buttons and accents on the careers page.">
             {(p) => (
@@ -311,7 +311,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
         <Field label="Logo URL" error={errors.logoUrl} hint="An https image, ideally a transparent PNG or SVG about 4:1.">
           {(p) => (
             <div className="flex items-center gap-3">
-              <Input {...p} value={values.logoUrl} onChange={set('logoUrl')} placeholder="https://www.dell.com/logo.svg" spellCheck={false} />
+              <Input {...p} value={values.logoUrl} onChange={set('logoUrl')} placeholder="https://www.example.com/logo.svg" spellCheck={false} />
               {logoValid && (
                 <span className="grid h-10 w-28 flex-shrink-0 place-items-center rounded-lg border border-ink-100 bg-white px-2">
                   <img src={values.logoUrl.trim()} alt="" className="max-h-7 w-auto object-contain" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} onLoad={e => { e.currentTarget.style.visibility = 'visible'; }} />
@@ -323,14 +323,14 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
       </FormSection>
 
       <FormSection title="Search and landing page" description="What Google shows and what the careers page says. Blank fields get sensible defaults.">
-        <Field label="SEO title" hint={`${values.seoTitle.length}/120 · e.g. Campus Recruit | Dell`}>
-          {(p) => <Input {...p} value={values.seoTitle} onChange={set('seoTitle')} maxLength={120} placeholder={where && !where.error ? `${sectionName(where.basePath)} | ${values.brandName || values.clientName || 'Dell'}` : 'Campus Recruit | Dell'} />}
+        <Field label="SEO title" hint={`${values.seoTitle.length}/120 · e.g. Campus Recruit | Example Ltd`}>
+          {(p) => <Input {...p} value={values.seoTitle} onChange={set('seoTitle')} maxLength={120} placeholder={where && !where.error ? `${sectionName(where.basePath)} | ${values.brandName || values.clientName || 'Example Ltd'}` : 'Campus Recruit | Example Ltd'} />}
         </Field>
         <Field label="SEO description" hint={`${values.seoDescription.length}/300 · written for students: campus recruitment, graduate hiring, the role names`}>
           {(p) => <Textarea {...p} rows={2} value={values.seoDescription} onChange={set('seoDescription')} maxLength={300} />}
         </Field>
         <Field label="Landing headline">
-          {(p) => <Input {...p} value={values.headline} onChange={set('headline')} maxLength={140} placeholder={`Start your career at ${values.brandName || values.clientName || 'Dell'}`} />}
+          {(p) => <Input {...p} value={values.headline} onChange={set('headline')} maxLength={140} placeholder={`Start your career at ${values.brandName || values.clientName || 'Example Ltd'}`} />}
         </Field>
         <Field label="Landing intro" hint={`${values.intro.length}/1200`}>
           {(p) => <Textarea {...p} rows={3} value={values.intro} onChange={set('intro')} maxLength={1200} />}
@@ -754,7 +754,7 @@ function HowItWorks({ onAdd }) {
   return (
     <EmptyState
       title="No client domains yet"
-      description="Put AI4RECRUIT on a client's own website, such as www.dell.com/campus-recruit, branded as theirs and found in Google under their name. Add the address and the customer account here, send the client's web team one proxy rule, check the connection and set it live. No rebuild per client."
+      description="Put AI4RECRUIT on a client's own website, such as www.example.com/campus-recruit, branded as theirs and found in Google under their name. Add the address and the customer account here, send the client's web team one proxy rule, check the connection and set it live. No rebuild per client."
       action={<Button onClick={onAdd}><PlusIcon /> Add client domain</Button>}
     />
   );
@@ -816,7 +816,7 @@ export default function AdminDeployments() {
   return (
     <AdminShell
       title="Client domains"
-      description="AI4RECRUIT on a client's own website, e.g. dell.com/campus-recruit"
+      description="AI4RECRUIT on a client's own website, e.g. example.com/campus-recruit"
       actions={selectedId ? null : (
         <>
           <button type="button" onClick={load} className="text-sm text-cobalt-600 hover:underline">Refresh</button>

@@ -10,7 +10,7 @@ import {
 } from '../../components/ui/index.jsx';
 
 /*
- * The home page of a client domain, e.g. https://www.dell.com/campus-recruit.
+ * The home page of a client domain, e.g. https://www.example.com/campus-recruit.
  *
  * It replaces our marketing page there: a student who lands from Google sees
  * the client's name and logo, what the hiring process looks like, and how to

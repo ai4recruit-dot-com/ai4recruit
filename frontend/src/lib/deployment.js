@@ -1,5 +1,5 @@
 // Client domains: this app running on a client's own site under a path, e.g.
-// https://www.dell.com/campus-recruit, proxied by the client's edge to us.
+// https://www.example.com/campus-recruit, proxied by the client's edge to us.
 //
 // Before the first render, main.jsx calls initDeployment(). On one of our own
 // hosts that returns at once and nothing changes. On any other host it asks
@@ -36,7 +36,13 @@ export function isOwnHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
   if (!h) return true;
   if (OWN_HOSTS.has(h) || EXTRA_OWN_HOSTS.includes(h)) return true;
-  if (h.endsWith('.ai4recruit.com') || h.endsWith('.vercel.app')) return true;
+  if (h.endsWith('.ai4recruit.com')) return true;
+  // Our own Vercel project and its previews only (ai4recruit-<hash>-<team>.vercel.app).
+  // Any other *.vercel.app site is someone else's and can be a client domain.
+  if (h.endsWith('.vercel.app')) {
+    const label = h.slice(0, -'.vercel.app'.length);
+    if (label === 'ai4recruit' || label.startsWith('ai4recruit-')) return true;
+  }
   if (h.endsWith('.localhost') || h.endsWith('.local')) return true;
   if (/^(10|127)\.\d+\.\d+\.\d+$/.test(h) || /^192\.168\.\d+\.\d+$/.test(h)
     || /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(h)) return true;
@@ -212,7 +218,7 @@ export function appPath(path = '/') {
 
 /**
  * The public address of a page on the client domain:
- * "/login" -> "https://www.dell.com/campus-recruit/login". Null outside one.
+ * "/login" -> "https://www.example.com/campus-recruit/login". Null outside one.
  */
 export function deploymentUrl(path = '/') {
   const d = state.deployment;

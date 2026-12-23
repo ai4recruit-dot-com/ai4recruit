@@ -148,7 +148,7 @@ const otpVerifyChain = findHandler(publicOfferRouter, 'post', '/:id/otp/verify')
 
 const OFFER = {
   id: OFFER_ID,
-  recruiterId: 'recruiter@acme.com',
+  recruiterId: 'recruiter@example.com',
   recruiterName: 'Jai',
   companyName: 'Acme',
   candidateName: 'Asha',

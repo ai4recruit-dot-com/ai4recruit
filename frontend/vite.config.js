@@ -116,7 +116,7 @@ function loggerWithoutProxyNoise() {
  * Where built assets are loaded from.
  *
  * The app is served at the root of www.ai4recruit.com, so '/' is right there.
- * On a client domain (www.dell.com/campus-recruit, proxied to us) a root path
+ * On a client domain (www.example.com/campus-recruit, proxied to us) a root path
  * would hit the client's own site, so production builds set
  * VITE_ASSET_BASE=https://www.ai4recruit.com/ and every script, stylesheet
  * and chunk is fetched from our origin directly. The router's basename is not
@@ -124,6 +124,9 @@ function loggerWithoutProxyNoise() {
  */
 function assetBase() {
   const value = String(process.env.VITE_ASSET_BASE || '').trim();
+  // Vercel's production build is the one client domains load, so it defaults
+  // to our own origin; previews and local builds keep '/'.
+  if (!value && process.env.VERCEL_ENV === 'production') return 'https://www.ai4recruit.com/';
   if (!value) return '/';
   return value.endsWith('/') ? value : `${value}/`;
 }

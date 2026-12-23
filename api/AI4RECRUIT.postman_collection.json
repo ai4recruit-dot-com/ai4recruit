@@ -19,7 +19,7 @@
     },
     {
       "key": "recruiterEmail",
-      "value": "priya.sharma@acmecorp.com",
+      "value": "priya.sharma@example.com",
       "type": "string"
     },
     {
@@ -364,7 +364,7 @@
                 }
               ]
             },
-            "description": "Search, filter, sort and paging all happen **server-side**. Filtering a server-supplied page in the browser looks fine until a match falls on another page and vanishes with no indication it existed.\n\n**Response**\n```json\n{\n  \"data\": [\n    {\n      \"email\": \"priya.sharma@acmecorp.com\",\n      \"name\": \"Priya Sharma\",\n      \"company\": \"Acme Corp\",\n      \"domain\": \"acmecorp.com\",\n      \"companyName\": \"Acme Corp\",\n      \"companyWebsite\": \"https://acme.com\",\n      \"companySize\": \"51-200\",\n      \"industry\": \"Software & IT Services\",\n      \"jobTitle\": \"Head of Talent\",\n      \"phone\": \"+91 98765 43210\",\n      \"country\": \"India\",\n      \"plan\": \"growth\",\n      \"planName\": \"Growth\",\n      \"planActivatedAt\": \"2026-08-01T09:12:44.000Z\",\n      \"planProvider\": \"razorpay\",\n      \"createdAt\": \"2026-07-19T11:02:10.000Z\",\n      \"lastLoginAt\": \"2026-08-25T08:40:02.000Z\",\n      \"usage\": { \"assessmentsCreated\": 12, \"freeAssessmentsUsed\": 3,\n                  \"freeAssessmentsRemaining\": null, \"candidatesThisMonth\": 18, \"candidateLimit\": 50 },\n      \"profileCompleteness\": 100,\n      \"isPaying\": true\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1, \"pageSize\": 20, \"total\": 137, \"totalPages\": 7,\n    \"hasPrev\": false, \"hasNext\": true, \"from\": 1, \"to\": 20\n  },\n  \"filters\": { \"q\": null, \"plan\": null, \"sort\": \"createdAt\", \"order\": \"desc\", \"hasCompany\": null }\n}\n```\n\n`from` and `to` are 1-based and inclusive, for the \"Showing 21-40 of 137\" line. Render them rather than recomputing from `page`: the server clamps an out-of-range page, and your arithmetic would then disagree with the rows on screen. Both are `0` when nothing matches.\n\n`company` falls back to the email domain when `companyName` is empty, excluding free-mail domains - a gmail address says nothing about which company a recruiter belongs to.\n\n**400** on an unknown `sort`, an unknown `plan`, `page` below 1, or `pageSize` above 100."
+            "description": "Search, filter, sort and paging all happen **server-side**. Filtering a server-supplied page in the browser looks fine until a match falls on another page and vanishes with no indication it existed.\n\n**Response**\n```json\n{\n  \"data\": [\n    {\n      \"email\": \"priya.sharma@example.com\",\n      \"name\": \"Priya Sharma\",\n      \"company\": \"Example Ltd\",\n      \"domain\": \"example.com\",\n      \"companyName\": \"Example Ltd\",\n      \"companyWebsite\": \"https://example.com\",\n      \"companySize\": \"51-200\",\n      \"industry\": \"Software & IT Services\",\n      \"jobTitle\": \"Head of Talent\",\n      \"phone\": \"+91 98765 43210\",\n      \"country\": \"India\",\n      \"plan\": \"growth\",\n      \"planName\": \"Growth\",\n      \"planActivatedAt\": \"2026-08-01T09:12:44.000Z\",\n      \"planProvider\": \"razorpay\",\n      \"createdAt\": \"2026-07-19T11:02:10.000Z\",\n      \"lastLoginAt\": \"2026-08-25T08:40:02.000Z\",\n      \"usage\": { \"assessmentsCreated\": 12, \"freeAssessmentsUsed\": 3,\n                  \"freeAssessmentsRemaining\": null, \"candidatesThisMonth\": 18, \"candidateLimit\": 50 },\n      \"profileCompleteness\": 100,\n      \"isPaying\": true\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1, \"pageSize\": 20, \"total\": 137, \"totalPages\": 7,\n    \"hasPrev\": false, \"hasNext\": true, \"from\": 1, \"to\": 20\n  },\n  \"filters\": { \"q\": null, \"plan\": null, \"sort\": \"createdAt\", \"order\": \"desc\", \"hasCompany\": null }\n}\n```\n\n`from` and `to` are 1-based and inclusive, for the \"Showing 21-40 of 137\" line. Render them rather than recomputing from `page`: the server clamps an out-of-range page, and your arithmetic would then disagree with the rows on screen. Both are `0` when nothing matches.\n\n`company` falls back to the email domain when `companyName` is empty, excluding free-mail domains - a gmail address says nothing about which company a recruiter belongs to.\n\n**400** on an unknown `sort`, an unknown `plan`, `page` below 1, or `pageSize` above 100."
           }
         },
         {
@@ -378,7 +378,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/admin/customers?q=acme&plan=growth&hasCompany=true&sort=assessments&order=desc&page=1&pageSize=20",
+              "raw": "{{baseUrl}}/api/admin/customers?q=example&plan=growth&hasCompany=true&sort=assessments&order=desc&page=1&pageSize=20",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -390,7 +390,7 @@
               "query": [
                 {
                   "key": "q",
-                  "value": "acme"
+                  "value": "example"
                 },
                 {
                   "key": "plan",
@@ -543,7 +543,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"email\": \"priya.sharma@acmecorp.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
+              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"email\": \"priya.sharma@example.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
             },
             "description": "Creates a recruiter account on the free plan.\n\n- `name` - 2 to 80 characters\n- `email` - must be a valid address; normalised to lowercase\n- `password` - 8 to 200 characters\n\n**201** `{ token, user: { email, name, plan, createdAt } }`\n**409** the email is already registered\n**400** a field failed validation"
           }
@@ -591,7 +591,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"email\": \"priya.sharma@acmecorp.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
+              "raw": "{\n  \"email\": \"priya.sharma@example.com\",\n  \"password\": \"Str0ngPass!2026\"\n}"
             },
             "description": "**200** `{ token, user }` - the token goes in `Authorization: Bearer <token>` for every recruiter request.\n**401** `That email and password combination is not correct.` - the same message and comparable timing whether the account exists or not.\n**429** too many attempts; `Retry-After` says how long to wait."
           }
@@ -722,7 +722,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"email\": \"priya.sharma@acmecorp.com\"\n}"
+              "raw": "{\n  \"email\": \"priya.sharma@example.com\"\n}"
             },
             "description": "Always **200** with the same message, whether or not the account exists - otherwise the response would confirm which addresses are registered.\n\nOnly the HMAC of the reset token is stored, with a 30-minute TTL, so a leaked database row cannot be turned back into a working link. Without an email provider configured, the link is printed to the API log in development only."
           }
@@ -1950,7 +1950,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"event\": \"payment.captured\",\n  \"payload\": {\n    \"payment\": {\n      \"entity\": {\n        \"id\": \"pay_PxYzAbC123DeF4\",\n        \"order_id\": \"order_PxYzAbC123DeF4\",\n        \"amount\": 499900,\n        \"currency\": \"INR\",\n        \"status\": \"captured\",\n        \"notes\": {\n          \"recruiterEmail\": \"priya.sharma@acmecorp.com\",\n          \"plan\": \"growth\"\n        }\n      }\n    }\n  }\n}"
+              "raw": "{\n  \"event\": \"payment.captured\",\n  \"payload\": {\n    \"payment\": {\n      \"entity\": {\n        \"id\": \"pay_PxYzAbC123DeF4\",\n        \"order_id\": \"order_PxYzAbC123DeF4\",\n        \"amount\": 499900,\n        \"currency\": \"INR\",\n        \"status\": \"captured\",\n        \"notes\": {\n          \"recruiterEmail\": \"priya.sharma@example.com\",\n          \"plan\": \"growth\"\n        }\n      }\n    }\n  }\n}"
             },
             "description": "Configure this URL in the Razorpay dashboard for `payment.captured`, `order.paid`, `subscription.cancelled` and `subscription.halted`.\n\nIt exists because a browser that closes before `/verify` runs would otherwise leave a paid account on the free plan. It shares the same single-use payment claim as `/verify`, so whichever arrives first applies the upgrade and the other is a no-op.\n\nMounted with a raw body parser so the signature is checked over the exact bytes Razorpay signed.\n\n**400** invalid signature\n**503** `RAZORPAY_WEBHOOK_SECRET` is not set"
           }
@@ -2024,7 +2024,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"type\": \"checkout.session.completed\",\n  \"data\": {\n    \"object\": {\n      \"id\": \"cs_test_a1B2c3D4e5\",\n      \"customer\": \"cus_QxYzAbC123\",\n      \"metadata\": {\n        \"recruiterId\": \"priya.sharma@acmecorp.com\",\n        \"plan\": \"growth\"\n      }\n    }\n  }\n}"
+              "raw": "{\n  \"type\": \"checkout.session.completed\",\n  \"data\": {\n    \"object\": {\n      \"id\": \"cs_test_a1B2c3D4e5\",\n      \"customer\": \"cus_QxYzAbC123\",\n      \"metadata\": {\n        \"recruiterId\": \"priya.sharma@example.com\",\n        \"plan\": \"growth\"\n      }\n    }\n  }\n}"
             },
             "description": "Handles `checkout.session.completed` and `customer.subscription.deleted`. Also mounted with a raw body parser for signature verification."
           }
@@ -2105,7 +2105,7 @@
                   "language": "json"
                 }
               },
-              "raw": "{\n  \"candidateName\": \"Rahul Verma\",\n  \"candidateEmail\": \"rahul.verma@gmail.com\",\n  \"position\": \"Senior Backend Engineer\",\n  \"companyName\": \"Acme Corp\",\n  \"salary\": \"₹28,00,000 per annum\",\n  \"startDate\": \"2026-10-01\",\n  \"location\": \"Bengaluru (hybrid, 3 days on-site)\",\n  \"employmentType\": \"Full-time\",\n  \"customMessage\": \"We were impressed by how you reasoned through the service design questions. The team is looking forward to having you.\",\n  \"assessmentId\": \"{{assessmentId}}\"\n}"
+              "raw": "{\n  \"candidateName\": \"Rahul Verma\",\n  \"candidateEmail\": \"rahul.verma@gmail.com\",\n  \"position\": \"Senior Backend Engineer\",\n  \"companyName\": \"Example Ltd\",\n  \"salary\": \"₹28,00,000 per annum\",\n  \"startDate\": \"2026-10-01\",\n  \"location\": \"Bengaluru (hybrid, 3 days on-site)\",\n  \"employmentType\": \"Full-time\",\n  \"customMessage\": \"We were impressed by how you reasoned through the service design questions. The team is looking forward to having you.\",\n  \"assessmentId\": \"{{assessmentId}}\"\n}"
             },
             "description": "`candidateName`, `candidateEmail` and `position` are required; everything else is optional. Emails the candidate a signing link.\n\n`employmentType` defaults to `Full-time`. `companyName` defaults to the recruiter's name."
           }

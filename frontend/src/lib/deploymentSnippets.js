@@ -1,5 +1,5 @@
 // Setup text for a client's web team: the proxy rule that puts AI4RECRUIT at
-// https://www.dell.com/campus-recruit, for the edges clients actually run.
+// https://www.example.com/campus-recruit, for the edges clients actually run.
 //
 // Pure functions of the deployment and our two origins, so every snippet is
 // generated with that client's own path and can be checked without a browser.

@@ -55,8 +55,8 @@ export function readCompanyProfile(body = {}) {
 }
 
 /**
- * Accepts what people actually type - "acme.com", "www.acme.com",
- * "https://acme.com/careers" - and stores an origin. Rejecting a bare domain
+ * Accepts what people actually type - "example.com", "www.example.com",
+ * "https://example.com/careers" - and stores an origin. Rejecting a bare domain
  * would be technically correct and practically useless.
  */
 function normaliseWebsite(value) {
