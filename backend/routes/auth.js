@@ -31,7 +31,7 @@ const MIN_PASSWORD = 8;
 // Thirty minutes was longer than anyone needs to open an email and choose a
 // password, and every extra minute was only ever an extra minute of risk.
 // Asking again is one click, and doing so retires the previous link.
-const RESET_TTL_SECONDS = 10 * 60;
+export const RESET_TTL_SECONDS = 10 * 60;
 
 const bodyEmail = (req) => String(req.body?.email || '').trim().toLowerCase() || null;
 
@@ -65,10 +65,10 @@ const resetLimiter = compose(
 
 // The token travels in the URL; only its hash is ever stored, so a leaked
 // database row cannot be turned back into a working reset link.
-const hashResetToken = (token) =>
+export const hashResetToken = (token) =>
   crypto.createHmac('sha256', env.jwtSecret).update(String(token)).digest('hex');
 
-function publicUser(user) {
+export function publicUser(user) {
   return {
     email: user.email,
     name: user.name,
@@ -288,6 +288,29 @@ router.post('/change-password', authLimiter, requireAuth, asyncRoute(async (req,
   res.json({ message: 'Password changed.' });
 }));
 
+/** Emails a reset link for the site this request came from. Also used by routes/clientLogin.js. */
+export async function sendResetEmail(email, token, { brandName = 'AI4RECRUIT' } = {}) {
+  const link = `${siteUrl()}/reset-password?token=${token}`;
+  const result = await sendEmail({
+    to: email,
+    subject: `Reset your ${brandName} password`,
+    html: emailShell(`
+        <h2 style="margin-top:0">Reset your password</h2>
+        <p>We received a request to reset the password for this account. This link is valid for 10 minutes and can be used once.</p>
+        <p style="color:#6b7280;font-size:13px;margin:0 0 8px">If you ask for another link, this one stops working straight away - always use the most recent email.</p>
+        ${button(link, 'Choose a new password')}
+        <p style="color:#6b7280;font-size:13px;margin-top:16px">If you didn't request this, you can ignore this email - your password will not change.</p>
+      `),
+  });
+
+  // Without an email provider the link is otherwise unrecoverable, so print
+  // it to the server log in development. Never in the HTTP response, and
+  // never in production.
+  if (!result.sent && !isProd) {
+    console.log(`\n[password-reset] Email is not configured. Reset link for ${email}:\n${link}\n`);
+  }
+}
+
 router.post('/forgot-password', forgotLimiter, asyncRoute(async (req, res) => {
   const email = requireEmail(req.body.email);
 
@@ -300,25 +323,7 @@ router.post('/forgot-password', forgotLimiter, asyncRoute(async (req, res) => {
     const token = crypto.randomBytes(32).toString('hex');
     await store.savePasswordReset(hashResetToken(token), email, RESET_TTL_SECONDS);
 
-    const link = `${siteUrl()}/reset-password?token=${token}`;
-    const result = await sendEmail({
-      to: email,
-      subject: 'Reset your AI4RECRUIT password',
-      html: emailShell(`
-        <h2 style="margin-top:0">Reset your password</h2>
-        <p>We received a request to reset the password for this account. This link is valid for 10 minutes and can be used once.</p>
-        <p style="color:#6b7280;font-size:13px;margin:0 0 8px">If you ask for another link, this one stops working straight away - always use the most recent email.</p>
-        ${button(link, 'Choose a new password')}
-        <p style="color:#6b7280;font-size:13px;margin-top:16px">If you didn't request this, you can ignore this email - your password will not change.</p>
-      `),
-    });
-
-    // Without an email provider the link is otherwise unrecoverable, so print
-    // it to the server log in development. Never in the HTTP response, and
-    // never in production.
-    if (!result.sent && !isProd) {
-      console.log(`\n[password-reset] Email is not configured. Reset link for ${email}:\n${link}\n`);
-    }
+    await sendResetEmail(email, token);
   }
 
   res.json({

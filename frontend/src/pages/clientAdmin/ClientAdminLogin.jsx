@@ -7,7 +7,7 @@ import { useSeo } from '../../lib/seo.js';
 import { useToast } from '../../lib/toast.jsx';
 import { Alert, Button, Field, Input, Logo, PasswordInput } from '../../components/ui/index.jsx';
 
-/** Admin sign-in on a client's own address. The account is the one the client domain is linked to. */
+/** Admin sign-in on a client's own address. The super admin creates the login. */
 export default function ClientAdminLogin() {
   const navigate = useNavigate();
   const toast = useToast();

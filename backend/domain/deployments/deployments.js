@@ -146,6 +146,7 @@ function mergeSection(current = {}, incoming, shape) {
 const BRAND_SHAPE = {
   name: v => text(v, 'Brand name', LIMITS.brandName),
   logoUrl: v => httpsUrl(v, 'Logo URL'),
+  faviconUrl: v => httpsUrl(v, 'Tab icon URL'),
   primaryColor: v => color(v, 'Primary colour'),
 };
 const SEO_SHAPE = {
@@ -178,6 +179,7 @@ export function publicView(d) {
     brand: {
       name: brandName,
       logoUrl: d.brand?.logoUrl || null,
+      faviconUrl: d.brand?.faviconUrl || null,
       primaryColor: d.brand?.primaryColor || null,
     },
     seo: {
@@ -271,7 +273,7 @@ export async function createDeployment(body = {}, { by } = {}) {
 
   requireClientDatabase(status);
 
-  const brand = mergeSection({ name: null, logoUrl: null, primaryColor: null }, body.brand, BRAND_SHAPE);
+  const brand = mergeSection({ name: null, logoUrl: null, faviconUrl: null, primaryColor: null }, body.brand, BRAND_SHAPE);
   const seo = mergeSection({ title: null, description: null }, body.seo, SEO_SHAPE);
   const landing = mergeSection({ headline: null, intro: null }, body.landing, LANDING_SHAPE);
   const notes = text(body.notes, 'Notes', LIMITS.notes) ?? null;

@@ -24,6 +24,7 @@ import openingRoutes, { publicApplyRouter } from './routes/openings.js';
 import privacyRoutes, { adminPrivacyRouter } from './routes/privacy.js';
 import deploymentRoutes, { publicDeploymentRouter } from './routes/deployments.js';
 import clientAdminRoutes from './routes/clientAdmin.js';
+import clientLoginRoutes from './routes/clientLogin.js';
 import { clientDomain } from './middleware/clientDomain.js';
 import { isLiveDeploymentOrigin } from './domain/deployments/deployments.js';
 
@@ -118,6 +119,7 @@ app.use('/.well-known', wellKnownRouter);
 app.use('/api/recruiter', guardInactiveWrites);
 
 // ── Routes ───────────────────────────────────────────────────────────────
+app.use('/api/auth', clientLoginRoutes); // a client domain's own logins; passes through on our site
 app.use('/api/auth', authRoutes);
 // Public by design: the people who most need help are the ones who cannot get
 // past the sign-in screen. See routes/support.js.

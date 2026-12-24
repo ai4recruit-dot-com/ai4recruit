@@ -111,6 +111,17 @@ function setMeta(selector, attr, value) {
   if (tag && value) tag.setAttribute(attr, value);
 }
 
+/** A tab icon for a client with neither an icon nor a logo: their initial on their colour. */
+function letterIcon(name, color) {
+  const letter = [...String(name || '').trim()][0]?.toUpperCase() || 'C';
+  const safe = letter.replace(/[&<>]/g, '');
+  const fill = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#1F3AE0';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    + `<rect width="64" height="64" rx="14" fill="${fill}"/>`
+    + `<text x="32" y="45" font-family="Arial,sans-serif" font-size="38" font-weight="700" text-anchor="middle" fill="#fff">${safe}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 /** Puts the client's name, logo and colour in place of ours. */
 function applyBranding(d) {
   const name = d.brand?.name || d.clientName;
@@ -137,11 +148,11 @@ function applyBranding(d) {
   document.head.querySelectorAll('script[type="application/ld+json"]:not([id])').forEach(s => s.remove());
   // The web-app manifest describes our app; the client's icon replaces ours.
   document.head.querySelectorAll('link[rel="manifest"]').forEach(l => l.remove());
-  if (brand.logoUrl) {
-    document.head.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => l.remove());
+  document.head.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]').forEach(l => l.remove());
+  for (const rel of ['icon', 'apple-touch-icon']) {
     const icon = document.createElement('link');
-    icon.rel = 'icon';
-    icon.href = brand.logoUrl;
+    icon.rel = rel;
+    icon.href = d.brand?.faviconUrl || brand.logoUrl || letterIcon(name, brand.primaryColor);
     document.head.appendChild(icon);
   }
 }

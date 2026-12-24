@@ -159,10 +159,12 @@ export default function Settings() {
 
     setSavingPassword(true);
     try {
-      await authAPI.changePassword({
+      const data = await authAPI.changePassword({
         currentPassword: passwords.currentPassword,
         newPassword: passwords.newPassword,
       });
+      // On a client's address the change ends older sessions, this one included.
+      if (data?.token) saveAuth(data.token, data.user);
       setPasswords({ currentPassword: '', newPassword: '', confirm: '' });
       toast.success('Password changed.');
     } catch (err) {

@@ -7,44 +7,54 @@
 //
 // The id is public and proves nothing. It only chooses the database; the
 // token still decides what may be seen. What it must not do is let one
-// company work under another's address, so on a client domain only the linked
-// account can sign in or use the recruiter panel, and nobody can sign up.
+// company work under another's address, so here a recruiter session is only
+// good on the address it was opened on: a client's login works on that client's
+// address alone (domain/deployments/clientLogins.js), and nobody can sign up.
 
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { norm } from '../data/store.js';
 import { runForDeployment } from '../data/tenant.js';
 import { getDeployment } from '../domain/deployments/deployments.js';
+import { readLogins, sessionLogin } from '../domain/deployments/clientLogins.js';
 
-function recruiterEmail(req) {
+const WRONG_SITE = { error: 'This account does not belong to this site. Sign in again.', code: 'WRONG_SITE' };
+
+/** Every recruiter session in the request. The interview room also takes one in ?t= or the body. */
+function recruiterSessions(req) {
   const header = req.headers.authorization || '';
-  if (!header.startsWith('Bearer ')) return null;
-  try {
-    const payload = jwt.verify(header.slice(7).trim(), env.jwtSecret);
-    return payload?.role === 'recruiter' ? norm(payload.email) : null;
-  } catch {
-    return null; // the route's own guard answers a bad token
-  }
+  const supplied = [header.startsWith('Bearer ') ? header.slice(7).trim() : null, req.query.t, req.body?.token];
+  return supplied.filter(t => typeof t === 'string' && t.includes('.')).flatMap((token) => {
+    try {
+      const payload = jwt.verify(token, env.jwtSecret);
+      return payload?.role === 'recruiter' ? [payload] : [];
+    } catch {
+      return []; // the route's own guard answers a bad token
+    }
+  });
 }
 
 export async function clientDomain(req, res, next) {
   const id = String(req.headers['x-client-domain'] || req.query.cd || '').trim();
+  const sessions = recruiterSessions(req);
+  // A client's login on our own site, or on another client's.
+  if (sessions.some(s => s.deploymentId && s.deploymentId !== id)) return res.status(401).json(WRONG_SITE);
   if (!id) return next();
   try {
     const deployment = await getDeployment(id.slice(0, 80));
     if (!deployment) return res.status(404).json({ error: 'This site is no longer configured.', code: 'NO_DEPLOYMENT' });
-    const owner = norm(deployment.ownerEmail);
 
     if (req.method === 'POST' && req.path === '/api/auth/signup') {
       return res.status(403).json({ error: 'Accounts for this site are created by the platform administrator.', code: 'SIGNUP_CLOSED' });
     }
-    // The answer a wrong password gets, so it does not say the account exists.
-    if (req.method === 'POST' && req.path === '/api/auth/login' && norm(req.body?.email) !== owner) {
-      return res.status(401).json({ error: 'That email and password combination is not correct.' });
-    }
-    const email = recruiterEmail(req);
-    if (email && email !== owner) {
-      return res.status(401).json({ error: 'This account does not belong to this site. Sign in again.', code: 'WRONG_SITE' });
+    if (sessions.length) {
+      if (sessions.some(s => norm(s.email) !== norm(deployment.ownerEmail))) return res.status(401).json(WRONG_SITE);
+      const logins = await readLogins(deployment);
+      const checked = sessions.map(s => sessionLogin(logins, 'recruiter', s));
+      if (checked.some(c => !c.valid)) {
+        return res.status(401).json({ error: 'This session has ended. Sign in again.', code: 'SESSION_ENDED' });
+      }
+      req.clientLogin = checked[0].login;
     }
     return runForDeployment(deployment, () => next());
   } catch (err) {

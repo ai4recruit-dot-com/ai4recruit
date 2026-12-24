@@ -190,8 +190,7 @@ Every variable is documented inline in [`backend/.env.example`](backend/.env.exa
 
 `VITE_*` values are baked in at build time and are public - never put a secret in them. In
 production set them in the Vercel dashboard. Vite reads `.env*` only at startup, so restart
-`npm run dev` after changing one. `frontend/.env.development` (dev-only overrides) carries the
-same keys.
+`npm run dev` after changing one. `frontend/.env` is the only env file; `.env.example` lists its keys.
 
 ## 🗄 Database maintenance (backup · restore · cleanup)
 

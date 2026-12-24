@@ -12,7 +12,7 @@ import {
 } from '../data/tenant.js';
 import { buildStudents, assessmentRows, matchesStage } from '../domain/clientAdmin/students.js';
 import { runConnectionCheck, detectHosting } from '../domain/deployments/check.js';
-import { loginAction, newClientAccount } from '../domain/deployments/adminAccount.js';
+import { newClientAccount, sessionLogin, resetSubject, emailFromReset } from '../domain/deployments/clientLogins.js';
 import { licenceState } from '../domain/licence/licence.js';
 import { allSnippets } from '../../frontend/src/lib/deploymentSnippets.js';
 
@@ -22,7 +22,8 @@ const check = (label, pass, detail = '') => results.push({ label, pass: !!pass, 
 /* ── Routing between the databases ───────────────────────────────────── */
 const hiring = ['assessment:1', 'assessment:1:sessions', 'assessments:a@b.c', 'assessments_index', 'interview:1', 'interviews:a',
   'room:1', 'offer:1', 'offers:a', 'opening:1:seen', 'openings:a', 'otp:1:a', 'verified:1:a', 'answer-image:1:2',
-  'assessment-draft:1', 'lock:assessment:1', 'opening:*:seen'];
+  'assessment-draft:1', 'lock:assessment:1', 'opening:*:seen',
+  'client-logins:1', 'lock:client-logins:1'];
 const platform = ['user:a', 'users_index', 'admin:a', 'support:1', 'privacy-request:1', 'deployment:1', 'deployment-url:x',
   'trial:ip:1', 'ratelimit:login:1', 'logo:a', 'pwreset:1', 'jobs:pending', 'job:1', 'ai:settings', 'lock:user:a', 'healthcheck'];
 check('hiring keys belong to the client database', hiring.every(isHiringKey), hiring.filter(k => !isHiringKey(k)).join());
@@ -95,11 +96,20 @@ check('every snippet names the path and the upstream', Object.values(snippets).e
 check('the Vercel rule covers the closing slash', snippets.vercel.includes('"/campus/(.*)"') && !snippets.vercel.includes('"/campus/:path*"'));
 
 /* ── The login the super admin makes ─────────────────────────────────── */
-check('an unused email creates the login', loginAction({ email: 'n@c.com', ownerEmail: 'a@c.com', exists: false }) === 'create');
-check('the linked email gets a new password', loginAction({ email: 'A@c.com', ownerEmail: 'a@c.com', exists: true }) === 'reset');
-check('another customer is never touched', loginAction({ email: 'b@d.com', ownerEmail: 'a@c.com', exists: true }) === 'refuse'
-  && loginAction({ email: 'b@d.com', ownerEmail: null, exists: true }) === 'refuse');
-check('a new login is read-only until it has a licence',
+const iat = 1_800_000_000;
+const logins = [
+  { id: 'l1', role: 'admin', email: 'a@c.com', passwordChangedAt: null },
+  { id: 'l2', role: 'recruiter', email: 'a@c.com', passwordChangedAt: new Date((iat + 60) * 1000).toISOString() },
+];
+check('a login opens its own panel', sessionLogin(logins, 'admin', { loginId: 'l1', iat }).valid);
+check('and not the other one', !sessionLogin(logins, 'recruiter', { loginId: 'l1', iat }).valid);
+check('a new password ends older sessions', !sessionLogin(logins, 'recruiter', { loginId: 'l2', iat }).valid
+  && sessionLogin(logins, 'recruiter', { loginId: 'l2', iat: iat + 60 }).valid);
+check('a removed login is signed out', !sessionLogin([], 'admin', { loginId: 'l1', iat }).valid);
+check('the customer account stands in only until a login exists', sessionLogin([], 'admin', { iat }).valid && !sessionLogin(logins, 'admin', { iat }).valid);
+check('a reset link belongs to one client', emailFromReset('d1', resetSubject('d1', 'A@c.com')) === 'a@c.com'
+  && emailFromReset('d2', resetSubject('d1', 'a@c.com')) === null && emailFromReset('d1', 'a@c.com') === null);
+check('a new client account is read-only until it has a licence',
   licenceState(newClientAccount({ email: 'n@c.com', name: 'N', company: 'C', passwordHash: 'x', now: new Date().toISOString() })).active === false);
 
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.label}${r.pass || !r.detail ? '' : `  -> ${r.detail}`}`);

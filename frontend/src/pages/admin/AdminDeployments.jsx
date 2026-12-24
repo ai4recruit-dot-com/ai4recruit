@@ -190,6 +190,7 @@ function emptyValues(d) {
     ownerEmail: d?.ownerEmail || '',
     brandName: d?.brand?.name || '',
     logoUrl: d?.brand?.logoUrl || '',
+    faviconUrl: d?.brand?.faviconUrl || '',
     primaryColor: d?.brand?.primaryColor || '',
     seoTitle: d?.seo?.title || '',
     seoDescription: d?.seo?.description || '',
@@ -204,7 +205,7 @@ function toPayload(v) {
     publicUrl: v.publicUrl.trim(),
     clientName: v.clientName.trim(),
     ownerEmail: v.ownerEmail,
-    brand: { name: v.brandName.trim() || null, logoUrl: v.logoUrl.trim() || null, primaryColor: v.primaryColor.trim() || null },
+    brand: { name: v.brandName.trim() || null, logoUrl: v.logoUrl.trim() || null, faviconUrl: v.faviconUrl.trim() || null, primaryColor: v.primaryColor.trim() || null },
     seo: { title: v.seoTitle.trim() || null, description: v.seoDescription.trim() || null },
     landing: { headline: v.headline.trim() || null, intro: v.intro.trim() || null },
     notes: v.notes.trim() || null,
@@ -257,6 +258,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
   const where = previewAddress(values.publicUrl);
   const colorValid = /^#[0-9a-f]{6}$/i.test(values.primaryColor.trim());
   const logoValid = /^https:\/\//i.test(values.logoUrl.trim());
+  const faviconValid = /^https:\/\//i.test(values.faviconUrl.trim());
 
   function submit(e) {
     e.preventDefault();
@@ -267,6 +269,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
     if (!values.ownerEmail && initial?.ownerEmail) next.ownerEmail = 'Pick the customer account.';
     if (values.primaryColor.trim() && !/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(values.primaryColor.trim())) next.primaryColor = 'A hex colour such as #1F3AE0.';
     if (values.logoUrl.trim() && !logoValid) next.logoUrl = 'Use an https:// image address.';
+    if (values.faviconUrl.trim() && !faviconValid) next.faviconUrl = 'Use an https:// image address.';
     setErrors(next);
     if (Object.keys(next).length) return;
     onSubmit(toPayload(values));
@@ -286,7 +289,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
         </Field>
       </FormSection>
 
-      <FormSection title="Customer account" description="New client? Leave this empty and create the admin's email and password on the next screen.">
+      <FormSection title="Customer account" description="New client? Leave this empty and create the logins on the next screen.">
         <Field label="Existing account" required={!!initial?.ownerEmail} error={errors.ownerEmail}>
           {(p) => <AccountPicker id={p.id} describedBy={p['aria-describedby']} value={values.ownerEmail} onChange={set('ownerEmail')} error={errors.ownerEmail} />}
         </Field>
@@ -319,6 +322,18 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
               {logoValid && (
                 <span className="grid h-10 w-28 flex-shrink-0 place-items-center rounded-lg border border-ink-100 bg-white px-2">
                   <img src={values.logoUrl.trim()} alt="" className="max-h-7 w-auto object-contain" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} onLoad={e => { e.currentTarget.style.visibility = 'visible'; }} />
+                </span>
+              )}
+            </div>
+          )}
+        </Field>
+        <Field label="Tab icon URL (favicon)" error={errors.faviconUrl} hint="A square https image, PNG, SVG or ICO, shown in the browser tab. Blank uses the logo, then the first letter of the name.">
+          {(p) => (
+            <div className="flex items-center gap-3">
+              <Input {...p} value={values.faviconUrl} onChange={set('faviconUrl')} placeholder="https://www.example.com/favicon.png" spellCheck={false} />
+              {faviconValid && (
+                <span className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-lg border border-ink-100 bg-white">
+                  <img src={values.faviconUrl.trim()} alt="" className="h-6 w-6 object-contain" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} onLoad={e => { e.currentTarget.style.visibility = 'visible'; }} />
                 </span>
               )}
             </div>
@@ -401,7 +416,7 @@ function CheckSteps({ check }) {
   );
 }
 
-/* ── The client admin's login ──────────────────────────────────────────── */
+/* ── The client's logins ───────────────────────────────────────────────── */
 
 /** 14 characters without look-alikes (0/O, 1/l/I), so it can be read out on a call. */
 function generatePassword() {
@@ -417,114 +432,190 @@ function generatePassword() {
   return out;
 }
 
-function AdminLoginCard({ d, onSaved }) {
+const PANELS = {
+  admin: { title: 'Admin panel', who: 'admin', path: '/admin/login', hint: 'Sees every student, assessment and support request.' },
+  recruiter: { title: 'Recruiter panel', who: 'recruiter', path: '/login', hint: 'Creates assessments, jobs, interviews and offers.' },
+};
+
+/** New login for a role, or a new password for an existing one (`login`). */
+function LoginForm({ d, role, login, onDone, onCancel }) {
   const toast = useToast();
-  const linked = d.ownerEmail && !d.owner?.missing ? d.ownerEmail : '';
-  const [open, setOpen] = useState(!linked);
-  const [form, setForm] = useState({ name: '', email: linked, password: '' });
+  const [form, setForm] = useState({ name: '', email: login?.email || '', password: '' });
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(null); // shown once, then gone with the page
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
-
-  const isReset = !!linked && form.email.trim().toLowerCase() === linked;
+  const { who } = PANELS[role];
 
   async function submit(e) {
     e.preventDefault();
     const next = {};
-    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = 'Enter the admin\'s email.';
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = `Enter the ${who}'s email.`;
     if (form.password.length < 8) next.password = 'At least 8 characters.';
     setErrors(next);
     if (Object.keys(next).length) return;
     setSaving(true);
     setError('');
+    const email = form.email.trim().toLowerCase();
     try {
-      const email = form.email.trim().toLowerCase();
-      const res = await deploymentsAPI.setLogin(d.id, {
-        email, password: form.password, ...(!isReset && form.name.trim() ? { name: form.name.trim() } : {}),
-      });
-      setSaved({ email, password: form.password });
-      setForm({ name: '', email, password: '' });
-      setOpen(false);
-      onSaved(res);
-      toast.success(res.created ? 'Admin login created.' : 'New password set.');
+      const res = login
+        ? await deploymentsAPI.setLoginPassword(d.id, login.id, form.password)
+        : await deploymentsAPI.addLogin(d.id, { role, email, password: form.password, ...(form.name.trim() ? { name: form.name.trim() } : {}) });
+      toast.success(login ? 'New password set.' : `The ${who} login was created.`);
+      onDone(res, { role, email, password: form.password });
     } catch (err) {
       const message = errorMessage(err, 'The login could not be saved.');
       setError(message);
       toast.error(message);
-    } finally {
       setSaving(false);
     }
   }
 
+  return (
+    <form onSubmit={submit} className="mt-3 space-y-4 rounded-lg border border-ink-100 bg-paper p-4" noValidate autoComplete="off">
+      {error && <Alert tone="error" title="Not saved">{error}</Alert>}
+      {login ? (
+        <p className="text-sm text-ink-600">
+          New password for <span className="break-all font-medium text-ink-900">{login.email}</span>. The old one stops working at once.
+        </p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Email" required error={errors.email}>
+            {(p) => <Input {...p} type="email" value={form.email} onChange={set('email')} placeholder={`${who}@example.com`} autoComplete="off" spellCheck={false} />}
+          </Field>
+          <Field label="Name">
+            {(p) => <Input {...p} value={form.name} onChange={set('name')} placeholder={d.clientName} maxLength={80} autoComplete="off" />}
+          </Field>
+        </div>
+      )}
+      <Field label="Password" required error={errors.password} hint="At least 8 characters.">
+        {(p) => (
+          <div className="flex items-center gap-2">
+            <Input {...p} value={form.password} onChange={set('password')} maxLength={200} autoComplete="off" spellCheck={false} className="font-mono" />
+            <Button type="button" variant="secondary" className="flex-shrink-0" onClick={() => setForm(f => ({ ...f, password: generatePassword() }))}>Generate</Button>
+          </div>
+        )}
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" loading={saving}>{login ? 'Set new password' : `Create ${who} login`}</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
+function RoleLogins({ d, role, logins, onChange }) {
+  const toast = useToast();
+  const panel = PANELS[role];
+  const [form, setForm] = useState(null); // 'new' or a login
+  const [saved, setSaved] = useState(null); // shown once, then gone with the page
+  const [removing, setRemoving] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const mine = logins.filter(l => l.role === role);
+  const start = (what) => { setSaved(null); setRemoving(null); setForm(what); };
+
+  async function remove(login) {
+    setBusy(true);
+    try {
+      onChange(await deploymentsAPI.removeLogin(d.id, login.id));
+      toast.success(`${login.email} can no longer sign in.`);
+      setRemoving(null);
+    } catch (err) {
+      toast.error(errorMessage(err, 'The login could not be removed.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const details = saved && [
-    `Admin panel: ${d.publicUrl}/admin/login`,
-    `Recruiter panel: ${d.publicUrl}/login`,
+    `${panel.title}: ${d.publicUrl}${panel.path}`,
     `Email: ${saved.email}`,
     `Password: ${saved.password}`,
   ].join('\n');
 
   return (
-    <div className="card">
+    <section className="border-t border-ink-100 pt-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-base font-semibold text-ink-900">Admin login for {d.clientName}</h3>
-          <p className="mt-1 text-sm text-ink-500">
-            {linked
-              ? <>They sign in with <span className="break-all font-medium text-ink-800">{linked}</span> in both the admin and the recruiter panel.</>
-              : 'Create the email and password their admin signs in with. It opens both the admin and the recruiter panel.'}
-          </p>
+          <h4 className="text-sm font-semibold text-ink-900">{panel.title}</h4>
+          <p className="mt-0.5 text-xs text-ink-500">{panel.hint}</p>
         </div>
-        {!open && (
-          <Button size="sm" variant="secondary" onClick={() => { setSaved(null); setError(''); setErrors({}); setForm({ name: '', email: linked, password: '' }); setOpen(true); }}>
-            Change login
+        {form !== 'new' && (
+          <Button size="sm" variant={mine.length ? 'secondary' : 'primary'} onClick={() => start('new')}>
+            <PlusIcon className="h-3.5 w-3.5" /> {mine.length ? `Add ${panel.who}` : `Create ${panel.who} login`}
           </Button>
         )}
       </div>
 
-      {saved && !open && (
-        <div className="mt-4 rounded-lg border border-pass-100 bg-pass-50 p-4">
+      {mine.length === 0 && form !== 'new' && (
+        <p className="mt-3 text-sm text-ink-500">
+          {d.ownerEmail && !d.owner?.missing
+            ? <>No login yet. Until you create one, the customer account <span className="break-all font-medium text-ink-800">{d.ownerEmail}</span> opens this panel.</>
+            : 'No login yet, so nobody can open this panel.'}
+        </p>
+      )}
+
+      {mine.length > 0 && (
+        <ul className="mt-3 divide-y divide-ink-100 rounded-lg border border-ink-100">
+          {mine.map(l => (
+            <li key={l.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="break-all text-sm font-medium text-ink-900">{l.email}</p>
+                <p className="text-xs text-ink-500">{l.name} · {l.lastLoginAt ? `last signed in ${when(l.lastLoginAt)}` : 'never signed in'}</p>
+              </div>
+              {removing === l.id ? (
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="danger" loading={busy} onClick={() => remove(l)}>Yes, remove</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(null)}>Keep</Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => start(l)}>New password</Button>
+                  <Button size="sm" variant="ghost" aria-label={`Remove ${l.email}`} onClick={() => { setForm(null); setRemoving(l.id); }}><TrashIcon className="h-3.5 w-3.5" /></Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {form && (
+        <LoginForm
+          key={form === 'new' ? 'new' : form.id}
+          d={d}
+          role={role}
+          login={form === 'new' ? null : form}
+          onCancel={() => setForm(null)}
+          onDone={(res, credentials) => { setForm(null); setSaved(credentials); onChange(res); }}
+        />
+      )}
+
+      {saved && (
+        <div className="mt-3 rounded-lg border border-pass-100 bg-pass-50 p-4">
           <p className="text-sm font-medium text-pass-700">Send these to {d.clientName}. The password is not shown again.</p>
           <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-ink-800">{details}</pre>
           <CopyButton text={details} label="Copy login details" className="mt-3" />
         </div>
       )}
+    </section>
+  );
+}
 
-      {open && (
-        <form onSubmit={submit} className="mt-5 space-y-4" noValidate autoComplete="off">
-          {error && <Alert tone="error" title="Not saved">{error}</Alert>}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Admin email" required error={errors.email}>
-              {(p) => <Input {...p} type="email" value={form.email} onChange={set('email')} placeholder="admin@example.com" autoComplete="off" spellCheck={false} />}
-            </Field>
-            {!isReset && (
-              <Field label="Admin name">
-                {(p) => <Input {...p} value={form.name} onChange={set('name')} placeholder={d.clientName} maxLength={80} autoComplete="off" />}
-              </Field>
-            )}
-          </div>
-          <Field label={isReset ? 'New password' : 'Password'} required error={errors.password} hint="At least 8 characters.">
-            {(p) => (
-              <div className="flex items-center gap-2">
-                <Input {...p} value={form.password} onChange={set('password')} maxLength={200} autoComplete="off" spellCheck={false} className="font-mono" />
-                <Button type="button" variant="secondary" className="flex-shrink-0" onClick={() => setForm(f => ({ ...f, password: generatePassword() }))}>Generate</Button>
-              </div>
-            )}
-          </Field>
-          <p className="text-xs text-ink-500">
-            {isReset
-              ? 'The old password stops working at once and anyone signed in with it is signed out, on our own site too.'
-              : linked
-                ? `This creates a new account and links it here. ${linked} will no longer open this client's panels.`
-                : 'This creates the customer account. Set its licence dates next: until then it is read-only.'}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" loading={saving}>{isReset ? 'Set new password' : 'Create login'}</Button>
-            {linked && <Button type="button" variant="ghost" disabled={saving} onClick={() => setOpen(false)}>Cancel</Button>}
-          </div>
-        </form>
-      )}
+function LoginsCard({ d, logins, clientDatabase, onChange }) {
+  return (
+    <div className="card">
+      <h3 className="text-base font-semibold text-ink-900">Logins for {d.clientName}</h3>
+      <p className="mt-1 text-sm text-ink-500">
+        Kept in the client database. They work only on {d.publicUrl}, not on our own site.
+      </p>
+      <div className="mt-5 space-y-5">
+        {!clientDatabase && <p className="text-sm text-ink-500">Connect the client database first. See step 1 of the checklist.</p>}
+        {clientDatabase && logins === undefined && <Skeleton className="h-24 w-full" />}
+        {clientDatabase && logins === false && <p className="text-sm text-fail-700">The logins could not be loaded. Reload the page to try again.</p>}
+        {clientDatabase && logins && Object.keys(PANELS).map(role => (
+          <RoleLogins key={role} d={d} role={role} logins={logins} onChange={onChange} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -588,6 +679,15 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
     return () => { cancelled = true; };
   }, [id, d?.ownerEmail]);
 
+  const [logins, setLogins] = useState(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    deploymentsAPI.logins(id)
+      .then(l => { if (!cancelled) setLogins(l); })
+      .catch(() => { if (!cancelled) setLogins(false); });
+    return () => { cancelled = true; };
+  }, [id]);
+
   const accept = useCallback((res) => {
     if (res?.deployment) {
       setD(res.deployment);
@@ -627,7 +727,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
     try {
       accept(await deploymentsAPI.update(d.id, { status: next }));
       toast.success(next === 'live'
-        ? `${d.publicUrl} is live.${hasLogin ? '' : ' Now create the admin login below.'}`
+        ? `${d.publicUrl} is live.${hasLogins ? '' : ' Now create the admin and recruiter logins below.'}`
         : next === 'paused' ? `${d.publicUrl} is paused.` : 'Moved back to draft.');
     } catch (err) {
       toast.error(errorMessage(err, 'The status could not be changed.'));
@@ -681,7 +781,8 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
   const steps = d.lastCheck?.details || [];
   const licence = d.owner?.licence;
   const licensed = licence?.kind === 'licensed' && licence.active;
-  const hasLogin = !!d.ownerEmail && !d.owner?.missing;
+  const hasAccount = !!d.ownerEmail && !d.owner?.missing;
+  const hasLogins = ['admin', 'recruiter'].every(role => (logins || []).some(l => l.role === role));
   const customerHref = `/admin/customers/${encodeURIComponent(d.ownerEmail)}`;
   const proxyWorks = steps.some(s => s.step === 'Is the AI4RECRUIT app' && s.ok);
   const previewHref = `${window.location.origin}${d.basePath === '/' ? '' : d.basePath}/?deployment=${encodeURIComponent(d.publicUrl)}`;
@@ -771,7 +872,12 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
-          <AdminLoginCard d={d} onSaved={accept} />
+          <LoginsCard
+            d={d}
+            logins={logins}
+            clientDatabase={!!setup?.clientDatabase}
+            onChange={(res) => { setLogins(res.logins); accept(res); }}
+          />
 
           {/* ── Their students ── */}
           <div className="card">
@@ -779,7 +885,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
             <p className="mt-1 text-sm text-ink-500">Counts from the client database. Names and answers stay in the client&apos;s own admin panel.</p>
             {stats === undefined && <Skeleton className="mt-4 h-16 w-full" />}
             {stats === false && <p className="mt-4 text-sm text-fail-700">The counts could not be loaded. Reload the page to try again.</p>}
-            {stats === null && <p className="mt-4 text-sm text-ink-500">{setup?.clientDatabase ? 'Counts appear once the admin login exists.' : 'The client database is not connected yet. See step 1 of the checklist.'}</p>}
+            {stats === null && <p className="mt-4 text-sm text-ink-500">{setup?.clientDatabase ? 'Counts appear once the first login exists.' : 'The client database is not connected yet. See step 1 of the checklist.'}</p>}
             {stats && (
               <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {[
@@ -864,6 +970,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                   ['Brand name', d.brand?.name || d.clientName],
                   ['Primary colour', d.brand?.primaryColor || 'Default'],
                   ['Logo', d.brand?.logoUrl || 'Client name in type'],
+                  ['Tab icon', d.brand?.faviconUrl || (d.brand?.logoUrl ? 'Same as the logo' : 'First letter of the name')],
                   ['SEO title', d.seo?.title || `${d.sectionName || sectionName(d.basePath)} | ${d.brand?.name || d.clientName}`],
                   ['SEO description', d.seo?.description || 'Default'],
                   ['Headline', d.landing?.headline || 'Default'],
@@ -897,13 +1004,13 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                     : 'On Render, open the API service, then Environment. Add CLIENT_DATABASE_URL and CLIENT_DIRECT_URL, and save to redeploy. Needed once, for all clients.'}
                 </p>
               </ChecklistItem>
-              <ChecklistItem n={2} done={hasLogin} title="Create the admin login">
-                <p>{hasLogin ? `They sign in as ${d.ownerEmail}.` : 'Set their email and password under Admin login on this page.'}</p>
+              <ChecklistItem n={2} done={hasLogins} title="Create the admin and recruiter logins">
+                <p>{hasLogins ? 'Both panels have their own login.' : 'Under Logins on this page, one for each panel.'}</p>
               </ChecklistItem>
               <ChecklistItem n={3} done={licensed} title="Set the licence dates">
                 <p>
-                  {!hasLogin
-                    ? 'After the login exists, set its dates on the customer page.'
+                  {!hasAccount
+                    ? 'After the first login exists, set its dates on the customer page.'
                     : licensed
                     ? `Licensed until ${when(licence.endsAt)}. After that the account is read-only until you renew it.`
                     : licence?.kind === 'legacy'
@@ -912,7 +1019,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                         ? `On trial until ${when(licence.endsAt)}, then read-only.`
                         : 'This account is read-only until you set or renew its licence.'}
                 </p>
-                {hasLogin && <p><Link to={customerHref} className="font-medium text-cobalt-700 hover:underline">{licensed ? 'Open the customer' : 'Set the licence'}</Link></p>}
+                {hasAccount && <p><Link to={customerHref} className="font-medium text-cobalt-700 hover:underline">{licensed ? 'Open the customer' : 'Set the licence'}</Link></p>}
               </ChecklistItem>
               <ChecklistItem n={4} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
                 <p>{hosting ? `Their site runs on ${SNIPPET_TABS.find(t => t.value === hosting)?.label || hosting}, so that tab is open under Setup. ` : ''}Send the snippet for their edge and the notes. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
@@ -928,7 +1035,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 <CopyLine value={`${d.publicUrl}/admin/login`} />
                 <p>Recruiter panel:</p>
                 <CopyLine value={`${d.publicUrl}/login`} />
-                <p>{hasLogin ? `Both use ${d.ownerEmail} and its password.` : 'Both use the login you create in step 2.'}</p>
+                <p>Each panel uses its own login from step 2.</p>
               </ChecklistItem>
               <ChecklistItem n={8} done={false} title="They submit the sitemap to Google">
                 <p>In their Search Console, submit:</p>
@@ -1115,7 +1222,7 @@ export default function AdminDeployments() {
                         <span className="block truncate font-mono text-xs text-ink-700" title={d.publicUrl}>{d.publicUrl}</span>
                       </td>
                       <td className="max-w-[220px] px-5 py-3.5">
-                        <span className="block truncate text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail || 'No admin login yet'}</span>
+                        <span className="block truncate text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail || 'No account yet'}</span>
                         <span className="block truncate text-xs text-ink-400">{d.ownerEmail}</span>
                       </td>
                       <td className="px-5 py-3.5"><StatusBadge status={d.status} /></td>

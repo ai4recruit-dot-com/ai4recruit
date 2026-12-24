@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authAPI, errorMessage } from '../../api.js';
 import { saveAuth, isLoggedIn } from '../../lib/auth.js';
 import { brand } from '../../config/brand.js';
+import { isDeploymentMode } from '../../lib/deployment.js';
 import { useSeo } from '../../lib/seo.js';
 import { useToast } from '../../lib/toast.jsx';
 import SupportWidget from '../../components/support/SupportWidget.jsx';
@@ -57,7 +58,7 @@ export default function Login() {
     <AuthLayout
       title="Welcome back"
       subtitle="Sign in to your assessments, candidate pipeline and interviews."
-      footer={(
+      footer={isDeploymentMode() ? 'Your login is created for you. Ask your administrator if you do not have one.' : (
         <>
           New to {brand.name}?{' '}
           <Link to="/signup" className="font-semibold text-cobalt-700 hover:underline">Create an account</Link>

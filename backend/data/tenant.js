@@ -33,7 +33,7 @@ export const siteUrl = () => (currentDeployment()?.publicUrl || primaryFrontendU
 
 // Everything not listed is platform data and stays in v1, so a key added later
 // without a thought never lands in the client database by accident.
-const HIRING_KEY = /^(assessments_index$|(assessment|assessments|assessment-draft|answer-image|interview|interviews|room|offer|offers|opening|openings|otp|verified):)/;
+const HIRING_KEY = /^(assessments_index$|(assessment|assessments|assessment-draft|answer-image|interview|interviews|room|offer|offers|opening|openings|otp|verified|client-logins):)/;
 
 /** True when a key holds hiring data. A lock belongs with the key it guards. */
 export function isHiringKey(key) {

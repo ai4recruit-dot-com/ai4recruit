@@ -8,8 +8,8 @@
 //                       www.example.com/campus-recruit/admin. Their students and
 //                       assessments, and nothing about any other company.
 //
-// The client's admin signs in with the email and password of the account the
-// client domain is linked to. The token carries its own role, so it opens
+// The client's admin signs in with a login the super admin made for them, kept
+// in the client database (domain/deployments/clientLogins.js). The token carries its own role, so it opens
 // neither the super admin's endpoints nor the recruiter's, and every request
 // checks again that the domain still belongs to that account. The account is in
 // the main database, the students in the client one (data/tenant.js).
@@ -29,6 +29,7 @@ import { compareDummyPassword } from '../domain/identity/password.js';
 import { accountState } from '../domain/billing/billingCycle.js';
 import { companyLabel } from '../domain/billing/customer.js';
 import { getDeployment } from '../domain/deployments/deployments.js';
+import { checkLogin, readLogins, sessionLogin } from '../domain/deployments/clientLogins.js';
 import { runForDeployment } from '../data/tenant.js';
 import { hiringStats, loadHiring } from '../domain/clientAdmin/hiring.js';
 import { matchesStage, STAGES } from '../domain/clientAdmin/students.js';
@@ -37,11 +38,12 @@ const ROLE = 'client-admin';
 const router = Router();
 const loginLimiter = rateLimit({ name: 'client-admin-login', max: 8, windowSeconds: 15 * 60 });
 
-function adminView(user, deployment) {
+/** `user` is the client's customer account, `login` the person, if they have a login of their own. */
+function adminView(user, deployment, login) {
   const state = accountState(user);
   return {
-    email: user.email,
-    name: user.name,
+    email: (login || user).email,
+    name: (login || user).name,
     company: companyLabel(user),
     clientName: deployment.clientName,
     // Said as a plain fact with no dates: the licence is managed by the super admin.
@@ -59,8 +61,28 @@ router.post('/login', loginLimiter, asyncRoute(async (req, res) => {
   const password = requireString(req.body?.password, 'Password', { max: 200 });
   const deploymentId = requireString(req.body?.deploymentId, 'Client domain', { max: 80 });
 
-  const [user, deployment] = await Promise.all([store.getUser(email), getDeployment(deploymentId)]);
+  const deployment = await getDeployment(deploymentId);
   const refused = () => res.status(401).json({ error: 'That email and password combination is not correct.' });
+
+  const open = (user, login) => res.json({
+    token: jwt.sign(
+      { sub: user.email, email: user.email, name: (login || user).name, role: ROLE, deploymentId: deployment.id, ...(login ? { loginId: login.id } : {}) },
+      env.jwtSecret,
+      { expiresIn: env.adminSessionTtl },
+    ),
+    admin: adminView(user, deployment, login),
+  });
+
+  if (deployment) {
+    const { ownLogins, login } = await checkLogin(deployment, 'admin', email, password);
+    if (ownLogins) {
+      const owner = login && await store.getUser(deployment.ownerEmail);
+      return owner ? open(owner, login) : refused();
+    }
+  }
+
+  // No admin login has been made yet: the linked customer account opens it.
+  const user = await store.getUser(email);
 
   // One answer for a wrong password, an unknown account and an account that
   // belongs to another client, so none of them can be told apart.
@@ -71,12 +93,7 @@ router.post('/login', loginLimiter, asyncRoute(async (req, res) => {
   const ok = await bcrypt.compare(password, user.passwordHash);
   if (!ok || !deployment || norm(deployment.ownerEmail) !== email) return refused();
 
-  const token = jwt.sign(
-    { sub: email, email, name: user.name, role: ROLE, deploymentId: deployment.id },
-    env.jwtSecret,
-    { expiresIn: env.adminSessionTtl },
-  );
-  res.json({ token, admin: adminView(user, deployment) });
+  return open(user, null);
 }));
 
 /** Verifies the session and loads the account and client domain it is for. */
@@ -96,13 +113,15 @@ const requireClientAdmin = asyncRoute(async (req, res, next) => {
   }
 
   const [user, deployment] = await Promise.all([store.getUser(payload.email), getDeployment(payload.deploymentId)]);
-  const changedAt = user?.passwordChangedAt ? new Date(user.passwordChangedAt).getTime() : 0;
-  const valid = user && deployment
+  const session = deployment ? sessionLogin(await readLogins(deployment), 'admin', payload) : { valid: false };
+  // A customer account's own password change ends its own sessions, not its logins'.
+  const changedAt = !payload.loginId && user?.passwordChangedAt ? new Date(user.passwordChangedAt).getTime() : 0;
+  const valid = user && session.valid
     && norm(deployment.ownerEmail) === norm(payload.email)
     && (payload.iat + 1) * 1000 > changedAt;
   if (!valid) return res.status(401).json({ error: 'This admin session has ended. Sign in again.', code: 'SESSION_ENDED' });
 
-  req.client = { user, deployment, email: norm(user.email) };
+  req.client = { user, deployment, login: session.login, email: norm(user.email) };
   // The token says which client this is, whatever the request's header said.
   runForDeployment(deployment, () => next());
 });
@@ -112,7 +131,7 @@ router.use(requireClientAdmin);
 /* ── Data ─────────────────────────────────────────────────────────────── */
 
 router.get('/me', (req, res) => {
-  res.json({ admin: adminView(req.client.user, req.client.deployment) });
+  res.json({ admin: adminView(req.client.user, req.client.deployment, req.client.login) });
 });
 
 router.get('/stats', asyncRoute(async (req, res) => {

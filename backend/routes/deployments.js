@@ -25,7 +25,9 @@ import {
   upstreamOrigin, apiOrigin, STATUSES,
 } from '../domain/deployments/deployments.js';
 import { findBestMatch, normaliseOrigin } from '../domain/deployments/url.js';
-import { setClientLogin } from '../domain/deployments/adminAccount.js';
+import {
+  LOGIN_ROLES, listLogins, createLogin, setPassword, removeLogin, removeAllLogins,
+} from '../domain/deployments/clientLogins.js';
 import { runConnectionCheck } from '../domain/deployments/check.js';
 
 /* ── Admin ────────────────────────────────────────────────────────────── */
@@ -78,26 +80,48 @@ router.patch('/:id', asyncRoute(async (req, res) => {
   res.json({ deployment: await withOwner(updated), setup: setupInfo() });
 }));
 
-/**
- * The email and password this client's admin signs in with. Creates the
- * account, or sets a new password on the one already linked.
- * Body: { email, password, name? }. The password is never sent back or logged.
- */
-router.put('/:id/login', asyncRoute(async (req, res) => {
-  const email = requireEmail(req.body?.email);
-  const password = requireString(req.body?.password, 'Password', { min: 8, max: 200 });
-  const name = req.body?.name ? requireString(req.body.name, 'Name', { min: 2, max: 80 }) : null;
+/* The logins for the client's own panels, in the client database. A password is
+   never sent back or logged. */
+const withDeployment = (handler) => asyncRoute(async (req, res) => {
   const d = await getDeployment(String(req.params.id));
   if (!d) return res.status(404).json({ error: 'No client domain with that id.' });
-  const { deployment, created } = await setClientLogin(d, { email, password, name }, { by: req.admin?.email });
-  if (!deployment) return res.status(404).json({ error: 'No client domain with that id.' });
-  console.log(`[deployments] ${req.admin?.email} ${created ? 'created the login' : 'set a new password'} for ${d.publicUrl}`);
-  res.json({ created, deployment: await withOwner(deployment), setup: setupInfo() });
+  return handler(req, res, d);
+});
+const readPassword = (req) => requireString(req.body?.password, 'Password', { min: 8, max: 200 });
+
+router.get('/:id/logins', withDeployment(async (req, res, d) => {
+  res.json({ logins: await listLogins(d) });
+}));
+
+/** Body: { role: 'admin' | 'recruiter', email, password, name? } */
+router.post('/:id/logins', withDeployment(async (req, res, d) => {
+  const role = req.body?.role;
+  if (!LOGIN_ROLES.includes(role)) throw badRequest(`role must be one of: ${LOGIN_ROLES.join(', ')}`);
+  const email = requireEmail(req.body?.email);
+  const name = req.body?.name ? requireString(req.body.name, 'Name', { min: 2, max: 80 }) : null;
+  const { deployment, login } = await createLogin(d, { role, email, name, password: readPassword(req) }, { by: req.admin?.email });
+  console.log(`[deployments] ${req.admin?.email} created a ${role} login for ${d.publicUrl}`);
+  res.status(201).json({ login, logins: await listLogins(d), deployment: await withOwner(deployment), setup: setupInfo() });
+}));
+
+/** Body: { password } */
+router.put('/:id/logins/:loginId', withDeployment(async (req, res, d) => {
+  const [login] = await setPassword(d, l => l.id === req.params.loginId, readPassword(req));
+  if (!login) return res.status(404).json({ error: 'That login no longer exists.' });
+  console.log(`[deployments] ${req.admin?.email} set a new ${login.role} password for ${d.publicUrl}`);
+  return res.json({ logins: await listLogins(d) });
+}));
+
+router.delete('/:id/logins/:loginId', withDeployment(async (req, res, d) => {
+  if (!(await removeLogin(d, req.params.loginId))) return res.status(404).json({ error: 'That login no longer exists.' });
+  console.log(`[deployments] ${req.admin?.email} removed a login from ${d.publicUrl}`);
+  return res.json({ logins: await listLogins(d) });
 }));
 
 router.delete('/:id', asyncRoute(async (req, res) => {
   const removed = await deleteDeployment(String(req.params.id));
   if (!removed) return res.status(404).json({ error: 'No client domain with that id.' });
+  await removeAllLogins(removed).catch(err => console.error('[deployments] logins not removed:', err.message));
   console.log(`[deployments] ${req.admin?.email} deleted ${removed.publicUrl}`);
   res.json({ deleted: true, id: removed.id });
 }));

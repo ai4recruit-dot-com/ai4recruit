@@ -51,6 +51,12 @@ export default function ResetPassword() {
     setLoading(true);
     try {
       const data = await authAPI.resetPassword(token, form.newPassword);
+      // A client's admin login has no recruiter session: it signs in again.
+      if (data.signInAt) {
+        toast.success('Password changed. Sign in with it.');
+        navigate(data.signInAt, { replace: true });
+        return;
+      }
       // The endpoint signs the user in on success, so store the token and land
       // them straight on the dashboard.
       saveAuth(data.token, data.user);
