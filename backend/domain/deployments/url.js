@@ -87,32 +87,54 @@ export function normalisePublicUrl(input, { extraOwnHosts = [] } = {}) {
   }
 
   const hostname = url.hostname.toLowerCase();
-  if (hostname.startsWith('[') || IPV4.test(hostname)) {
-    throw new DeploymentUrlError('Use the client\'s domain name, not an IP address.');
+
+  if (
+    hostname.startsWith('[') ||
+    IPV4.test(hostname) ||
+    !hostname.includes('.')
+  ) {
+    throw new DeploymentUrlError(
+      'Enter a valid public domain name, not an IP address.'
+    );
   }
-  if (!hostname.includes('.')) {
-    throw new DeploymentUrlError('Use the client\'s full domain name, e.g. www.example.com.');
-  }
-  if (isOwnHost(hostname, extraOwnHosts)) {
-    throw new DeploymentUrlError('That is one of our own addresses. Enter the client\'s address, e.g. https://www.example.com/campus-recruit');
-  }
+
+  // Allow all hosting providers and custom domains.
+  // No Vercel, Render, Netlify or own-host restrictions.
 
   const segments = url.pathname.split('/').filter(Boolean);
+
   for (const segment of segments) {
     if (!SEGMENT.test(segment) || segment === '.' || segment === '..') {
-      throw new DeploymentUrlError('The path can only contain letters, numbers, dots, dashes and underscores, e.g. /campus-recruit');
+      throw new DeploymentUrlError(
+        'Path can only contain letters, numbers, dots, dashes and underscores.'
+      );
     }
   }
-  if (segments.length && RESERVED_SEGMENTS.has(segments[0].toLowerCase())) {
-    throw new DeploymentUrlError(`The path cannot start with /${segments[0]} - that is already used by the app itself. Pick another, e.g. /campus-recruit`);
-  }
-  if (segments.length > 4) {
-    throw new DeploymentUrlError('Keep the path to four parts or fewer, e.g. /careers/campus-recruit');
+
+  if (
+    segments.length &&
+    RESERVED_SEGMENTS.has(segments[0].toLowerCase())
+  ) {
+    throw new DeploymentUrlError(
+      `The path cannot start with /${segments[0]}. Pick another path.`
+    );
   }
 
-  const basePath = segments.length ? `/${segments.join('/')}` : '/';
+  if (segments.length > 4) {
+    throw new DeploymentUrlError(
+      'Keep the path to four parts or fewer.'
+    );
+  }
+
+  const basePath = segments.length
+    ? `/${segments.join('/')}`
+    : '/';
+
   const origin = url.origin.toLowerCase();
-  const publicUrl = basePath === '/' ? origin : `${origin}${basePath}`;
+
+  const publicUrl =
+    basePath === '/' ? origin : `${origin}${basePath}`;
+
   return { publicUrl, origin, basePath, hostname };
 }
 
