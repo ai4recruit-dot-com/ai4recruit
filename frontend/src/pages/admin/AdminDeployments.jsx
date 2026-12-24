@@ -622,6 +622,96 @@ function LoginsCard({ d, logins, clientDatabase, onChange }) {
 
 /* ── Detail ────────────────────────────────────────────────────────────── */
 
+/** The client's own copy of the site, for a company that asks to run it itself. */
+function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState('');
+  const ready = signing && licensed;
+
+  async function download(kind, call) {
+    setBusy(kind);
+    try {
+      toast.success(`${await call(d.id)} downloaded.`);
+      onDownloaded();
+    } catch (err) {
+      toast.error(errorMessage(err, 'The download did not work. Try again.'));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const last = (entry) => (entry ? `${when(entry.at)} by ${entry.by}` : 'Never');
+  return (
+    <div className="card">
+      <h3 className="text-base font-semibold text-ink-900">Code for {d.clientName}</h3>
+      <p className="mt-1 text-sm text-ink-500 text-pretty">
+        Their own copy of the site as a ZIP, with their brand, a step-by-step README, a licence key and its token. They run it on
+        their own server, with an empty database.
+      </p>
+
+      {!licensed && (
+        <Alert tone="warn" title="Set the licence dates first" className="mt-4">
+          The ZIP carries a licence key with those dates.{' '}
+          {d.owner?.email && !d.owner.missing
+            ? <Link to={customerHref} className="font-medium underline">Set the licence</Link>
+            : 'Create a login on this page, then set the dates on the customer page.'}
+        </Alert>
+      )}
+      {licensed && !signing && (
+        <Alert tone="warn" title="LICENCE_SIGNING_KEY is missing" className="mt-4">
+          On Render, open the API service, then Environment. Add LICENCE_SIGNING_KEY with the value from backend/.env, and save.
+        </Alert>
+      )}
+
+      <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+        <div>
+          <p className="font-medium text-ink-800">In the ZIP</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-ink-600">
+            <li>Careers page, student tests, interviews and offers</li>
+            <li>Recruiter panel, and an admin panel with a Team page</li>
+            <li>README, licence text and .env.example files</li>
+          </ul>
+        </div>
+        <div>
+          <p className="font-medium text-ink-800">Not in the ZIP</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-ink-600">
+            <li>Super admin, customers and client domains</li>
+            <li>Our .env, keys and databases</li>
+            <li>Students and results collected so far</li>
+          </ul>
+        </div>
+      </div>
+
+      <dl className="mt-4 grid gap-3 border-t border-ink-100 pt-4 text-sm sm:grid-cols-3">
+        {[
+          ['Licence ends', licensed ? when(licence.endsAt) : 'Not set'],
+          ['Code last downloaded', last(d.codeDownload)],
+          ['Key last downloaded', last(d.licenceKeyDownload)],
+        ].map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-xs text-ink-400">{k}</dt>
+            <dd className="mt-0.5 break-words text-ink-800">{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button loading={busy === 'code'} disabled={!ready || !!busy} onClick={() => download('code', deploymentsAPI.downloadCode)}>
+          Download code (ZIP)
+        </Button>
+        <Button variant="secondary" loading={busy === 'key'} disabled={!ready || !!busy} onClick={() => download('key', deploymentsAPI.downloadLicenceKey)}>
+          Download licence key
+        </Button>
+      </div>
+      <p className="mt-3 text-xs text-ink-500 text-pretty">
+        After the end date their copy is read-only until they put in a new licence. To renew, extend the licence, download the
+        licence key and send the file. They paste both lines into their .env and restart; no new ZIP is needed.
+        Someone who has the code can take the licence check out, so have a signed agreement before you send it.
+      </p>
+    </div>
+  );
+}
+
 function ChecklistItem({ n, done, title, children }) {
   return (
     <li className="flex gap-3">
@@ -990,6 +1080,15 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
               </dl>
             )}
           </div>
+
+          <CodeCard
+            d={d}
+            signing={!!setup?.licenceSigning}
+            licensed={licensed}
+            licence={licence}
+            customerHref={customerHref}
+            onDownloaded={load}
+          />
         </div>
 
         {/* ── Aside ── */}

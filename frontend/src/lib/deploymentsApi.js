@@ -7,6 +7,26 @@ import api, { adminConfig } from '../api.js';
 const base = '/admin/deployments';
 const one = (id) => `${base}/${encodeURIComponent(id)}`;
 
+/** Saves a file the API answers with. An error arrives as a file too, so it is read back first. */
+async function save(path, fallbackName) {
+  try {
+    const res = await api.post(path, {}, adminConfig({ responseType: 'blob', timeout: 60_000 }));
+    const name = /filename="([^"]+)"/.exec(res.headers['content-disposition'] || '')?.[1] || fallbackName;
+    const url = URL.createObjectURL(res.data);
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return name;
+  } catch (err) {
+    if (err.response?.data instanceof Blob) {
+      try { err.response.data = JSON.parse(await err.response.data.text()); } catch { err.response.data = null; }
+    }
+    throw err;
+  }
+}
+
 export const deploymentsAPI = {
   /** { data: [deployment], setup: { upstream, apiOrigin, statuses } } */
   list: () => api.get(base, adminConfig()).then(r => r.data),
@@ -22,6 +42,9 @@ export const deploymentsAPI = {
   addLogin: (id, data) => api.post(`${one(id)}/logins`, data, adminConfig()).then(r => r.data),
   setLoginPassword: (id, loginId, password) => api.put(`${one(id)}/logins/${loginId}`, { password }, adminConfig()).then(r => r.data),
   removeLogin: (id, loginId) => api.delete(`${one(id)}/logins/${loginId}`, adminConfig()).then(r => r.data),
+  /** This client's own copy of the site, as a ZIP. */
+  downloadCode: (id) => save(`${one(id)}/code`, 'client-code.zip'),
+  downloadLicenceKey: (id) => save(`${one(id)}/licence-key`, 'licence-key.txt'),
   remove: (id) => api.delete(one(id), adminConfig()).then(r => r.data),
   /** Fetches the client's address from the server; allows for slow sites. */
   check: (id) => api.post(`${one(id)}/check`, {}, adminConfig({ timeout: 60_000 })).then(r => r.data),

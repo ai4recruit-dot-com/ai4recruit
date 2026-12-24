@@ -374,11 +374,16 @@ export async function updateDeployment(id, body = {}, { by } = {}) {
 }
 
 /** Stores the result of a connection check without touching anything else. */
-export async function recordCheck(id, lastCheck) {
+export const recordCheck = (id, lastCheck) => record(id, { lastCheck });
+
+/** Notes who last downloaded this client's code or licence key, and when. */
+export const recordDownload = (id, kind, by) => record(id, { [kind]: { at: new Date().toISOString(), by } });
+
+async function record(id, fields) {
   const updated = await withDeploymentLock(id, async () => {
     const current = await getDeployment(id);
     if (!current) return null;
-    const next = { ...current, lastCheck };
+    const next = { ...current, ...fields };
     await redis.set(docKey(id), next);
     return next;
   });

@@ -21,7 +21,7 @@ import { hiringStats } from '../domain/clientAdmin/hiring.js';
 import { store } from '../data/store.js';
 import {
   listDeployments, getDeployment, getDeploymentBySlug, createDeployment, updateDeployment,
-  deleteDeployment, recordCheck, findLiveDeployment, publicView, adminView,
+  deleteDeployment, recordCheck, recordDownload, findLiveDeployment, publicView, adminView,
   upstreamOrigin, apiOrigin, STATUSES,
 } from '../domain/deployments/deployments.js';
 import { findBestMatch, normaliseOrigin } from '../domain/deployments/url.js';
@@ -29,6 +29,8 @@ import {
   LOGIN_ROLES, listLogins, createLogin, setPassword, removeLogin, removeAllLogins,
 } from '../domain/deployments/clientLogins.js';
 import { runConnectionCheck } from '../domain/deployments/check.js';
+import { buildClientPackage, folderName } from '../domain/clientEdition/package.js';
+import { licencePeriod, issueLicence, signingConfigured } from '../domain/clientEdition/licenceKey.js';
 
 /* ── Admin ────────────────────────────────────────────────────────────── */
 
@@ -39,6 +41,7 @@ router.use(requireAdmin);
 function setupInfo() {
   return {
     upstream: upstreamOrigin(), apiOrigin: apiOrigin(), statuses: STATUSES, clientDatabase: !!env.clientDatabaseUrl,
+    licenceSigning: signingConfigured(),
   };
 }
 
@@ -116,6 +119,29 @@ router.delete('/:id/logins/:loginId', withDeployment(async (req, res, d) => {
   if (!(await removeLogin(d, req.params.loginId))) return res.status(404).json({ error: 'That login no longer exists.' });
   console.log(`[deployments] ${req.admin?.email} removed a login from ${d.publicUrl}`);
   return res.json({ logins: await listLogins(d) });
+}));
+
+/* The client's own copy of the site. Both need a licence that is running. */
+function sendDownload(res, filename, type, body) {
+  res.setHeader('Content-Type', type);
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(body);
+}
+
+router.post('/:id/code', withDeployment(async (req, res, d) => {
+  const { filename, zip } = await buildClientPackage(d, await store.getUser(d.ownerEmail));
+  await recordDownload(d.id, 'codeDownload', req.admin?.email);
+  console.log(`[deployments] ${req.admin?.email} downloaded the code for ${d.clientName}`);
+  sendDownload(res, filename, 'application/zip', zip);
+}));
+
+router.post('/:id/licence-key', withDeployment(async (req, res, d) => {
+  const period = licencePeriod(await store.getUser(d.ownerEmail));
+  const { key, token } = issueLicence({ company: d.clientName, ...period });
+  await recordDownload(d.id, 'licenceKeyDownload', req.admin?.email);
+  console.log(`[deployments] ${req.admin?.email} downloaded a licence key for ${d.clientName}`);
+  sendDownload(res, `${folderName(d.clientName)}-licence-key.txt`, 'text/plain; charset=utf-8', `LICENCE_KEY=${key}\nLICENCE_TOKEN=${token}\n`);
 }));
 
 router.delete('/:id', asyncRoute(async (req, res) => {
