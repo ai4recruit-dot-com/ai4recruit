@@ -207,7 +207,7 @@ export function adminView(d, owner) {
     sitemapUrl: `${d.publicUrl}/sitemap.xml`,
     owner: owner
       ? { email: owner.email, name: owner.name || null, company: owner.companyName || owner.company || null, licence: ownerLicence(owner) }
-      : { email: d.ownerEmail, name: null, company: null, missing: true },
+      : { email: d.ownerEmail, name: null, company: null, missing: !!d.ownerEmail },
   };
 }
 
@@ -263,7 +263,8 @@ export async function createDeployment(body = {}, { by } = {}) {
   const where = address(body.publicUrl);
   const clientName = text(body.clientName, 'Client name', LIMITS.clientName);
   if (!clientName || clientName.length < 2) throw badRequest('Enter the client\'s name, e.g. Example Ltd');
-  const ownerEmail = await ownerFrom(body.ownerEmail);
+  // May be left out: the super admin then creates the login on the next screen.
+  const ownerEmail = body.ownerEmail ? await ownerFrom(body.ownerEmail) : null;
 
   const status = body.status === undefined ? 'draft' : body.status;
   if (!STATUSES.includes(status)) throw badRequest(`Status must be one of: ${STATUSES.join(', ')}`);
@@ -346,7 +347,7 @@ export async function updateDeployment(id, body = {}, { by } = {}) {
       if (!clientName || clientName.length < 2) throw badRequest('Enter the client\'s name, e.g. Example Ltd');
       next.clientName = clientName;
     }
-    if (body.ownerEmail !== undefined) next.ownerEmail = await ownerFrom(body.ownerEmail);
+    if (body.ownerEmail !== undefined && (body.ownerEmail || current.ownerEmail)) next.ownerEmail = await ownerFrom(body.ownerEmail);
     if (body.status !== undefined) {
       if (!STATUSES.includes(body.status)) throw badRequest(`Status must be one of: ${STATUSES.join(', ')}`);
       if (body.status !== current.status) {

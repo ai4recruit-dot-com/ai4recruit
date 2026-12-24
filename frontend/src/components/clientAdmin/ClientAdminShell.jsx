@@ -10,6 +10,7 @@ import { getClientAdmin, signOutClientAdmin, verifyClientAdmin } from '../../lib
  * licences or client domains. Those belong to the super admin.
  */
 const PANEL = {
+  role: 'Admin',
   nav: [
     { to: '/admin', label: 'Overview', exact: true, Icon: ListIcon },
     { to: '/admin/students', label: 'Students', Icon: UsersIcon },

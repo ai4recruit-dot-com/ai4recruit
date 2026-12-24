@@ -134,6 +134,8 @@ export function licenceState(user, now = new Date()) {
       kind: 'no-trial', active: false, suspended: false, expired: true, reason: 'no-trial',
       startsAt: user.trialStartedAt, endsAt: user.trialStartedAt, daysRemaining: 0, hoursRemaining: 0,
       roleLimit: 0, licence: null,
+      // Made by the super admin for a client domain: no trial was ever asked for.
+      createdByAdmin: !!user.createdBy,
     };
   }
 
@@ -178,6 +180,9 @@ export function readOnlyMessage(state) {
       return `Your ${TRIAL_HOURS}-hour trial has ended, so this account is read-only. Everything you created is `
         + 'still here; contact us to license it.';
     case 'no-trial':
+      if (state.createdByAdmin) {
+        return 'This account has no licence yet, so it is read-only. Contact us to have it activated.';
+      }
       return 'A trial has already been used from this email, device or network, so this account needs a '
         + 'licence before it can create anything. Contact us to get started.';
     default:

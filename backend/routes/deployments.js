@@ -14,7 +14,7 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { requireAdmin } from '../middleware/auth.js';
-import { asyncRoute, badRequest } from '../shared/validate.js';
+import { asyncRoute, badRequest, requireEmail, requireString } from '../shared/validate.js';
 import { env } from '../config/env.js';
 import { runForDeployment } from '../data/tenant.js';
 import { hiringStats } from '../domain/clientAdmin/hiring.js';
@@ -25,6 +25,7 @@ import {
   upstreamOrigin, apiOrigin, STATUSES,
 } from '../domain/deployments/deployments.js';
 import { findBestMatch, normaliseOrigin } from '../domain/deployments/url.js';
+import { setClientLogin } from '../domain/deployments/adminAccount.js';
 import { runConnectionCheck } from '../domain/deployments/check.js';
 
 /* ── Admin ────────────────────────────────────────────────────────────── */
@@ -66,7 +67,7 @@ router.get('/:id', asyncRoute(async (req, res) => {
 router.get('/:id/stats', asyncRoute(async (req, res) => {
   const d = await getDeployment(String(req.params.id));
   if (!d) return res.status(404).json({ error: 'No client domain with that id.' });
-  if (!env.clientDatabaseUrl) return res.json({ stats: null });
+  if (!env.clientDatabaseUrl || !d.ownerEmail) return res.json({ stats: null });
   res.json({ stats: await runForDeployment(d, () => hiringStats(d.ownerEmail)) });
 }));
 
@@ -75,6 +76,23 @@ router.patch('/:id', asyncRoute(async (req, res) => {
   const updated = await updateDeployment(String(req.params.id), req.body, { by: req.admin?.email });
   if (!updated) return res.status(404).json({ error: 'No client domain with that id.' });
   res.json({ deployment: await withOwner(updated), setup: setupInfo() });
+}));
+
+/**
+ * The email and password this client's admin signs in with. Creates the
+ * account, or sets a new password on the one already linked.
+ * Body: { email, password, name? }. The password is never sent back or logged.
+ */
+router.put('/:id/login', asyncRoute(async (req, res) => {
+  const email = requireEmail(req.body?.email);
+  const password = requireString(req.body?.password, 'Password', { min: 8, max: 200 });
+  const name = req.body?.name ? requireString(req.body.name, 'Name', { min: 2, max: 80 }) : null;
+  const d = await getDeployment(String(req.params.id));
+  if (!d) return res.status(404).json({ error: 'No client domain with that id.' });
+  const { deployment, created } = await setClientLogin(d, { email, password, name }, { by: req.admin?.email });
+  if (!deployment) return res.status(404).json({ error: 'No client domain with that id.' });
+  console.log(`[deployments] ${req.admin?.email} ${created ? 'created the login' : 'set a new password'} for ${d.publicUrl}`);
+  res.json({ created, deployment: await withOwner(deployment), setup: setupInfo() });
 }));
 
 router.delete('/:id', asyncRoute(async (req, res) => {

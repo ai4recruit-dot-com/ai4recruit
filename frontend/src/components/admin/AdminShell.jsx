@@ -16,7 +16,7 @@ import { useSeo } from '../../lib/seo.js';
  * the theory that an operator with both apps open should be able to tell them
  * apart at a glance - which is true, but a dark rail was not the way to say it:
  * it made the panel look like a different product built by someone else. The
- * "ADMIN" badge beside the mark does that job, and now the two shells read as
+ * "SUPER ADMIN" badge beside the mark does that job, and now the two shells read as
  * one system.
  *
  * Below `lg` the rail becomes a drawer rather than a row of shrinking links.
@@ -67,6 +67,7 @@ function verifyAdminSession() {
 
 /** The super admin's panel. A client's own panel passes another; see ClientAdminShell. */
 const SUPER_ADMIN = {
+  role: 'Super admin',
   nav: NAV,
   getAdmin,
   verify: verifyAdminSession,
@@ -78,6 +79,7 @@ const SUPER_ADMIN = {
 };
 
 export default function AdminShell({ title, description, actions, children, panel = SUPER_ADMIN }) {
+  const { role } = panel;
   const location = useLocation();
   const navigate = useNavigate();
   // Always start in 'checking': with no stored session verifyAdminSession()
@@ -91,7 +93,7 @@ export default function AdminShell({ title, description, actions, children, pane
   // conditional. The panel reads every customer record, so nothing in it is
   // ever indexable - set once here rather than remembered on each new screen.
   useSeo({
-    title: title ? `${title} · Admin` : 'Admin',
+    title: title ? `${title} · ${role}` : role,
     description: `${brand.name} admin panel`,
     noindex: true,
   });
@@ -135,7 +137,9 @@ export default function AdminShell({ title, description, actions, children, pane
   const isActive = (item) =>
     item.exact ? location.pathname === item.to : location.pathname.startsWith(item.to);
 
-  const initials = (admin?.name || 'A')
+  // An account simply named "Admin" reads as the role it has in this panel.
+  const accountName = !admin?.name || /^admin$/i.test(admin.name.trim()) ? role : admin.name;
+  const initials = accountName
     .split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 
   const brandBlock = (
@@ -145,7 +149,7 @@ export default function AdminShell({ title, description, actions, children, pane
       <span className="min-w-0 leading-tight">
         <span className="block truncate font-display text-sm font-semibold text-ink-900">{brand.name}</span>
         <span className="block font-mono text-2xs font-semibold uppercase tracking-eyebrow text-cobalt-600">
-          Admin
+          {role}
         </span>
       </span>
     </Link>
@@ -169,7 +173,7 @@ export default function AdminShell({ title, description, actions, children, pane
           {initials}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-ink-900">{admin?.name || 'Admin'}</p>
+          <p className="truncate text-sm font-medium text-ink-900">{accountName}</p>
           <p className="truncate text-xs text-ink-400">{admin?.email}</p>
         </div>
       </div>

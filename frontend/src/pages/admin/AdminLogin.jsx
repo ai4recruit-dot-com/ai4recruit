@@ -21,7 +21,7 @@ export default function AdminLogin() {
 
   // The operator console's front door. Never indexable - the rest of the panel
   // gets this from AdminShell, but this screen sits outside it.
-  useSeo({ title: 'Admin sign in', description: `${brand.name} operator panel`, noindex: true });
+  useSeo({ title: 'Super admin sign in', description: `${brand.name} operator panel`, noindex: true });
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
@@ -56,7 +56,7 @@ export default function AdminLogin() {
           {/* The real AI4RECRUIT logo, as everywhere else. This screen was the
               last place still drawing its own letter in a coloured box. */}
           <LogoMark className="h-12 mx-auto mb-4" alt="" />
-          <h1 className="text-xl font-bold text-white">{brand.name} Admin</h1>
+          <h1 className="text-xl font-bold text-white">{brand.name} Super admin</h1>
           <p className="text-sm text-ink-400 mt-1">Internal customer console</p>
         </div>
 

@@ -16,6 +16,8 @@ export const deploymentsAPI = {
   stats: (id) => api.get(`${one(id)}/stats`, adminConfig()).then(r => r.data.stats),
   create: (data) => api.post(base, data, adminConfig()).then(r => r.data),
   update: (id, patch) => api.patch(one(id), patch, adminConfig()).then(r => r.data),
+  /** Creates the client admin's login, or sets a new password on it. { email, password, name? } */
+  setLogin: (id, data) => api.put(`${one(id)}/login`, data, adminConfig()).then(r => r.data),
   remove: (id) => api.delete(one(id), adminConfig()).then(r => r.data),
   /** Fetches the client's address from the server; allows for slow sites. */
   check: (id) => api.post(`${one(id)}/check`, {}, adminConfig({ timeout: 60_000 })).then(r => r.data),

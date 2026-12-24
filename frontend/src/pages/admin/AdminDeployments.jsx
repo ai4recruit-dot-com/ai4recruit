@@ -264,7 +264,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
     if (!values.publicUrl.trim()) next.publicUrl = 'Enter the address, e.g. https://www.example.com/campus-recruit';
     else if (where?.error) next.publicUrl = where.error;
     if (values.clientName.trim().length < 2) next.clientName = 'Enter the client\'s name.';
-    if (!values.ownerEmail) next.ownerEmail = 'Pick the customer account.';
+    if (!values.ownerEmail && initial?.ownerEmail) next.ownerEmail = 'Pick the customer account.';
     if (values.primaryColor.trim() && !/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(values.primaryColor.trim())) next.primaryColor = 'A hex colour such as #1F3AE0.';
     if (values.logoUrl.trim() && !logoValid) next.logoUrl = 'Use an https:// image address.';
     setErrors(next);
@@ -286,8 +286,8 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
         </Field>
       </FormSection>
 
-      <FormSection title="Customer account" description="The recruiter account that runs this client's hiring. It signs in to the recruiter and admin panels on the client's address.">
-        <Field label="Linked account" required error={errors.ownerEmail}>
+      <FormSection title="Customer account" description="New client? Leave this empty and create the admin's email and password on the next screen.">
+        <Field label="Existing account" required={!!initial?.ownerEmail} error={errors.ownerEmail}>
           {(p) => <AccountPicker id={p.id} describedBy={p['aria-describedby']} value={values.ownerEmail} onChange={set('ownerEmail')} error={errors.ownerEmail} />}
         </Field>
       </FormSection>
@@ -401,6 +401,134 @@ function CheckSteps({ check }) {
   );
 }
 
+/* ── The client admin's login ──────────────────────────────────────────── */
+
+/** 14 characters without look-alikes (0/O, 1/l/I), so it can be read out on a call. */
+function generatePassword() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  // Values past the last full multiple of the alphabet are skipped to keep every character equally likely.
+  const limit = 256 - (256 % chars.length);
+  let out = '';
+  while (out.length < 14) {
+    for (const n of crypto.getRandomValues(new Uint8Array(32))) {
+      if (n < limit && out.length < 14) out += chars[n % chars.length];
+    }
+  }
+  return out;
+}
+
+function AdminLoginCard({ d, onSaved }) {
+  const toast = useToast();
+  const linked = d.ownerEmail && !d.owner?.missing ? d.ownerEmail : '';
+  const [open, setOpen] = useState(!linked);
+  const [form, setForm] = useState({ name: '', email: linked, password: '' });
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(null); // shown once, then gone with the page
+  const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
+
+  const isReset = !!linked && form.email.trim().toLowerCase() === linked;
+
+  async function submit(e) {
+    e.preventDefault();
+    const next = {};
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = 'Enter the admin\'s email.';
+    if (form.password.length < 8) next.password = 'At least 8 characters.';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    setSaving(true);
+    setError('');
+    try {
+      const email = form.email.trim().toLowerCase();
+      const res = await deploymentsAPI.setLogin(d.id, {
+        email, password: form.password, ...(!isReset && form.name.trim() ? { name: form.name.trim() } : {}),
+      });
+      setSaved({ email, password: form.password });
+      setForm({ name: '', email, password: '' });
+      setOpen(false);
+      onSaved(res);
+      toast.success(res.created ? 'Admin login created.' : 'New password set.');
+    } catch (err) {
+      const message = errorMessage(err, 'The login could not be saved.');
+      setError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const details = saved && [
+    `Admin panel: ${d.publicUrl}/admin/login`,
+    `Recruiter panel: ${d.publicUrl}/login`,
+    `Email: ${saved.email}`,
+    `Password: ${saved.password}`,
+  ].join('\n');
+
+  return (
+    <div className="card">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-base font-semibold text-ink-900">Admin login for {d.clientName}</h3>
+          <p className="mt-1 text-sm text-ink-500">
+            {linked
+              ? <>They sign in with <span className="break-all font-medium text-ink-800">{linked}</span> in both the admin and the recruiter panel.</>
+              : 'Create the email and password their admin signs in with. It opens both the admin and the recruiter panel.'}
+          </p>
+        </div>
+        {!open && (
+          <Button size="sm" variant="secondary" onClick={() => { setSaved(null); setError(''); setErrors({}); setForm({ name: '', email: linked, password: '' }); setOpen(true); }}>
+            Change login
+          </Button>
+        )}
+      </div>
+
+      {saved && !open && (
+        <div className="mt-4 rounded-lg border border-pass-100 bg-pass-50 p-4">
+          <p className="text-sm font-medium text-pass-700">Send these to {d.clientName}. The password is not shown again.</p>
+          <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-ink-800">{details}</pre>
+          <CopyButton text={details} label="Copy login details" className="mt-3" />
+        </div>
+      )}
+
+      {open && (
+        <form onSubmit={submit} className="mt-5 space-y-4" noValidate autoComplete="off">
+          {error && <Alert tone="error" title="Not saved">{error}</Alert>}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Admin email" required error={errors.email}>
+              {(p) => <Input {...p} type="email" value={form.email} onChange={set('email')} placeholder="admin@example.com" autoComplete="off" spellCheck={false} />}
+            </Field>
+            {!isReset && (
+              <Field label="Admin name">
+                {(p) => <Input {...p} value={form.name} onChange={set('name')} placeholder={d.clientName} maxLength={80} autoComplete="off" />}
+              </Field>
+            )}
+          </div>
+          <Field label={isReset ? 'New password' : 'Password'} required error={errors.password} hint="At least 8 characters.">
+            {(p) => (
+              <div className="flex items-center gap-2">
+                <Input {...p} value={form.password} onChange={set('password')} maxLength={200} autoComplete="off" spellCheck={false} className="font-mono" />
+                <Button type="button" variant="secondary" className="flex-shrink-0" onClick={() => setForm(f => ({ ...f, password: generatePassword() }))}>Generate</Button>
+              </div>
+            )}
+          </Field>
+          <p className="text-xs text-ink-500">
+            {isReset
+              ? 'The old password stops working at once and anyone signed in with it is signed out, on our own site too.'
+              : linked
+                ? `This creates a new account and links it here. ${linked} will no longer open this client's panels.`
+                : 'This creates the customer account. Set its licence dates next: until then it is read-only.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" loading={saving}>{isReset ? 'Set new password' : 'Create login'}</Button>
+            {linked && <Button type="button" variant="ghost" disabled={saving} onClick={() => setOpen(false)}>Cancel</Button>}
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 /* ── Detail ────────────────────────────────────────────────────────────── */
 
 function ChecklistItem({ n, done, title, children }) {
@@ -458,7 +586,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
       .then(s => { if (!cancelled) setStats(s); })
       .catch(() => { if (!cancelled) setStats(false); });
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, d?.ownerEmail]);
 
   const accept = useCallback((res) => {
     if (res?.deployment) {
@@ -499,7 +627,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
     try {
       accept(await deploymentsAPI.update(d.id, { status: next }));
       toast.success(next === 'live'
-        ? `${d.publicUrl} is live.`
+        ? `${d.publicUrl} is live.${hasLogin ? '' : ' Now create the admin login below.'}`
         : next === 'paused' ? `${d.publicUrl} is paused.` : 'Moved back to draft.');
     } catch (err) {
       toast.error(errorMessage(err, 'The status could not be changed.'));
@@ -553,6 +681,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
   const steps = d.lastCheck?.details || [];
   const licence = d.owner?.licence;
   const licensed = licence?.kind === 'licensed' && licence.active;
+  const hasLogin = !!d.ownerEmail && !d.owner?.missing;
   const customerHref = `/admin/customers/${encodeURIComponent(d.ownerEmail)}`;
   const proxyWorks = steps.some(s => s.step === 'Is the AI4RECRUIT app' && s.ok);
   const previewHref = `${window.location.origin}${d.basePath === '/' ? '' : d.basePath}/?deployment=${encodeURIComponent(d.publicUrl)}`;
@@ -579,7 +708,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
               {d.publicUrl}
             </a>
             <p className="mt-2 text-xs text-ink-500">
-              Account <span className="font-medium text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail}</span>
+              Account <span className="font-medium text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail || 'not created yet'}</span>
               {d.owner?.company || d.owner?.name ? ` (${d.ownerEmail})` : ''}
               {d.owner?.missing && <span className="ml-1 text-fail-600">- this account no longer exists</span>}
               {' · '}added {when(d.createdAt)}{d.createdBy ? ` by ${d.createdBy}` : ''}
@@ -642,13 +771,15 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
+          <AdminLoginCard d={d} onSaved={accept} />
+
           {/* ── Their students ── */}
           <div className="card">
             <h3 className="text-base font-semibold text-ink-900">Students at {d.clientName}</h3>
             <p className="mt-1 text-sm text-ink-500">Counts from the client database. Names and answers stay in the client&apos;s own admin panel.</p>
             {stats === undefined && <Skeleton className="mt-4 h-16 w-full" />}
             {stats === false && <p className="mt-4 text-sm text-fail-700">The counts could not be loaded. Reload the page to try again.</p>}
-            {stats === null && <p className="mt-4 text-sm text-ink-500">The client database is not connected yet. See step 1 of the checklist.</p>}
+            {stats === null && <p className="mt-4 text-sm text-ink-500">{setup?.clientDatabase ? 'Counts appear once the admin login exists.' : 'The client database is not connected yet. See step 1 of the checklist.'}</p>}
             {stats && (
               <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {[
@@ -766,9 +897,14 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                     : 'On Render, open the API service, then Environment. Add CLIENT_DATABASE_URL and CLIENT_DIRECT_URL, and save to redeploy. Needed once, for all clients.'}
                 </p>
               </ChecklistItem>
-              <ChecklistItem n={2} done={licensed} title="Set the licence dates">
+              <ChecklistItem n={2} done={hasLogin} title="Create the admin login">
+                <p>{hasLogin ? `They sign in as ${d.ownerEmail}.` : 'Set their email and password under Admin login on this page.'}</p>
+              </ChecklistItem>
+              <ChecklistItem n={3} done={licensed} title="Set the licence dates">
                 <p>
-                  {licensed
+                  {!hasLogin
+                    ? 'After the login exists, set its dates on the customer page.'
+                    : licensed
                     ? `Licensed until ${when(licence.endsAt)}. After that the account is read-only until you renew it.`
                     : licence?.kind === 'legacy'
                       ? 'No licence is set, so this account never expires. Set the dates to have it turn read-only at the end.'
@@ -776,25 +912,25 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                         ? `On trial until ${when(licence.endsAt)}, then read-only.`
                         : 'This account is read-only until you set or renew its licence.'}
                 </p>
-                <p><Link to={customerHref} className="font-medium text-cobalt-700 hover:underline">{licensed ? 'Open the customer' : 'Set the licence'}</Link></p>
+                {hasLogin && <p><Link to={customerHref} className="font-medium text-cobalt-700 hover:underline">{licensed ? 'Open the customer' : 'Set the licence'}</Link></p>}
               </ChecklistItem>
-              <ChecklistItem n={3} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
+              <ChecklistItem n={4} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
                 <p>{hosting ? `Their site runs on ${SNIPPET_TABS.find(t => t.value === hosting)?.label || hosting}, so that tab is open under Setup. ` : ''}Send the snippet for their edge and the notes. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
               </ChecklistItem>
-              <ChecklistItem n={4} done={!!d.lastCheck?.ok} title="Check connection passes">
+              <ChecklistItem n={5} done={!!d.lastCheck?.ok} title="Check connection passes">
                 <p>Every required step green. A failed step lists how to fix it. Advice steps (camera, sitemap) are worth fixing before launch.</p>
               </ChecklistItem>
-              <ChecklistItem n={5} done={d.status === 'live'} title="Set the status to Live">
+              <ChecklistItem n={6} done={d.status === 'live'} title="Set the status to Live">
                 <p>The client&apos;s site then loads, and invitations sent from its recruiter panel link there.</p>
               </ChecklistItem>
-              <ChecklistItem n={6} done={false} title={`Hand over to ${d.clientName}`}>
+              <ChecklistItem n={7} done={false} title={`Hand over to ${d.clientName}`}>
                 <p>Admin panel, for their students and assessments:</p>
                 <CopyLine value={`${d.publicUrl}/admin/login`} />
                 <p>Recruiter panel:</p>
                 <CopyLine value={`${d.publicUrl}/login`} />
-                <p>Both use the linked account, {d.ownerEmail}, and its password.</p>
+                <p>{hasLogin ? `Both use ${d.ownerEmail} and its password.` : 'Both use the login you create in step 2.'}</p>
               </ChecklistItem>
-              <ChecklistItem n={7} done={false} title="They submit the sitemap to Google">
+              <ChecklistItem n={8} done={false} title="They submit the sitemap to Google">
                 <p>In their Search Console, submit:</p>
                 <CopyLine value={d.sitemapUrl || `${d.publicUrl}/sitemap.xml`} />
                 <p>and add this line to {d.origin}/robots.txt:</p>
@@ -979,7 +1115,7 @@ export default function AdminDeployments() {
                         <span className="block truncate font-mono text-xs text-ink-700" title={d.publicUrl}>{d.publicUrl}</span>
                       </td>
                       <td className="max-w-[220px] px-5 py-3.5">
-                        <span className="block truncate text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail}</span>
+                        <span className="block truncate text-ink-700">{d.owner?.company || d.owner?.name || d.ownerEmail || 'No admin login yet'}</span>
                         <span className="block truncate text-xs text-ink-400">{d.ownerEmail}</span>
                       </td>
                       <td className="px-5 py-3.5"><StatusBadge status={d.status} /></td>

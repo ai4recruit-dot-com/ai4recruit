@@ -12,6 +12,8 @@ import {
 } from '../data/tenant.js';
 import { buildStudents, assessmentRows, matchesStage } from '../domain/clientAdmin/students.js';
 import { runConnectionCheck, detectHosting } from '../domain/deployments/check.js';
+import { loginAction, newClientAccount } from '../domain/deployments/adminAccount.js';
+import { licenceState } from '../domain/licence/licence.js';
 import { allSnippets } from '../../frontend/src/lib/deploymentSnippets.js';
 
 const results = [];
@@ -91,6 +93,14 @@ const snippets = allSnippets({ ...deployment, slug: 'campus', clientName: 'C' },
 check('every snippet names the path and the upstream', Object.values(snippets).every(s => s.includes('/campus') && s.includes('up.example')),
   Object.entries(snippets).filter(([, s]) => !s.includes('up.example')).map(([k]) => k).join());
 check('the Vercel rule covers the closing slash', snippets.vercel.includes('"/campus/(.*)"') && !snippets.vercel.includes('"/campus/:path*"'));
+
+/* ── The login the super admin makes ─────────────────────────────────── */
+check('an unused email creates the login', loginAction({ email: 'n@c.com', ownerEmail: 'a@c.com', exists: false }) === 'create');
+check('the linked email gets a new password', loginAction({ email: 'A@c.com', ownerEmail: 'a@c.com', exists: true }) === 'reset');
+check('another customer is never touched', loginAction({ email: 'b@d.com', ownerEmail: 'a@c.com', exists: true }) === 'refuse'
+  && loginAction({ email: 'b@d.com', ownerEmail: null, exists: true }) === 'refuse');
+check('a new login is read-only until it has a licence',
+  licenceState(newClientAccount({ email: 'n@c.com', name: 'N', company: 'C', passwordHash: 'x', now: new Date().toISOString() })).active === false);
 
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.label}${r.pass || !r.detail ? '' : `  -> ${r.detail}`}`);
 const failed = results.filter(r => !r.pass).length;
