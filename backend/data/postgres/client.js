@@ -80,29 +80,38 @@ export function createPostgresRequester({ url, setupUrl, schema = 'app', max = 1
   // Tables and functions are created (or updated) once per process, before the
   // first command. An advisory lock keeps two servers starting together from
   // racing each other.
-  const ready = (async () => {
-    const setup = new pg.Client(poolConfig(setupUrl || url, { statement_timeout: 60_000, query_timeout: 90_000 }));
-    await setup.connect();
-    try {
-      await setup.query(`begin; select pg_advisory_xact_lock(hashtext('ai4recruit:schema:${schema}')); ${schemaSql(schema)} commit;`);
-    } finally {
-      await setup.end().catch(() => {});
-    }
-  })();
-  // Surfaces on the first command too; logged here so a bad URL is obvious at boot.
-  ready.catch((err) => console.error('[db] could not prepare the database:', err.message));
+  // A failed attempt is forgotten, so the next command tries again: one slow
+  // connection at boot must not break every command until a restart.
+  let preparing = null;
+  const prepare = () => {
+    preparing ??= (async () => {
+      const setup = new pg.Client(poolConfig(setupUrl || url, { statement_timeout: 60_000, query_timeout: 90_000 }));
+      await setup.connect();
+      try {
+        await setup.query(`begin; select pg_advisory_xact_lock(hashtext('ai4recruit:schema:${schema}')); ${schemaSql(schema)} commit;`);
+      } finally {
+        await setup.end().catch(() => {});
+      }
+    })().catch((err) => {
+      preparing = null;
+      console.error('[db] could not prepare the database:', err.message);
+      throw err;
+    });
+    return preparing;
+  };
+  prepare().catch(() => {});
 
   // Expired keys already read as missing; this only frees their space.
   const sweep = setInterval(() => {
-    ready.then(() => pool.query(`select ${schema}.purge_expired()`)).catch(() => {});
+    prepare().then(() => pool.query(`select ${schema}.purge_expired()`)).catch(() => {});
   }, 10 * 60 * 1000);
   sweep.unref?.();
 
   return {
     pool,
-    ready,
+    get ready() { return prepare(); },
     async request(req) {
-      await ready;
+      await prepare();
       const path = req.path || [];
       if (path[0] === 'pipeline' || path[0] === 'multi-exec') {
         const cmds = (req.body || []).map(cmd => cmd.map(text));

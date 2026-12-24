@@ -198,7 +198,8 @@ function ProviderCard({ p, onChange, saving }) {
       {/* Health */}
       <section className="grid gap-1 text-xs text-ink-500">
         <p>Last successful call: <span className="text-ink-700">{when(p.status?.lastOkAt)}</span></p>
-        {p.status?.lastError && (
+       {p.status?.lastError &&
+        Date.now() - new Date(p.status.lastErrorAt).getTime() < 24 * 60 * 60 * 1000 && (
           <p className="text-fail-600">
             Last error ({when(p.status.lastErrorAt)}): {p.status.lastError}
           </p>
