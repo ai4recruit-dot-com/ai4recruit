@@ -12,6 +12,8 @@ export const deploymentsAPI = {
   list: () => api.get(base, adminConfig()).then(r => r.data),
   /** { deployment, setup } */
   get: (id) => api.get(one(id), adminConfig()).then(r => r.data),
+  /** { stats } - counts of this client's students and assessments, null with no client database. */
+  stats: (id) => api.get(`${one(id)}/stats`, adminConfig()).then(r => r.data.stats),
   create: (data) => api.post(base, data, adminConfig()).then(r => r.data),
   update: (id, patch) => api.patch(one(id), patch, adminConfig()).then(r => r.data),
   remove: (id) => api.delete(one(id), adminConfig()).then(r => r.data),

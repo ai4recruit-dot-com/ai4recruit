@@ -97,8 +97,10 @@ export default {
       label: 'Vercel (if example.com itself runs on Vercel) - vercel.json',
       text: [
         '{ "rewrites": [',
-        '  { "source": "/campus-recruit/:path*",',
-        '    "destination": "https://<client>.vercel.app/campus-recruit/:path*" }',
+        '  { "source": "/campus-recruit",',
+        '    "destination": "https://<client>.vercel.app/campus-recruit" },',
+        '  { "source": "/campus-recruit/(.*)",',
+        '    "destination": "https://<client>.vercel.app/campus-recruit/$1" }',
         '] }',
       ].join('\n'),
     },

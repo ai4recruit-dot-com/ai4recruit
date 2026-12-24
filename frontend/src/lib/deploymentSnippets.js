@@ -133,27 +133,29 @@ export function vercelSnippet(deployment, setup) {
   const rewrites = c.root
     ? [
       { source: '/sitemap.xml', destination: c.sitemapSource },
-      { source: '/:path*', destination: `${c.upstream}/:path*` },
+      { source: '/(.*)', destination: `${c.upstream}/$1` },
     ]
     : [
       { source: c.sitemapPath, destination: c.sitemapSource },
       { source: c.basePath, destination: `${c.upstream}${c.basePath}` },
-      { source: `${c.basePath}/:path*`, destination: `${c.upstream}${c.basePath}/:path*` },
+      // "(.*)" and not ":path*": the latter misses the address with a closing slash.
+      { source: `${c.basePath}/(.*)`, destination: `${c.upstream}${c.basePath}/$1` },
     ];
   const config = {
     rewrites,
     headers: [
       {
-        source: c.root ? '/:path*' : `${c.basePath}/:path*`,
+        source: c.root ? '/(.*)' : `${c.basePath}/(.*)`,
         headers: [{ key: 'Permissions-Policy', value: PERMISSIONS_POLICY }],
       },
     ],
   };
   return [
     `// AI4RECRUIT for ${c.client} - ${c.publicUrl}`,
-    `// Merge into ${c.host}'s vercel.json, above any catch-all rewrite. On Next.js the same`,
-    '// entries go in next.config.js rewrites() and headers(). Vercel does not proxy',
-    '// WebSockets, which is fine: the live interview connects to our API host directly.',
+    `// Merge into ${c.host}'s vercel.json, above any catch-all rewrite, commit and push.`,
+    '// On Next.js the same entries go in next.config.js rewrites() and headers(), with',
+    '// :path* in place of (.*) and $1. Vercel does not proxy WebSockets, which is',
+    '// fine: the live interview connects to our API host directly.',
     JSON.stringify(config, null, 2),
     '',
   ].join('\n');
@@ -204,6 +206,130 @@ export function cloudfrontSnippet(deployment, setup) {
   ].join('\n');
 }
 
+export function netlifySnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  const path = c.root ? '' : c.basePath;
+  return [
+    `# AI4RECRUIT for ${c.client} - ${c.publicUrl}`,
+    `# In netlify.toml of the project serving ${c.host}, above any "/*" redirect.`,
+    '# status = 200 makes it a proxy: the address bar keeps the client\'s address.',
+    '',
+    '[[redirects]]',
+    `  from = "${c.sitemapPath}"`,
+    `  to = "${c.sitemapSource}"`,
+    '  status = 200',
+    '  force = true',
+    '',
+    '[[redirects]]',
+    `  from = "${path}/*"`,
+    `  to = "${c.upstream}${path}/:splat"`,
+    '  status = 200',
+    '  force = true',
+    '',
+    '[[headers]]',
+    `  for = "${path}/*"`,
+    '  [headers.values]',
+    `    Permissions-Policy = "${PERMISSIONS_POLICY}"`,
+    '',
+  ].join('\n');
+}
+
+export function renderSnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  if (c.root) {
+    return [
+      `Render - ${c.publicUrl}`,
+      '',
+      'Render cannot apply rewrite rules to the root of a domain. Use a path such as',
+      `${deployment.origin || c.publicUrl}/careers for a static site, or run the Node / Express`,
+      'snippet if the site is a Render web service.',
+      '',
+    ].join('\n');
+  }
+  return [
+    `Render static site - AI4RECRUIT for ${c.client} at ${c.publicUrl}`,
+    '',
+    `1. Render Dashboard > the static site serving ${c.host} > Redirects/Rewrites.`,
+    '',
+    '2. Add these rules in this order, above any "/*" rule:',
+    '',
+    `     Source:       ${c.sitemapPath}`,
+    `     Destination:  ${c.sitemapSource}`,
+    '     Action:       Rewrite',
+    '',
+    `     Source:       ${c.basePath}`,
+    `     Destination:  ${c.upstream}${c.basePath}`,
+    '     Action:       Rewrite',
+    '',
+    `     Source:       ${c.basePath}/*`,
+    `     Destination:  ${c.upstream}${c.basePath}/*`,
+    '     Action:       Rewrite',
+    '',
+    '   Choose Rewrite, not Redirect. A redirect sends visitors to our address.',
+    '',
+    '3. Headers tab > Add header:',
+    `     Path:   ${c.basePath}/*`,
+    '     Name:   Permissions-Policy',
+    `     Value:  ${PERMISSIONS_POLICY}`,
+    '',
+    '4. Save. For a Render web service (Node), use the Node / Express tab instead.',
+    '',
+  ].join('\n');
+}
+
+export function nodeSnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  return [
+    `// AI4RECRUIT for ${c.client} - ${c.publicUrl}`,
+    '// npm install http-proxy-middleware@3',
+    '// Add above express.static() and any app.get("*").',
+    '',
+    "import { createProxyMiddleware } from 'http-proxy-middleware';",
+    '',
+    `app.get('${c.sitemapPath}', createProxyMiddleware({`,
+    `  target: '${c.api}',`,
+    '  changeOrigin: true,',
+    `  pathRewrite: () => '/api/public/deployment/${c.slug}/sitemap.xml',`,
+    '}));',
+    '',
+    '// pathFilter, not app.use(path): Express would strip the path before proxying.',
+    'app.use(createProxyMiddleware({',
+    `  target: '${c.upstream}',`,
+    '  changeOrigin: true,',
+    ...(c.root ? [] : [
+      `  pathFilter: (path) => path === '${c.basePath}' || path.startsWith('${c.basePath}/'),`,
+    ]),
+    '  on: {',
+    '    proxyRes(proxyRes) {',
+    `      proxyRes.headers['permissions-policy'] = '${PERMISSIONS_POLICY}';`,
+    '    },',
+    '  },',
+    '}));',
+    '',
+  ].join('\n');
+}
+
+export function apacheSnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  return [
+    `# AI4RECRUIT for ${c.client} - ${c.publicUrl}`,
+    `# In the <VirtualHost *:443> for ${c.host}. Not in .htaccess, where ProxyPass is not allowed.`,
+    '# Needs: a2enmod proxy proxy_http ssl headers, then restart Apache.',
+    '',
+    'SSLProxyEngine on',
+    'ProxyPreserveHost off',
+    '',
+    `ProxyPass        "${c.sitemapPath}" "${c.sitemapSource}"`,
+    `ProxyPass        "${c.basePath}" "${c.upstream}${c.root ? '/' : c.basePath}"`,
+    `ProxyPassReverse "${c.basePath}" "${c.upstream}${c.root ? '/' : c.basePath}"`,
+    '',
+    `<Location "${c.basePath}">`,
+    `    Header always set Permissions-Policy "${PERMISSIONS_POLICY}"`,
+    '</Location>',
+    '',
+  ].join('\n');
+}
+
 /** What can quietly break it on the client's side, independent of the edge. */
 export function webTeamNotes(deployment, setup) {
   const c = snippetContext(deployment, setup);
@@ -244,6 +370,10 @@ export function allSnippets(deployment, setup) {
     cloudflare: cloudflareSnippet(deployment, setup),
     vercel: vercelSnippet(deployment, setup),
     cloudfront: cloudfrontSnippet(deployment, setup),
+    netlify: netlifySnippet(deployment, setup),
+    render: renderSnippet(deployment, setup),
+    node: nodeSnippet(deployment, setup),
+    apache: apacheSnippet(deployment, setup),
     notes: webTeamNotes(deployment, setup),
   };
 }

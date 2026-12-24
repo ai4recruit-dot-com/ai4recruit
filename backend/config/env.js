@@ -79,6 +79,10 @@ export const env = {
   // pooler, port 5432). When DATABASE_URL is blank the app falls back to Upstash.
   databaseUrl: process.env.DATABASE_URL || '',
   directUrl: process.env.DIRECT_URL || '',
+  // The second database: hiring data created on client domains. See data/tenant.js.
+  clientDatabaseUrl: readEnv('CLIENT_DATABASE_URL') || '',
+  clientDirectUrl: readEnv('CLIENT_DIRECT_URL') || '',
+  clientDatabaseSchema: process.env.CLIENT_DATABASE_SCHEMA || process.env.DATABASE_SCHEMA || 'app',
   databaseSchema: process.env.DATABASE_SCHEMA || 'app',
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX) || 10,
 

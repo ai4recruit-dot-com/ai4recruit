@@ -18,7 +18,9 @@
 import crypto from 'crypto';
 import { redis, store, norm, withLock } from '../../data/store.js';
 import { env, allowedOrigins, primaryFrontendUrl } from '../../config/env.js';
+import { currentDeployment, siteUrl } from '../../data/tenant.js';
 import { HttpError, badRequest } from '../../shared/validate.js';
+import { licenceState } from '../licence/licence.js';
 import {
   DeploymentUrlError, normalisePublicUrl, slugFromUrl, sectionNameFrom,
   findBestMatch, normaliseOrigin, normaliseHexColor, hostsOf,
@@ -190,6 +192,12 @@ export function publicView(d) {
   };
 }
 
+/** Where the linked account's licence stands, for the setup guide. */
+function ownerLicence(owner) {
+  const { kind, active, reason, endsAt } = licenceState(owner);
+  return { kind, active, reason, endsAt };
+}
+
 /** The operator's view: everything. */
 export function adminView(d, owner) {
   if (!d) return null;
@@ -198,7 +206,7 @@ export function adminView(d, owner) {
     sectionName: sectionNameFrom(d.basePath, 'Careers'),
     sitemapUrl: `${d.publicUrl}/sitemap.xml`,
     owner: owner
-      ? { email: owner.email, name: owner.name || null, company: owner.companyName || owner.company || null }
+      ? { email: owner.email, name: owner.name || null, company: owner.companyName || owner.company || null, licence: ownerLicence(owner) }
       : { email: d.ownerEmail, name: null, company: null, missing: true },
   };
 }
@@ -224,6 +232,13 @@ export async function listDeployments() {
 }
 
 /* ── Writes ───────────────────────────────────────────────────────────── */
+
+/** Live means students start using it, so there has to be somewhere to keep their data. */
+function requireClientDatabase(status) {
+  if (status === 'live' && !env.clientDatabaseUrl) {
+    throw new HttpError(409, 'The client database is not connected. Set CLIENT_DATABASE_URL and CLIENT_DIRECT_URL on the API server, redeploy it, then set this live.', { code: 'NO_CLIENT_DATABASE' });
+  }
+}
 
 /** Claims the first free slug: "campus-recruit", then "campus-recruit-2", ... */
 async function claimSlug(base, id) {
@@ -252,6 +267,8 @@ export async function createDeployment(body = {}, { by } = {}) {
 
   const status = body.status === undefined ? 'draft' : body.status;
   if (!STATUSES.includes(status)) throw badRequest(`Status must be one of: ${STATUSES.join(', ')}`);
+
+  requireClientDatabase(status);
 
   const brand = mergeSection({ name: null, logoUrl: null, primaryColor: null }, body.brand, BRAND_SHAPE);
   const seo = mergeSection({ title: null, description: null }, body.seo, SEO_SHAPE);
@@ -333,6 +350,7 @@ export async function updateDeployment(id, body = {}, { by } = {}) {
     if (body.status !== undefined) {
       if (!STATUSES.includes(body.status)) throw badRequest(`Status must be one of: ${STATUSES.join(', ')}`);
       if (body.status !== current.status) {
+        requireClientDatabase(body.status);
         next.status = body.status;
         next.statusChangedAt = new Date().toISOString();
         next.statusChangedBy = by || null;
@@ -451,27 +469,14 @@ export async function findLiveDeployment(origin, pathname) {
 }
 
 /**
- * Where links for this recruiter's candidates should point: their live client
- * domain when they have one, our own site otherwise. Synchronous on purpose -
- * email builders are synchronous - so it reads the in-memory copy and asks for
- * a refresh in the background when that copy is old.
+ * Where links for candidates should point: the client's address for work done
+ * there, our own site otherwise.
+ *
+ * It follows where the work was done, not whose account it is. An assessment
+ * made on our own site is in the main database, and a client's address reads
+ * the client one, so a link there would not find it.
  */
-export function frontendUrlFor(recruiterEmail) {
-  if (!live.at || Date.now() - live.at > REFRESH_MS) {
-    refreshLiveCache().catch(() => {});
-  }
-  const email = norm(recruiterEmail);
-  if (email) {
-    const mine = live.list
-      .filter(d => d.ownerEmail === email)
-      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    if (mine.length) return mine[0].publicUrl;
-  }
-  return primaryFrontendUrl.replace(/\/$/, '');
-}
+export const frontendUrlFor = () => siteUrl();
 
-/** True when frontendUrlFor() would point somewhere other than our own site. */
-export function hasLiveDeployment(recruiterEmail) {
-  const email = norm(recruiterEmail);
-  return !!email && live.list.some(d => d.ownerEmail === email);
-}
+/** True when frontendUrlFor() points somewhere other than our own site. */
+export const hasLiveDeployment = () => !!currentDeployment();

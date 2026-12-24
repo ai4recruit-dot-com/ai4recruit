@@ -27,6 +27,8 @@
 
 import crypto from 'crypto';
 import { redis } from '../data/store.js';
+import { currentDeployment, runForDeployment } from '../data/tenant.js';
+import { getDeployment } from '../domain/deployments/deployments.js';
 
 /**
  * The default queue.
@@ -71,6 +73,9 @@ export async function enqueue(type, payload, { ownerEmail = null, label = '', qu
     payload,
     ownerEmail,
     label,
+    // The client domain it was asked for on, so the worker reads that
+    // client's data and its links point there. Null on our own site.
+    deploymentId: currentDeployment()?.id || null,
     status: 'queued',
     progress: { done: 0, total: 0, sent: 0, failed: 0 },
     result: null,
@@ -169,12 +174,14 @@ export async function runNext(queue = DEFAULT_QUEUE) {
   console.log(`[jobs] ${id} ${job.type} started${job.label ? ` (${job.label})` : ''}`);
 
   try {
-    const result = await handler(job.payload, {
+    const deployment = job.deploymentId ? await getDeployment(job.deploymentId) : null;
+    if (job.deploymentId && !deployment) throw new Error('The client domain this was sent from has been removed.');
+    const result = await runForDeployment(deployment, () => handler(job.payload, {
       // Handlers report as they go, so a five-minute send is watchable rather
       // than a spinner that either finishes or does not.
       progress: (p) => setProgress(id, { ...job.progress, ...p }),
       job,
-    });
+    }));
 
     await patch(id, {
       status: 'done',

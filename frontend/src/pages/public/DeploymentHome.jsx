@@ -313,6 +313,7 @@ export default function DeploymentHome() {
             <Link to="/privacy" className="hover:text-ink-900">Privacy</Link>
             <Link to="/privacy/request" className="hover:text-ink-900">Your data</Link>
             {!signedIn && <Link to="/login" className="hover:text-ink-900">Recruiter log in</Link>}
+            <Link to="/admin" className="hover:text-ink-900">Admin</Link>
           </div>
           <a
             href="https://www.ai4recruit.com/"

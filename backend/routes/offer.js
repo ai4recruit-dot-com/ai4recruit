@@ -12,7 +12,8 @@ import {
   offerScope, hashOtp, generateOtp, hashesMatch, deliverableAddress, isOfferVerified,
   OTP_TTL_SECONDS, VERIFIED_TTL_SECONDS, MAX_OTP_ATTEMPTS,
 } from '../domain/identity/offerIdentity.js';
-import { env, primaryFrontendUrl } from '../config/env.js';
+import { env } from '../config/env.js';
+import { currentDeployment, siteUrl } from '../data/tenant.js';
 import { smartLink } from '../config/appLinks.js';
 import { pageOf, wantsPage, textFilter } from '../shared/paging.js';
 import { currentLogo, currentLogoMarker } from '../domain/branding/currentLogo.js';
@@ -20,7 +21,6 @@ import { inspectLogo, fitWithin } from '../domain/branding/logo.js';
 import { storeImage, readImage } from '../services/media.js';
 
 const router = Router();
-const FRONTEND_URL = primaryFrontendUrl;
 
 // Served when an offer's logo has since been removed. An old email pointing
 // at the logo URL then shows nothing, rather than a broken-image icon.
@@ -37,7 +37,10 @@ const BLANK_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAA
 function emailLogoHtml(offer, marker) {
   const origin = (env.publicApiUrl || '').replace(/\/$/, '');
   if (!marker || !origin) return '';
-  const src = `${origin}/api/offers/${encodeURIComponent(offer.id)}/logo?v=${encodeURIComponent(marker.version || '')}`;
+  // An image cannot say which client domain it belongs to in a header.
+  const client = currentDeployment();
+  const src = `${origin}/api/offers/${encodeURIComponent(offer.id)}/logo?v=${encodeURIComponent(marker.version || '')}`
+    + (client ? `&cd=${encodeURIComponent(client.id)}` : '');
   // Height is an attribute too, for Outlook, which ignores CSS sizing. Width is
   // left to the image, so a later replacement of another shape is not stretched.
   return `
@@ -100,7 +103,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     // Offered through the smart link so a candidate on a phone gets the app if
     // they have it; identical to the plain URL when deep links are switched off.
-    const webLink = `${FRONTEND_URL}/offer/${offer.id}`;
+    const webLink = `${siteUrl()}/offer/${offer.id}`;
     const link = smartLink(`/offer/${offer.id}`);
     const logoMarker = await currentLogoMarker(req.user.email);
     const emailResult = await sendEmail({

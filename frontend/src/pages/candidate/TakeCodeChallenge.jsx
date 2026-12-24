@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useSeo } from '../../lib/seo.js';
-import axios from 'axios';
 import CodeEditor from '../../components/candidate/CodeEditor.jsx';
 import ProctorCam from '../../components/candidate/ProctorCam.jsx';
 import { candidateAPI } from '../../api.js';
@@ -108,11 +107,9 @@ export default function TakeCodeChallenge() {
     setRunResult(null);
     try {
       const challenge = topicData.challenges[challengeIndex];
-      const res = await axios.post(
-        `/api/assess/${id}/sessions/${sessionId}/topics/${topicIndex}/run`,
-        { code, language, challengeId: challenge.id, testCaseIndex: testCaseIndex || 0 }
-      );
-      setRunResult(res.data);
+      setRunResult(await candidateAPI.runCode(id, sessionId, topicIndex, {
+        code, language, challengeId: challenge.id, testCaseIndex: testCaseIndex || 0,
+      }));
       // Update submission state
       setSubmissions(prev => prev.map((s, i) =>
         i === challengeIndex ? { ...s, code, language } : s

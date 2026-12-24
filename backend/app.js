@@ -23,6 +23,8 @@ import appLinkRoutes, { wellKnownRouter } from './routes/appLinks.js';
 import openingRoutes, { publicApplyRouter } from './routes/openings.js';
 import privacyRoutes, { adminPrivacyRouter } from './routes/privacy.js';
 import deploymentRoutes, { publicDeploymentRouter } from './routes/deployments.js';
+import clientAdminRoutes from './routes/clientAdmin.js';
+import { clientDomain } from './middleware/clientDomain.js';
 import { isLiveDeploymentOrigin } from './domain/deployments/deployments.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +51,7 @@ app.use((req, res, next) => {
 // ── CORS ─────────────────────────────────────────────────────────────────
 // An allowlist rather than a single origin, so staging, production and local
 // development can share one deployment without editing code.
-app.use(cors({
+const allowlistCors = cors({
   origin(origin, callback) {
     // Same-origin / server-to-server requests send no Origin header.
     if (!origin) return callback(null, true);
@@ -64,7 +66,15 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-}));
+});
+// "Which client site is this?" is asked before the answer is known, so it is
+// open to every origin: it is public, read-only and holds no personal data.
+// Behind the allowlist a draft or paused site was refused by CORS, and showed
+// "temporarily unavailable" instead of "not configured".
+const openCors = cors({ origin: '*', methods: ['GET'] });
+app.use((req, res, next) => (
+  req.path === '/api/public/deployment' || req.path.startsWith('/api/public/deployment/')
+    ? openCors : allowlistCors)(req, res, next));
 
 // ── Body parsing ─────────────────────────────────────────────────────────
 // Proctoring posts base64 webcam frames; the 100kb express default is too tight.
@@ -72,6 +82,10 @@ app.use('/api/assess', express.json({ limit: '2mb' }));
 // Resume uploads carry the text of up to 25 resumes at a time.
 app.use('/api/recruiter/openings', express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '256kb' }));
+
+// ── Client domains ───────────────────────────────────────────────────────
+// A call made on a client's address works on the client database from here on.
+app.use(clientDomain);
 
 // ── Brand assets ─────────────────────────────────────────────────────────
 // backend/public holds the one logo, so an email has an https URL to point at
@@ -114,6 +128,8 @@ app.use('/api/privacy', privacyRoutes);
 app.use('/api/admin/privacy', adminPrivacyRouter);
 app.use('/api/admin/deployments', deploymentRoutes);
 app.use('/api/public/deployment', publicDeploymentRouter);
+// One client's own admin panel, on that client's address. See routes/clientAdmin.js.
+app.use('/api/client-admin', clientAdminRoutes);
 app.use('/api/app-links', appLinkRoutes);
 // Operator-facing. Registration is gated on ADMIN_TOKEN from the environment;
 // everything else needs an admin session. See routes/admin.js.

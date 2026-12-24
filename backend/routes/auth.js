@@ -7,7 +7,8 @@ import { signRecruiterToken, requireAuth } from '../middleware/auth.js';
 import { authLimiter, signupLimiter, rateLimit, compose } from '../middleware/rateLimit.js';
 import { asyncRoute, requireEmail, requireString, badRequest, escapeHtml } from '../shared/validate.js';
 import { sendEmail, emailShell, button, mailerConfigured } from '../services/mailer.js';
-import { env, primaryFrontendUrl, isProd } from '../config/env.js';
+import { env, isProd } from '../config/env.js';
+import { siteUrl } from '../data/tenant.js';
 import {
   readCompanyProfile, companyProfileOf, billingProfileOf,
   companyLabel, INDUSTRIES, COMPANY_SIZES,
@@ -299,7 +300,7 @@ router.post('/forgot-password', forgotLimiter, asyncRoute(async (req, res) => {
     const token = crypto.randomBytes(32).toString('hex');
     await store.savePasswordReset(hashResetToken(token), email, RESET_TTL_SECONDS);
 
-    const link = `${primaryFrontendUrl}/reset-password?token=${token}`;
+    const link = `${siteUrl()}/reset-password?token=${token}`;
     const result = await sendEmail({
       to: email,
       subject: 'Reset your AI4RECRUIT password',

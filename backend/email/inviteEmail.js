@@ -97,11 +97,11 @@ export function buildInviteEmail(assessment, invite, recruiterName) {
   // website. With deep links switched off smartLink() returns the plain web
   // URL, which is exactly what this line used to be.
   //
-  // A recruiter with a live client domain (e.g. www.example.com/campus-recruit)
-  // sends links on that domain instead, so the candidate never leaves the
+  // An invitation sent from a client domain (e.g. www.example.com/campus-recruit)
+  // links to that domain instead, so the candidate never leaves the
   // client's site. Those skip the app chooser: it lives on our host only.
-  const onClientDomain = hasLiveDeployment(assessment.recruiterId);
-  const site = onClientDomain ? frontendUrlFor(assessment.recruiterId) : primaryFrontendUrl;
+  const onClientDomain = hasLiveDeployment();
+  const site = onClientDomain ? frontendUrlFor() : primaryFrontendUrl;
   const webLink = `${site}/assess/${assessment.id}`;
   const link = onClientDomain ? webLink : smartLink(`/assess/${assessment.id}`);
 

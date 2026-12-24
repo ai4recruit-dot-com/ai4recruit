@@ -65,10 +65,21 @@ function verifyAdminSession() {
   return verification;
 }
 
-export default function AdminShell({ title, description, actions, children }) {
+/** The super admin's panel. A client's own panel passes another; see ClientAdminShell. */
+const SUPER_ADMIN = {
+  nav: NAV,
+  getAdmin,
+  verify: verifyAdminSession,
+  signOut() {
+    clearAdminAuth();
+    verifiedToken = null;
+    verification = null;
+  },
+};
+
+export default function AdminShell({ title, description, actions, children, panel = SUPER_ADMIN }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const admin = getAdmin();
   // Always start in 'checking': with no stored session verifyAdminSession()
   // resolves false at once and the effect below sends the visitor to
   // /admin/login. Starting in 'anonymous' skipped that effect, so /admin with
@@ -81,14 +92,14 @@ export default function AdminShell({ title, description, actions, children }) {
   // ever indexable - set once here rather than remembered on each new screen.
   useSeo({
     title: title ? `${title} · Admin` : 'Admin',
-    description: `${brand.name} operator panel`,
+    description: `${brand.name} admin panel`,
     noindex: true,
   });
 
   useEffect(() => {
     if (state !== 'checking') return;
     let cancelled = false;
-    verifyAdminSession().then((ok) => {
+    panel.verify().then((ok) => {
       if (cancelled) return;
       if (!ok) {
         navigate(`/admin/login?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
@@ -98,7 +109,7 @@ export default function AdminShell({ title, description, actions, children }) {
       }
     });
     return () => { cancelled = true; };
-  }, [state, navigate, location.pathname, location.search]);
+  }, [state, navigate, location.pathname, location.search, panel]);
 
   // The drawer closes on Escape and whenever the route changes, so a tap that
   // navigates does not leave it hanging open over the new screen.
@@ -113,10 +124,11 @@ export default function AdminShell({ title, description, actions, children }) {
 
   if (state !== 'signed-in') return <LoadingScreen label="Checking your admin session" />;
 
+  // Read after the check, which may have refreshed it.
+  const admin = panel.getAdmin();
+
   function signOut() {
-    clearAdminAuth();
-    verifiedToken = null;
-    verification = null;
+    panel.signOut();
     navigate('/admin/login', { replace: true });
   }
 
@@ -139,7 +151,7 @@ export default function AdminShell({ title, description, actions, children }) {
     </Link>
   );
 
-  const navLinks = NAV.map(({ to, label, Icon, exact }) => (
+  const navLinks = panel.nav.map(({ to, label, Icon, exact }) => (
     <Link
       key={to}
       to={to}

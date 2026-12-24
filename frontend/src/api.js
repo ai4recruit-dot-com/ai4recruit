@@ -6,7 +6,8 @@ import {
 import { getAdminToken, clearAdminAuth } from './lib/adminAuth.js';
 // Used only inside the interceptor, at call time, so the import cycle with
 // deployment.js (which uses this client) is harmless.
-import { appPath, getBasename } from './lib/deployment.js';
+import { appPath, getBasename, getDeployment } from './lib/deployment.js';
+import { clearClientAdmin } from './lib/clientAdmin.js';
 
 /**
  * The current path as the router sees it. On a client domain the browser shows
@@ -32,6 +33,11 @@ function candidateConfig(assessmentId) {
 }
 
 api.interceptors.request.use((config) => {
+  // On a client's address, say which client: their data is in its own database.
+  // The super admin's calls (a preview runs on our own site) never carry it.
+  const clientDomain = getDeployment()?.id;
+  if (clientDomain && !config._admin) config.headers['X-Client-Domain'] = clientDomain;
+
   const assessmentId = config.headers?.['X-Candidate-Assessment'];
   if (assessmentId) {
     delete config.headers['X-Candidate-Assessment'];
@@ -56,6 +62,18 @@ api.interceptors.response.use(
     const isCandidate = error.config?._candidate;
     const isInterview = error.config?._interview;
     const isAdmin = error.config?._admin;
+
+    // A client's own admin panel: a third kind of session, with its own sign-in.
+    if (error.config?._clientAdmin) {
+      if (status === 401) {
+        clearClientAdmin();
+        const here = routerPath();
+        if (here.startsWith('/admin') && here !== '/admin/login') {
+          window.location.replace(appPath('/admin/login'));
+        }
+      }
+      return Promise.reject(error);
+    }
 
     // An expired admin session returns to the admin sign-in, never to the
     // recruiter one - they are different accounts in different key spaces.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
 import { adminAPI, errorMessage } from '../../api.js';
 import { deploymentsAPI } from '../../lib/deploymentsApi.js';
@@ -23,7 +23,7 @@ import {
 
 const STATUS = {
   draft: { label: 'Draft', tone: 'neutral', hint: 'Not served yet. Visitors to the address see "not configured".' },
-  live: { label: 'Live', tone: 'green', hint: 'Served on the client\'s address. Invitations from the account link there.' },
+  live: { label: 'Live', tone: 'green', hint: 'Served on the client\'s address. Invitations sent from there link there.' },
   paused: { label: 'Paused', tone: 'yellow', hint: 'Switched off. The address shows "not configured" until it is live again.' },
 };
 
@@ -32,6 +32,10 @@ const SNIPPET_TABS = [
   { value: 'cloudflare', label: 'Cloudflare Worker' },
   { value: 'vercel', label: 'Vercel' },
   { value: 'cloudfront', label: 'AWS CloudFront' },
+  { value: 'netlify', label: 'Netlify' },
+  { value: 'render', label: 'Render' },
+  { value: 'node', label: 'Node / Express' },
+  { value: 'apache', label: 'Apache' },
   { value: 'notes', label: 'Notes for their team' },
 ];
 
@@ -282,7 +286,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
         </Field>
       </FormSection>
 
-      <FormSection title="Customer account" description="The recruiter account that runs this client's hiring. While live, its invitations link to the client's address.">
+      <FormSection title="Customer account" description="The recruiter account that runs this client's hiring. It signs in to the recruiter and admin panels on the client's address.">
         <Field label="Linked account" required error={errors.ownerEmail}>
           {(p) => <AccountPicker id={p.id} describedBy={p['aria-describedby']} value={values.ownerEmail} onChange={set('ownerEmail')} error={errors.ownerEmail} />}
         </Field>
@@ -381,6 +385,14 @@ function CheckSteps({ check }) {
                 {step.optional && <span className="ml-2 font-mono text-2xs font-normal uppercase tracking-eyebrow text-ink-400">advice</span>}
               </p>
               <p className="mt-0.5 break-words text-sm text-ink-500">{step.detail}</p>
+              {!step.ok && step.fix?.length > 0 && (
+                <div className="mt-2 rounded-lg border border-ink-100 bg-paper px-4 py-3">
+                  <p className="text-xs font-semibold text-ink-700">How to fix it</p>
+                  <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-sm text-ink-600">
+                    {step.fix.map(f => <li key={f} className="break-words">{f}</li>)}
+                  </ol>
+                </div>
+              )}
             </div>
           </li>
         ))}
@@ -423,6 +435,11 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [tab, setTab] = useState('nginx');
+  // Open the instructions for the hosting the last check recognised.
+  const hosting = d?.lastCheck?.hosting;
+  useEffect(() => {
+    if (SNIPPET_TABS.some(t => t.value === hosting)) setTab(hosting);
+  }, [hosting]);
 
   const load = useCallback(() => {
     setLoadError('');
@@ -431,6 +448,17 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
       .catch(err => setLoadError(errorMessage(err, 'This client domain could not be loaded.')));
   }, [id]);
   useEffect(load, [load]);
+
+  // Counts from the client database. Extra information, so a failure is said
+  // in its own card and does not stop the page.
+  const [stats, setStats] = useState(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    deploymentsAPI.stats(id)
+      .then(s => { if (!cancelled) setStats(s); })
+      .catch(() => { if (!cancelled) setStats(false); });
+    return () => { cancelled = true; };
+  }, [id]);
 
   const accept = useCallback((res) => {
     if (res?.deployment) {
@@ -523,6 +551,9 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
   }
 
   const steps = d.lastCheck?.details || [];
+  const licence = d.owner?.licence;
+  const licensed = licence?.kind === 'licensed' && licence.active;
+  const customerHref = `/admin/customers/${encodeURIComponent(d.ownerEmail)}`;
   const proxyWorks = steps.some(s => s.step === 'Is the AI4RECRUIT app' && s.ok);
   const previewHref = `${window.location.origin}${d.basePath === '/' ? '' : d.basePath}/?deployment=${encodeURIComponent(d.publicUrl)}`;
   const robotsLine = `Sitemap: ${d.sitemapUrl || `${d.publicUrl}/sitemap.xml`}`;
@@ -596,7 +627,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 {d.lastCheck ? 'The last connection check did not pass.' : 'The connection has not been checked yet.'}
               </p>
               <p className="mt-1 opacity-90">
-                Going live lets {d.origin} call the API and makes invitations from this account link to {d.publicUrl}.
+                Going live lets {d.origin} call the API and opens {d.publicUrl} to students.
                 If the client&apos;s proxy rule is not working, candidates will land on a broken page.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -611,6 +642,34 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
+          {/* ── Their students ── */}
+          <div className="card">
+            <h3 className="text-base font-semibold text-ink-900">Students at {d.clientName}</h3>
+            <p className="mt-1 text-sm text-ink-500">Counts from the client database. Names and answers stay in the client&apos;s own admin panel.</p>
+            {stats === undefined && <Skeleton className="mt-4 h-16 w-full" />}
+            {stats === false && <p className="mt-4 text-sm text-fail-700">The counts could not be loaded. Reload the page to try again.</p>}
+            {stats === null && <p className="mt-4 text-sm text-ink-500">The client database is not connected yet. See step 1 of the checklist.</p>}
+            {stats && (
+              <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                {[
+                  ['Students', stats.students.total],
+                  ['Completed', stats.students.completed],
+                  ['Shortlisted', stats.students.shortlisted],
+                  ['Assessments', stats.assessments.total],
+                  ['Job applicants', stats.jobs.applicants],
+                  ['Interviews', stats.interviews.total],
+                  ['Offers', stats.offers.total],
+                  ['Active this week', stats.students.activeThisWeek],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-xs text-ink-500">{k}</dt>
+                    <dd className="mt-0.5 font-display text-xl font-semibold tabular-nums text-ink-900">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+
           {/* ── Check ── */}
           <div className="card">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -637,7 +696,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 Send them the tab that matches their setup, and the notes.
               </p>
             </div>
-            <Tabs tabs={SNIPPET_TABS} value={tab} onChange={setTab} className="mt-4 overflow-x-auto px-4" />
+            <Tabs tabs={SNIPPET_TABS} value={tab} onChange={setTab} className="mt-4 flex-wrap px-4 [&>button]:whitespace-nowrap" />
             <div className="p-4">
               <div className="flex items-center justify-between gap-3 rounded-t-lg bg-ink-800 px-4 py-2">
                 <span className="font-mono text-2xs uppercase tracking-eyebrow text-ink-300">
@@ -700,16 +759,42 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
           <div className="card">
             <h3 className="text-base font-semibold text-ink-900">Go-live checklist</h3>
             <ol className="mt-4">
-              <ChecklistItem n={1} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
-                <p>Send the snippet for their edge and the notes. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
+              <ChecklistItem n={1} done={!!setup?.clientDatabase} title="Client database connected">
+                <p>
+                  {setup?.clientDatabase
+                    ? 'Students and assessments on this address are kept in the client database, apart from ours.'
+                    : 'On Render, open the API service, then Environment. Add CLIENT_DATABASE_URL and CLIENT_DIRECT_URL, and save to redeploy. Needed once, for all clients.'}
+                </p>
               </ChecklistItem>
-              <ChecklistItem n={2} done={!!d.lastCheck?.ok} title="Check connection passes">
-                <p>Every required step green. Advice steps (camera, sitemap) are worth fixing before launch.</p>
+              <ChecklistItem n={2} done={licensed} title="Set the licence dates">
+                <p>
+                  {licensed
+                    ? `Licensed until ${when(licence.endsAt)}. After that the account is read-only until you renew it.`
+                    : licence?.kind === 'legacy'
+                      ? 'No licence is set, so this account never expires. Set the dates to have it turn read-only at the end.'
+                      : licence?.kind === 'trial' && licence.active
+                        ? `On trial until ${when(licence.endsAt)}, then read-only.`
+                        : 'This account is read-only until you set or renew its licence.'}
+                </p>
+                <p><Link to={customerHref} className="font-medium text-cobalt-700 hover:underline">{licensed ? 'Open the customer' : 'Set the licence'}</Link></p>
               </ChecklistItem>
-              <ChecklistItem n={3} done={d.status === 'live'} title="Set the status to Live">
-                <p>The client&apos;s site then loads, and invitations from the account link there.</p>
+              <ChecklistItem n={3} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
+                <p>{hosting ? `Their site runs on ${SNIPPET_TABS.find(t => t.value === hosting)?.label || hosting}, so that tab is open under Setup. ` : ''}Send the snippet for their edge and the notes. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
               </ChecklistItem>
-              <ChecklistItem n={4} done={false} title="They submit the sitemap to Google">
+              <ChecklistItem n={4} done={!!d.lastCheck?.ok} title="Check connection passes">
+                <p>Every required step green. A failed step lists how to fix it. Advice steps (camera, sitemap) are worth fixing before launch.</p>
+              </ChecklistItem>
+              <ChecklistItem n={5} done={d.status === 'live'} title="Set the status to Live">
+                <p>The client&apos;s site then loads, and invitations sent from its recruiter panel link there.</p>
+              </ChecklistItem>
+              <ChecklistItem n={6} done={false} title={`Hand over to ${d.clientName}`}>
+                <p>Admin panel, for their students and assessments:</p>
+                <CopyLine value={`${d.publicUrl}/admin/login`} />
+                <p>Recruiter panel:</p>
+                <CopyLine value={`${d.publicUrl}/login`} />
+                <p>Both use the linked account, {d.ownerEmail}, and its password.</p>
+              </ChecklistItem>
+              <ChecklistItem n={7} done={false} title="They submit the sitemap to Google">
                 <p>In their Search Console, submit:</p>
                 <CopyLine value={d.sitemapUrl || `${d.publicUrl}/sitemap.xml`} />
                 <p>and add this line to {d.origin}/robots.txt:</p>
@@ -732,8 +817,8 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
               <div className="mt-3 rounded-lg border border-fail-100 bg-fail-50 p-4 text-sm text-fail-700">
                 <p className="font-medium">Delete {d.clientName}&apos;s client domain?</p>
                 <p className="mt-1 opacity-90">
-                  {d.publicUrl} will show &quot;This page is not configured&quot; straight away, and new invitations will link
-                  to our own site. The customer account and its data are not touched.
+                  {d.publicUrl} will show &quot;This page is not configured&quot; straight away, and links already sent to students
+                  stop working. The customer account and the students' data are not touched.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button variant="danger" size="sm" loading={deleting} onClick={remove}>Yes, delete it</Button>

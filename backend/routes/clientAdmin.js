@@ -1,0 +1,191 @@
+// The admin panel on a client's own domain - mounted at /api/client-admin.
+//
+// Two different panels share the word "admin":
+//
+//   /api/admin          the super admin, on ai4recruit.com: every customer,
+//                       licences, client domains.
+//   /api/client-admin   one client's admin, on that client's address, e.g.
+//                       www.example.com/campus-recruit/admin. Their students and
+//                       assessments, and nothing about any other company.
+//
+// The client's admin signs in with the email and password of the account the
+// client domain is linked to. The token carries its own role, so it opens
+// neither the super admin's endpoints nor the recruiter's, and every request
+// checks again that the domain still belongs to that account. The account is in
+// the main database, the students in the client one (data/tenant.js).
+//
+// Everything here only reads. When the licence ends the panel therefore keeps
+// working as it is, and creating anything in the recruiter panel is refused by
+// middleware/accountStatus.js until the super admin extends the licence.
+
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { Router } from 'express';
+import { env } from '../config/env.js';
+import { store, norm } from '../data/store.js';
+import { rateLimit } from '../middleware/rateLimit.js';
+import { asyncRoute, requireEmail, requireString, requireInt, badRequest } from '../shared/validate.js';
+import { compareDummyPassword } from '../domain/identity/password.js';
+import { accountState } from '../domain/billing/billingCycle.js';
+import { companyLabel } from '../domain/billing/customer.js';
+import { getDeployment } from '../domain/deployments/deployments.js';
+import { runForDeployment } from '../data/tenant.js';
+import { hiringStats, loadHiring } from '../domain/clientAdmin/hiring.js';
+import { matchesStage, STAGES } from '../domain/clientAdmin/students.js';
+
+const ROLE = 'client-admin';
+const router = Router();
+const loginLimiter = rateLimit({ name: 'client-admin-login', max: 8, windowSeconds: 15 * 60 });
+
+function adminView(user, deployment) {
+  const state = accountState(user);
+  return {
+    email: user.email,
+    name: user.name,
+    company: companyLabel(user),
+    clientName: deployment.clientName,
+    // Said as a plain fact with no dates: the licence is managed by the super admin.
+    readOnly: !state.active,
+    message: state.message || null,
+  };
+}
+
+/**
+ * POST /api/client-admin/login
+ * Body: { email, password, deploymentId }
+ */
+router.post('/login', loginLimiter, asyncRoute(async (req, res) => {
+  const email = norm(requireEmail(req.body?.email));
+  const password = requireString(req.body?.password, 'Password', { max: 200 });
+  const deploymentId = requireString(req.body?.deploymentId, 'Client domain', { max: 80 });
+
+  const [user, deployment] = await Promise.all([store.getUser(email), getDeployment(deploymentId)]);
+  const refused = () => res.status(401).json({ error: 'That email and password combination is not correct.' });
+
+  // One answer for a wrong password, an unknown account and an account that
+  // belongs to another client, so none of them can be told apart.
+  if (!user) {
+    await compareDummyPassword(password);
+    return refused();
+  }
+  const ok = await bcrypt.compare(password, user.passwordHash);
+  if (!ok || !deployment || norm(deployment.ownerEmail) !== email) return refused();
+
+  const token = jwt.sign(
+    { sub: email, email, name: user.name, role: ROLE, deploymentId: deployment.id },
+    env.jwtSecret,
+    { expiresIn: env.adminSessionTtl },
+  );
+  res.json({ token, admin: adminView(user, deployment) });
+}));
+
+/** Verifies the session and loads the account and client domain it is for. */
+const requireClientAdmin = asyncRoute(async (req, res, next) => {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return res.status(401).json({ error: 'Sign in to the admin panel to continue.', code: 'NO_TOKEN' });
+
+  let payload;
+  try {
+    payload = jwt.verify(token, env.jwtSecret);
+  } catch {
+    return res.status(401).json({ error: 'Your admin session expired. Sign in again.', code: 'TOKEN_INVALID' });
+  }
+  if (payload.role !== ROLE) {
+    return res.status(403).json({ error: 'This endpoint requires this site\'s admin account.', code: 'NOT_CLIENT_ADMIN' });
+  }
+
+  const [user, deployment] = await Promise.all([store.getUser(payload.email), getDeployment(payload.deploymentId)]);
+  const changedAt = user?.passwordChangedAt ? new Date(user.passwordChangedAt).getTime() : 0;
+  const valid = user && deployment
+    && norm(deployment.ownerEmail) === norm(payload.email)
+    && (payload.iat + 1) * 1000 > changedAt;
+  if (!valid) return res.status(401).json({ error: 'This admin session has ended. Sign in again.', code: 'SESSION_ENDED' });
+
+  req.client = { user, deployment, email: norm(user.email) };
+  // The token says which client this is, whatever the request's header said.
+  runForDeployment(deployment, () => next());
+});
+
+router.use(requireClientAdmin);
+
+/* ── Data ─────────────────────────────────────────────────────────────── */
+
+router.get('/me', (req, res) => {
+  res.json({ admin: adminView(req.client.user, req.client.deployment) });
+});
+
+router.get('/stats', asyncRoute(async (req, res) => {
+  const { email } = req.client;
+  const [stats, { students }] = await Promise.all([hiringStats(email), loadHiring(email)]);
+  res.json({
+    ...stats,
+    recentStudents: students.slice(0, 6).map(({ attempts, ...row }) => ({ ...row, position: attempts[0]?.position || null })),
+  });
+}));
+
+/** Query: page, pageSize, q, stage */
+router.get('/students', asyncRoute(async (req, res) => {
+  const page = req.query.page === undefined ? 1 : requireInt(req.query.page, 'page', { min: 1, max: 100_000 });
+  const pageSize = req.query.pageSize === undefined ? 20 : requireInt(req.query.pageSize, 'pageSize', { min: 1, max: 100 });
+  const stage = req.query.stage ? String(req.query.stage) : '';
+  if (stage && !STAGES.includes(stage)) throw badRequest(`stage must be one of: ${STAGES.join(', ')}`);
+  const q = String(req.query.q || '').trim().toLowerCase();
+
+  let { students: rows } = await loadHiring(req.client.email);
+  if (q) {
+    rows = rows.filter(r => r.email.includes(q) || r.name.toLowerCase().includes(q)
+      || r.attempts.some(a => String(a.position).toLowerCase().includes(q)));
+  }
+  const counts = { all: rows.length };
+  for (const s of STAGES) counts[s] = rows.filter(r => matchesStage(r, s)).length;
+  rows = rows.filter(r => matchesStage(r, stage));
+
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * pageSize;
+  res.json({
+    data: rows.slice(start, start + pageSize),
+    counts,
+    pagination: {
+      page: safePage, pageSize, total, totalPages,
+      hasPrev: safePage > 1, hasNext: safePage < totalPages,
+      from: total ? start + 1 : 0, to: Math.min(start + pageSize, total),
+    },
+  });
+}));
+
+router.get('/assessments', asyncRoute(async (req, res) => {
+  const { assessments } = await loadHiring(req.client.email);
+  res.json({ data: assessments });
+}));
+
+/** Support questions this account sent, and the answers. Never internal notes. */
+router.get('/support', asyncRoute(async (req, res) => {
+  const all = await store.listSupportQueries();
+  const mine = all.filter(q => norm(q.fromAccount) === req.client.email);
+  res.json({
+    data: mine.map(q => ({
+      id: q.id, subject: q.subject, message: q.message, status: q.status, createdAt: q.createdAt,
+      replies: (q.replies || []).map(r => ({ at: r.at, body: r.body })),
+    })),
+  });
+}));
+
+/**
+ * Personal data requests from this client's own students. Type and status
+ * only: the same person may also have dealt with another company, and what they
+ * wrote is for whoever answers it.
+ */
+router.get('/privacy', asyncRoute(async (req, res) => {
+  const [{ students }, requests] = await Promise.all([loadHiring(req.client.email), store.listPrivacyRequests()]);
+  const mine = new Set(students.map(s => s.email));
+  res.json({
+    data: requests.filter(r => mine.has(norm(r.email))).map(r => ({
+      id: r.id, email: r.email, type: r.type, status: r.status, createdAt: r.createdAt, dueBy: r.dueBy,
+    })),
+  });
+}));
+
+export default router;

@@ -153,12 +153,19 @@ function applyBranding(d) {
 export async function initDeployment() {
   if (typeof window === 'undefined') return state.mode;
 
-  const ownHost = import.meta.env.DEV || isOwnHost(window.location.hostname);
+  const host = window.location.hostname;
+  const ownHost = import.meta.env.DEV || isOwnHost(host);
   const forced = ownHost ? readForced() : null;
-  if (ownHost && !forced) {
+  // ai4recruit-*.vercel.app is usually one of our own previews, but a client
+  // can pick such a name too (ai4recruit-demo.vercel.app/campus-recruit). On
+  // those hosts ask the API first, and stay our own site when no live client
+  // domain is there.
+  const askFirst = ownHost && !forced && !import.meta.env.DEV && isPreviewLikeHost(host);
+  if (ownHost && !forced && !askFirst) {
     state.mode = 'own';
     return state.mode;
   }
+  const apiBefore = api.defaults.baseURL;
 
   let origin = window.location.origin;
   let path = window.location.pathname;
@@ -189,9 +196,20 @@ export async function initDeployment() {
     state.mode = 'deployment';
     applyBranding(data.deployment);
   } catch (err) {
-    state.mode = err?.response?.status === 404 ? 'unconfigured' : 'unreachable';
+    if (askFirst) {
+      api.defaults.baseURL = apiBefore;
+      state.mode = 'own';
+    } else {
+      state.mode = err?.response?.status === 404 ? 'unconfigured' : 'unreachable';
+    }
   }
   return state.mode;
+}
+
+/** A *.vercel.app name starting "ai4recruit-": our preview, or a client that chose it. */
+function isPreviewLikeHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return h.endsWith('.vercel.app') && h.slice(0, -'.vercel.app'.length).startsWith('ai4recruit-');
 }
 
 /**

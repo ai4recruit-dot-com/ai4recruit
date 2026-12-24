@@ -56,6 +56,14 @@ const AdminDeployments = lazy(() => import('./pages/admin/AdminDeployments.jsx')
 const AdminSupport = lazy(() => import('./pages/admin/AdminSupport.jsx'));
 const AdminAI = lazy(() => import('./pages/admin/AdminAI.jsx'));
 const AdminPrivacy = lazy(() => import('./pages/admin/AdminPrivacy.jsx'));
+// The same addresses on a client's own domain: that client's admin panel.
+const ClientAdminLogin = lazy(() => import('./pages/clientAdmin/ClientAdminLogin.jsx'));
+const ClientAdminOverview = lazy(() => import('./pages/clientAdmin/ClientAdminOverview.jsx'));
+const ClientAdminStudents = lazy(() => import('./pages/clientAdmin/ClientAdminStudents.jsx'));
+const clientAdminList = (name) => lazy(() => import('./pages/clientAdmin/ClientAdminLists.jsx').then(m => ({ default: m[name] })));
+const ClientAdminAssessments = clientAdminList('ClientAdminAssessments');
+const ClientAdminSupport = clientAdminList('ClientAdminSupport');
+const ClientAdminPrivacy = clientAdminList('ClientAdminPrivacy');
 const PrivacyRequest = lazy(() => import('./pages/public/PrivacyRequest.jsx'));
 // A client domain's own home page (www.example.com/campus-recruit). Lazy: our own
 // visitors never load it.
@@ -133,6 +141,20 @@ export default function App() {
                   session check and redirects to /admin/login. There is no
                   registration route: admins are created through the API with
                   the server's ADMIN_TOKEN. */}
+              {/* On a client domain /admin is that client's own panel: their
+                  students, and no customers, licences or client domains. The
+                  super admin's panel exists only on our own site. */}
+              {onClientDomain ? (
+                <>
+                  <Route path="/admin/login" element={<ClientAdminLogin />} />
+                  <Route path="/admin" element={<ClientAdminOverview />} />
+                  <Route path="/admin/students" element={<ClientAdminStudents />} />
+                  <Route path="/admin/assessments" element={<ClientAdminAssessments />} />
+                  <Route path="/admin/support" element={<ClientAdminSupport />} />
+                  <Route path="/admin/privacy" element={<ClientAdminPrivacy />} />
+                </>
+              ) : (
+                <>
               <Route path="/admin/login" element={<AdminLogin />} />
               <Route path="/admin" element={<AdminDashboard />} />
               <Route path="/admin/customers" element={<AdminCustomers />} />
@@ -144,6 +166,8 @@ export default function App() {
               <Route path="/admin/support" element={<AdminSupport />} />
               <Route path="/admin/ai" element={<AdminAI />} />
               <Route path="/admin/privacy" element={<AdminPrivacy />} />
+                </>
+              )}
 
               {/* Legacy paths kept alive so old emailed links do not 404 */}
               <Route path="/dashboard" element={<Navigate to="/recruiter" replace />} />

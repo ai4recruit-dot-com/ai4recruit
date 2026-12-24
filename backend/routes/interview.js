@@ -7,7 +7,8 @@ import {
 import { rateLimit } from '../middleware/rateLimit.js';
 import { sendEmail, emailShell, button } from '../services/mailer.js';
 import { asyncRoute, requireEmail, requireString, optionalString, optionalDate, escapeHtml } from '../shared/validate.js';
-import { env, primaryFrontendUrl } from '../config/env.js';
+import { env } from '../config/env.js';
+import { siteUrl } from '../data/tenant.js';
 import { smartLink } from '../config/appLinks.js';
 import { pageOf, wantsPage, textFilter } from '../shared/paging.js';
 
@@ -54,7 +55,7 @@ function participantLink(interview, participantRole, name, email) {
     url: smartLink(path),
     // The plain web URL, for the "paste this into your browser" line and for
     // anything that needs the destination itself rather than the chooser.
-    webUrl: `${primaryFrontendUrl}${path}`,
+    webUrl: `${siteUrl()}${path}`,
     token,
   };
 }

@@ -16,6 +16,8 @@ import jwt from 'jsonwebtoken';
 import { requireAdmin } from '../middleware/auth.js';
 import { asyncRoute, badRequest } from '../shared/validate.js';
 import { env } from '../config/env.js';
+import { runForDeployment } from '../data/tenant.js';
+import { hiringStats } from '../domain/clientAdmin/hiring.js';
 import { store } from '../data/store.js';
 import {
   listDeployments, getDeployment, getDeploymentBySlug, createDeployment, updateDeployment,
@@ -32,7 +34,9 @@ router.use(requireAdmin);
 
 /** Settings the panel needs to write the setup snippets for a client's web team. */
 function setupInfo() {
-  return { upstream: upstreamOrigin(), apiOrigin: apiOrigin(), statuses: STATUSES };
+  return {
+    upstream: upstreamOrigin(), apiOrigin: apiOrigin(), statuses: STATUSES, clientDatabase: !!env.clientDatabaseUrl,
+  };
 }
 
 async function withOwner(d) {
@@ -56,6 +60,14 @@ router.get('/:id', asyncRoute(async (req, res) => {
   const d = await getDeployment(String(req.params.id));
   if (!d) return res.status(404).json({ error: 'No client domain with that id.' });
   res.json({ deployment: await withOwner(d), setup: setupInfo() });
+}));
+
+/** How many students, assessments and so on this client has. Counts only. */
+router.get('/:id/stats', asyncRoute(async (req, res) => {
+  const d = await getDeployment(String(req.params.id));
+  if (!d) return res.status(404).json({ error: 'No client domain with that id.' });
+  if (!env.clientDatabaseUrl) return res.json({ stats: null });
+  res.json({ stats: await runForDeployment(d, () => hiringStats(d.ownerEmail)) });
 }));
 
 router.patch('/:id', asyncRoute(async (req, res) => {

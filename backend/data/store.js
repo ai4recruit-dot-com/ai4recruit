@@ -1,6 +1,7 @@
 import { Redis } from '@upstash/redis';
 import { env } from '../config/env.js';
 import { createPostgresRequester } from './postgres/client.js';
+import { inClientDatabase, routeByTenant } from './tenant.js';
 import { storeImage, readImage, deleteImage, deleteFolder, isMediaUrl } from '../services/media.js';
 
 /**
@@ -28,7 +29,18 @@ function createClient() {
   });
 }
 
-export const redis = createClient();
+/** The client-domain database, when one is configured. */
+function createClientDomainClient() {
+  if (!env.clientDatabaseUrl) return null;
+  return new Redis(createPostgresRequester({
+    url: env.clientDatabaseUrl,
+    setupUrl: env.clientDirectUrl || env.clientDatabaseUrl,
+    schema: env.clientDatabaseSchema,
+    max: env.databasePoolMax,
+  })).autoPipeline();
+}
+
+export const redis = routeByTenant(createClient(), createClientDomainClient());
 /** Which database is behind `redis`, for the health check and logs. */
 export const databaseKind = env.databaseUrl ? 'postgres' : 'upstash';
 
@@ -204,22 +216,33 @@ const hasInlineParts = (doc) => Array.isArray(doc?.sessions) || Array.isArray(do
 // through this process clears its entry at once, one made by another server
 // shows within DOC_CACHE_MS. Only split records are kept (they are small).
 const DOC_CACHE_MS = 3000;
-const docCache = new Map();
+// One per database: an id read on a client domain must not be answered from
+// memory on our own site, where that assessment does not exist.
+const docCaches = { main: new Map(), client: new Map() };
+const docCacheNow = () => docCaches[inClientDatabase() ? 'client' : 'main'];
 function cachedDoc(id) {
+  const docCache = docCacheNow();
   const hit = docCache.get(id);
   if (!hit) return null;
   if (Date.now() - hit.at > DOC_CACHE_MS) { docCache.delete(id); return null; }
   return structuredClone(hit.doc);
 }
 function rememberDoc(doc) {
+  const docCache = docCacheNow();
   if (docCache.size > 500) docCache.clear();
   docCache.set(doc.id, { doc: structuredClone(doc), at: Date.now() });
 }
-const forgetDoc = (id) => docCache.delete(id);
+const forgetDoc = (id) => docCacheNow().delete(id);
 
 // Assessments this process has seen split. A split record never goes back,
 // so the check is skipped for them afterwards.
-const knownSplit = new Set();
+const splitIds = new Set();
+const splitKey = (id) => `${inClientDatabase() ? 'client' : 'main'}:${id}`;
+const knownSplit = {
+  has: (id) => splitIds.has(splitKey(id)),
+  add: (id) => splitIds.add(splitKey(id)),
+  delete: (id) => splitIds.delete(splitKey(id)),
+};
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function sortSessions(list) {

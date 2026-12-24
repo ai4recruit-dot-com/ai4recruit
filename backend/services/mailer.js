@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
-import { env, primaryFrontendUrl } from '../config/env.js';
+import { env } from '../config/env.js';
+import { siteUrl } from '../data/tenant.js';
 import { currentLogoUrl } from '../config/brandAsset.js';
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
@@ -189,7 +190,7 @@ export async function sendEachPaced(messages, { onProgress } = {}) {
 }
 
 export function emailShell(bodyHtml) {
-  const site = primaryFrontendUrl.replace(/\/$/, '');
+  const site = siteUrl();
   // Read per call rather than captured at import: verifyBrandLogo() may have
   // corrected it on boot, after this module was first loaded.
   const brandLogoUrl = currentLogoUrl();

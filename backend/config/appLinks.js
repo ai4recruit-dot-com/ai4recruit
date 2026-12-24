@@ -25,6 +25,7 @@
 // an explicit "open in app / continue in browser" choice for the recipient.
 
 import { env, primaryFrontendUrl, appLinksReady } from './env.js';
+import { currentDeployment, siteUrl } from '../data/tenant.js';
 
 /** Normalises "assess/x", "/assess/x" and a full URL down to "/assess/x". */
 export function normaliseTarget(pathOrUrl) {
@@ -62,6 +63,9 @@ export function normaliseTarget(pathOrUrl) {
  */
 export function smartLink(pathOrUrl) {
   const target = normaliseTarget(pathOrUrl);
+  // On a client's address the link stays there, and skips the app chooser,
+  // which lives on our own site.
+  if (currentDeployment()) return `${siteUrl()}${target}`;
   const base = primaryFrontendUrl.replace(/\/$/, '');
   if (!appLinksReady) return `${base}${target}`;
   return `${base}/open?to=${encodeURIComponent(target)}`;
