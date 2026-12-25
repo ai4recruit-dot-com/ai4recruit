@@ -298,7 +298,7 @@ router.post('/:id/otp/request', otpRequestLimiter, async (req, res) => {
     // the whole candidate flow untestable locally. Print it to the server log -
     // never to the HTTP response, and never in production.
     if (!result.sent && !isProd) {
-      console.log(`\n[otp] Email is not configured. Verification code for ${email}: ${code}\n`);
+      console.warn(`\n[otp] Email is not configured. Verification code for ${email}: ${code}\n`);
     }
 
     res.json({

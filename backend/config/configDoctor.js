@@ -269,6 +269,9 @@ export function reportOnBoot() {
     return;
   }
 
+  // One line per real problem. The full report below shows with LOG_INFO=true.
+  for (const f of problems) if (f.level === 'fail') console.warn(`[config] ${f.title}.${f.fix ? ` Fix: ${f.fix}` : ''}`);
+
   console.log('');
   console.log('─'.repeat(72));
   console.log(`  CONFIGURATION - ${failures} problem(s), ${warnings} warning(s)`);

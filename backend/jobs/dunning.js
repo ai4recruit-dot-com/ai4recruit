@@ -18,6 +18,7 @@
 // it; there is no payment chasing left in it.
 
 import { store } from '../data/store.js';
+import { reportBackgroundError } from '../data/outage.js';
 import { env } from '../config/env.js';
 import { sendEmail } from '../services/mailer.js';
 import {
@@ -45,8 +46,8 @@ export async function runDunningSweep(now = new Date()) {
   try {
     users = await store.getAllUsers();
   } catch (err) {
-    console.error('[licence-sweep] could not read customers:', err.message);
-    return { ...summary, errors: 1 };
+    const unreachable = reportBackgroundError('[licence-sweep] could not read customers', err);
+    return { ...summary, errors: 1, unreachable };
   }
 
   for (const user of users) {
@@ -116,7 +117,7 @@ async function tick() {
   running = true;
   try {
     const summary = await runDunningSweep();
-    if (summary.licenceReminded || summary.trialReminded || summary.errors) {
+    if (summary.licenceReminded || summary.trialReminded || (summary.errors && !summary.unreachable)) {
       console.log(
         `[licence-sweep] checked ${summary.checked} · licence ${summary.licenceReminded} · `
         + `trial ${summary.trialReminded} · skipped ${summary.skipped} · errors ${summary.errors}`,

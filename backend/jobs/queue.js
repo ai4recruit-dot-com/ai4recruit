@@ -27,6 +27,7 @@
 
 import crypto from 'crypto';
 import { redis } from '../data/store.js';
+import { reportBackgroundError, reportDatabaseBack } from '../data/outage.js';
 import { currentDeployment, runForDeployment } from '../data/tenant.js';
 import { getDeployment } from '../domain/deployments/deployments.js';
 
@@ -135,6 +136,9 @@ export function register(type, handler) {
 let timer = null;
 let running = false;
 let draining = false;
+let failures = 0;
+let pausedUntil = 0;
+const MAX_PAUSE_MS = 30_000;
 
 /**
  * Runs one job, if there is one. Returns whether it found work.
@@ -146,8 +150,13 @@ export async function runNext(queue = DEFAULT_QUEUE) {
   let id;
   try {
     id = await redis.rpop(queue);
+    failures = 0;
+    reportDatabaseBack();
   } catch (err) {
-    console.error('[jobs] could not read the queue:', err.message);
+    // Wait longer after each failure, up to 30 seconds, then look again.
+    failures += 1;
+    pausedUntil = Date.now() + Math.min(MAX_PAUSE_MS, IDLE_POLL_MS * 2 ** Math.min(failures, 6));
+    reportBackgroundError('[jobs] could not read the queue', err);
     return false;
   }
   if (!id) return false;
@@ -207,7 +216,7 @@ export async function runNext(queue = DEFAULT_QUEUE) {
 
 /** Drains the queue, then waits. One job at a time, on purpose — see below. */
 async function tick() {
-  if (draining) return;
+  if (draining || Date.now() < pausedUntil) return;
   draining = true;
   try {
     // Sequential rather than parallel. These jobs are mostly waiting on an

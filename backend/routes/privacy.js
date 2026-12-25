@@ -67,7 +67,7 @@ router.post('/otp', otpLimiter, asyncRoute(async (req, res) => {
       <p style="color:#6b7280;font-size:13px">This code expires in 10 minutes. If you did not ask for it, you can ignore this email.</p>
     `),
   });
-  if (!result.sent && !isProd) console.log(`\n[privacy] Email is not configured. Code for ${email}: ${code}\n`);
+  if (!result.sent && !isProd) console.warn(`\n[privacy] Email is not configured. Code for ${email}: ${code}\n`);
   res.json({ sent: true, expiresInSeconds: OTP_TTL_SECONDS });
 }));
 

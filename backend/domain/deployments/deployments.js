@@ -17,6 +17,7 @@
 
 import crypto from 'crypto';
 import { redis, store, norm, withLock } from '../../data/store.js';
+import { reportBackgroundError } from '../../data/outage.js';
 import { env, allowedOrigins, primaryFrontendUrl } from '../../config/env.js';
 import { currentDeployment, siteUrl } from '../../data/tenant.js';
 import { HttpError, badRequest } from '../../shared/validate.js';
@@ -437,7 +438,7 @@ async function freshLive() {
     } catch (err) {
       // A database blip keeps the last good copy rather than shutting every
       // client site out at once.
-      console.error('[deployments] refresh failed:', err.message);
+      reportBackgroundError('[deployments] refresh failed', err);
     }
   }
   return live.list;
@@ -446,9 +447,9 @@ async function freshLive() {
 /** Keeps the cache warm. Started by server.js; the timer never holds the process open. */
 export function startDeploymentCache() {
   if (live.timer) return;
-  refreshLiveCache().catch(err => console.error('[deployments] initial load failed:', err.message));
+  refreshLiveCache().catch(err => reportBackgroundError('[deployments] initial load failed', err));
   live.timer = setInterval(() => {
-    refreshLiveCache().catch(err => console.error('[deployments] refresh failed:', err.message));
+    refreshLiveCache().catch(err => reportBackgroundError('[deployments] refresh failed', err));
   }, REFRESH_MS);
   live.timer.unref?.();
 }

@@ -307,7 +307,7 @@ export async function sendResetEmail(email, token, { brandName = 'AI4RECRUIT' } 
   // it to the server log in development. Never in the HTTP response, and
   // never in production.
   if (!result.sent && !isProd) {
-    console.log(`\n[password-reset] Email is not configured. Reset link for ${email}:\n${link}\n`);
+    console.warn(`\n[password-reset] Email is not configured. Reset link for ${email}:\n${link}\n`);
   }
 }
 

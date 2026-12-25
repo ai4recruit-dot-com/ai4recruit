@@ -1,3 +1,4 @@
+import './config/quietConsole.js';
 import 'dotenv/config';
 import { createServer } from 'http';
 import { Server as SocketIO } from 'socket.io';

@@ -39,6 +39,7 @@ export function poolConfig(url, extra = {}) {
     ssl: local || sslmode === 'disable' ? false : { rejectUnauthorized: false },
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,
+    keepAlive: true, // notices sooner that a connection died, for example while the computer slept
     statement_timeout: 20_000,
     query_timeout: 25_000,
     ...extra,
