@@ -4,15 +4,15 @@
 
 import { store } from '../../data/store.js';
 import { listOpenings, countApplicants } from '../hiring/openings.js';
-import { buildStudents, assessmentRows, matchesStage } from './students.js';
+import { buildStudents, matchesStage } from './students.js';
 
-// Overview, students and assessments are three views of the same records, and
-// a list is paged through quickly, so the shaped result is kept briefly.
+// Overview and students are two views of the same records, and a list is paged
+// through quickly, so the shaped result is kept briefly.
 const CACHE_MS = 20_000;
 const CACHE_MAX = 50;
 const cache = new Map();
 
-/** { students, assessments } for the account a client domain is linked to. */
+/** { students, assessmentCount } for the account a client domain is linked to. */
 export function loadHiring(email) {
   const hit = cache.get(email);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
@@ -25,7 +25,7 @@ export function loadHiring(email) {
       full.push(...await Promise.all(list.slice(i, i + 10).map(a => store.getAssessment(a.id))));
     }
     const records = full.filter(Boolean);
-    return { students: buildStudents(records), assessments: assessmentRows(records) };
+    return { students: buildStudents(records), assessmentCount: records.length };
   })();
   cache.delete(email);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
@@ -39,7 +39,7 @@ export const forgetHiring = (email) => cache.delete(email);
 
 /** Counts only: no name, email or score of any student. */
 export async function hiringStats(email) {
-  const [{ students, assessments }, interviews, offers, openings] = await Promise.all([
+  const [{ students, assessmentCount }, interviews, offers, openings] = await Promise.all([
     loadHiring(email), store.getInterviews(email), store.getOffers(email), listOpenings(email),
   ]);
   const applicants = await Promise.all(openings.map(o => countApplicants(o.id)));
@@ -55,7 +55,7 @@ export async function hiringStats(email) {
       shortlisted: count('shortlisted'),
       activeThisWeek: students.filter(s => new Date(s.lastActivityAt || 0).getTime() >= weekAgo).length,
     },
-    assessments: { total: assessments.length },
+    assessments: { total: assessmentCount },
     jobs: { total: openings.length, applicants: applicants.reduce((n, c) => n + c, 0) },
     interviews: { total: interviews.length },
     offers: { total: offers.length, signed: offers.filter(o => o.status === 'signed').length },

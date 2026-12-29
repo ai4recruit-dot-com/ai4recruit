@@ -97,22 +97,3 @@ export function matchesStage(row, stage) {
   if (!stage) return true;
   return stage === 'shortlisted' ? row.shortlisted : row.stage === stage;
 }
-
-/** One row per assessment, with counts only. */
-export function assessmentRows(assessments = []) {
-  return assessments.map((a) => {
-    const sessions = a.sessions || [];
-    const done = sessions.filter(s => s.status === 'completed');
-    const scores = done.map(s => percentOf(s.totalScore, s.totalPossible)).filter(p => p !== null);
-    const people = new Set([...sessions, ...(a.invites || [])].map(x => norm(x?.candidateEmail)).filter(Boolean));
-    return {
-      id: a.id,
-      position: a.position || 'Assessment',
-      createdAt: a.createdAt || null,
-      students: people.size,
-      started: sessions.length,
-      completed: done.length,
-      averagePercent: scores.length ? Math.round(scores.reduce((n, p) => n + p, 0) / scores.length) : null,
-    };
-  }).sort((x, y) => new Date(y.createdAt || 0) - new Date(x.createdAt || 0));
-}

@@ -6,8 +6,8 @@
 //                       licences, client domains.
 //   /api/client-admin   one client's admin, on that client's address, e.g.
 //                       www.example.com/ta/admin. Their candidates,
-//                       assessments, licence, support, AI key and privacy
-//                       requests, and nothing about any other company.
+//                       licence, support, AI key and privacy requests, and
+//                       nothing about any other company.
 //
 // The client's admin signs in with a login the super admin made for them, kept
 // in the client database (domain/deployments/clientLogins.js). The token carries
@@ -187,11 +187,6 @@ router.get('/students', asyncRoute(async (req, res) => {
       from: total ? start + 1 : 0, to: Math.min(start + pageSize, total),
     },
   });
-}));
-
-router.get('/assessments', asyncRoute(async (req, res) => {
-  const { assessments } = await loadHiring(req.client.email);
-  res.json({ data: assessments });
 }));
 
 /** The licence as the super admin set it. Shown, not changed, here. */

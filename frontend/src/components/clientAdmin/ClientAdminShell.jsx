@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminShell from '../admin/AdminShell.jsx';
 import {
-  Alert, ListIcon, UsersIcon, ClipboardIcon, CardIcon, MailIcon, SparkIcon, ShieldIcon,
+  Alert, ListIcon, UsersIcon, CardIcon, MailIcon, SparkIcon, ShieldIcon,
 } from '../ui/index.jsx';
 import { errorMessage } from '../../api.js';
 import { getClientAdmin, signOutClientAdmin, verifyClientAdmin } from '../../lib/clientAdmin.js';
@@ -17,7 +17,6 @@ const PANEL = {
   nav: [
     { to: '/admin', label: 'Overview', exact: true, Icon: ListIcon },
     { to: '/admin/candidates', label: 'Candidates', Icon: UsersIcon },
-    { to: '/admin/assessments', label: 'Assessments', Icon: ClipboardIcon },
     { to: '/admin/licence', label: 'Licence', Icon: CardIcon },
     { to: '/admin/support', label: 'Support', Icon: MailIcon },
     { to: '/admin/ai', label: 'AI usage', Icon: SparkIcon },

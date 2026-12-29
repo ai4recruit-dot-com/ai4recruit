@@ -62,7 +62,6 @@ const ClientAdminLogin = lazy(() => import('./pages/clientAdmin/ClientAdminLogin
 const ClientAdminOverview = lazy(() => import('./pages/clientAdmin/ClientAdminOverview.jsx'));
 const ClientAdminStudents = lazy(() => import('./pages/clientAdmin/ClientAdminStudents.jsx'));
 const clientAdminList = (name) => lazy(() => import('./pages/clientAdmin/ClientAdminLists.jsx').then(m => ({ default: m[name] })));
-const ClientAdminAssessments = clientAdminList('ClientAdminAssessments');
 const ClientAdminSupport = clientAdminList('ClientAdminSupport');
 const ClientAdminLicence = clientAdminList('ClientAdminLicence');
 const ClientAdminPrivacy = clientAdminList('ClientAdminPrivacy');
@@ -154,9 +153,9 @@ export default function App() {
                   <Route path="/admin/login" element={<ClientAdminLogin />} />
                   <Route path="/admin" element={<ClientAdminOverview />} />
                   <Route path="/admin/candidates" element={<ClientAdminStudents />} />
-                  {/* The page's address before it was renamed. */}
+                  {/* Addresses this panel used to have. */}
                   <Route path="/admin/students" element={<Navigate to="/admin/candidates" replace />} />
-                  <Route path="/admin/assessments" element={<ClientAdminAssessments />} />
+                  <Route path="/admin/assessments" element={<Navigate to="/admin" replace />} />
                   <Route path="/admin/licence" element={<ClientAdminLicence />} />
                   <Route path="/admin/support" element={<ClientAdminSupport />} />
                   <Route path="/admin/ai" element={<ClientAdminAI />} />

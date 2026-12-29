@@ -6,7 +6,7 @@ export default function ClientAdminOverview() {
   const { data: s, error, loading } = useLoad(clientAdminAPI.stats);
 
   return (
-    <ClientAdminShell title="Overview" description="Candidates and assessments at a glance">
+    <ClientAdminShell title="Overview" description="Your hiring at a glance">
       {error && <Alert tone="error" title="Could not load">{error}</Alert>}
       {loading && (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -20,7 +20,7 @@ export default function ClientAdminOverview() {
             <Stat label="Invited" value={s.students.invited} sub="Not started yet" to="/admin/candidates?stage=invited" />
             <Stat label="Completed" value={s.students.completed} sub={`${s.students.inProgress} in progress`} to="/admin/candidates?stage=completed" />
             <Stat label="Shortlisted" value={s.students.shortlisted} to="/admin/candidates?stage=shortlisted" />
-            <Stat label="Assessments" value={s.assessments.total} to="/admin/assessments" />
+            <Stat label="Assessments" value={s.assessments.total} sub="Created by your recruiters" />
             <Stat label="Job applicants" value={s.jobs.applicants} sub={`${s.jobs.total} job openings`} />
             <Stat label="Interviews" value={s.interviews.total} />
             <Stat label="Offers" value={s.offers.total} sub={`${s.offers.signed} signed`} />

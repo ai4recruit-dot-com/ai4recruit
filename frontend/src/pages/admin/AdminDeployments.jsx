@@ -1131,7 +1131,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 <p>The client&apos;s site then loads, and invitations sent from its recruiter panel link there.</p>
               </ChecklistItem>
               <ChecklistItem n={7} done={false} title={`Hand over to ${d.clientName}`}>
-                <p>Admin panel, for their candidates and assessments, and their licence, AI key and privacy requests:</p>
+                <p>Admin panel, for their candidates, licence, AI key and privacy requests:</p>
                 <CopyLine value={`${d.publicUrl}/admin/login`} />
                 <p>Recruiter panel:</p>
                 <CopyLine value={`${d.publicUrl}/login`} />

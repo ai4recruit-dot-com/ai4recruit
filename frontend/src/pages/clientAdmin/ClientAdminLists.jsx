@@ -4,7 +4,7 @@ import PrivacyDesk from '../../components/privacy/PrivacyDesk.jsx';
 import { clientAdminAPI } from '../../lib/clientAdmin.js';
 import { Alert, Badge, EmptyState, Skeleton } from '../../components/ui/index.jsx';
 
-/* The plain pages of the client admin panel: assessments, licence, support, privacy. */
+/* The plain pages of the client admin panel: licence, support, privacy. */
 
 const STATUS_TONE = {
   open: 'yellow', 'in-progress': 'blue', resolved: 'green', completed: 'green', closed: 'neutral', rejected: 'neutral',
@@ -26,46 +26,6 @@ function ListPage({ title, description, load, emptyTitle, emptyText, children })
         ? children(rows)
         : <EmptyState title={emptyTitle} description={emptyText} />)}
     </ClientAdminShell>
-  );
-}
-
-function Table({ head, children }) {
-  return (
-    <div className="card-flush overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
-        <thead className="border-b border-ink-100 bg-ink-50/60">
-          <tr>{head.map(h => <th key={h} className="table-head px-5 py-3 text-left">{h}</th>)}</tr>
-        </thead>
-        <tbody className="divide-y divide-ink-100">{children}</tbody>
-      </table>
-    </div>
-  );
-}
-
-export function ClientAdminAssessments() {
-  return (
-    <ListPage
-      title="Assessments"
-      description="Created by your recruiters"
-      load={clientAdminAPI.assessments}
-      emptyTitle="No assessments yet"
-      emptyText="Assessments appear here once a recruiter creates one in the recruiter panel."
-    >
-      {(rows) => (
-        <Table head={['Assessment', 'Candidates', 'Started', 'Completed', 'Average score', 'Created']}>
-          {rows.map(a => (
-            <tr key={a.id}>
-              <td className="px-5 py-3.5 font-medium text-ink-900">{a.position}</td>
-              <td className="px-5 py-3.5 tabular-nums">{a.students}</td>
-              <td className="px-5 py-3.5 tabular-nums">{a.started}</td>
-              <td className="px-5 py-3.5 tabular-nums">{a.completed}</td>
-              <td className="px-5 py-3.5 tabular-nums">{a.averagePercent === null ? '-' : `${a.averagePercent}%`}</td>
-              <td className="px-5 py-3.5 text-ink-500">{day(a.createdAt)}</td>
-            </tr>
-          ))}
-        </Table>
-      )}
-    </ListPage>
   );
 }
 

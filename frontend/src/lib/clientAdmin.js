@@ -60,7 +60,6 @@ export const clientAdminAPI = {
   stats: () => get('/stats'),
   /** { page, pageSize, q, stage } */
   students: (params) => get('/students', params),
-  assessments: () => get('/assessments'),
   licence: () => get('/licence'),
   support: () => get('/support'),
   /** { key, usage, providers } - the client's own AI key, and what it has used. */

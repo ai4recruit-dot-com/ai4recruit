@@ -11,7 +11,7 @@ import jwt from 'jsonwebtoken';
 import {
   isHiringKey, keyOf, routeByTenant, runForDeployment, runInMainDatabase, siteUrl,
 } from '../data/tenant.js';
-import { buildStudents, assessmentRows, matchesStage } from '../domain/clientAdmin/students.js';
+import { buildStudents, matchesStage } from '../domain/clientAdmin/students.js';
 import { runConnectionCheck, detectHosting } from '../domain/deployments/check.js';
 import { newClientAccount, sessionLogin, resetSubject, emailFromReset } from '../domain/deployments/clientLogins.js';
 import { licenceState, publicLicence } from '../domain/licence/licence.js';
@@ -68,7 +68,6 @@ const x = students.find(s => s.email === 'x@s.edu');
 check('one row per person, whatever the case of the email', students.length === 2 && x.attempts.length === 2);
 check('the furthest stage, best score and shortlist are kept', x.stage === 'completed' && x.bestPercent === 80 && x.shortlisted);
 check('invited only', matchesStage(students.find(s => s.email === 'y@s.edu'), 'invited'));
-check('assessments are counted', assessmentRows(records).find(a => a.id === 'a1').students === 2);
 
 /* ── The connection check ────────────────────────────────────────────── */
 const PAGE = '<meta name="ai4recruit-app" content="1"><script type="module" src="https://www.ai4recruit.com/assets/i.js"></script>';
