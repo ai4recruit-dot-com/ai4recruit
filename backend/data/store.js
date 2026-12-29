@@ -1,7 +1,7 @@
 import { Redis } from '@upstash/redis';
 import { env } from '../config/env.js';
 import { createPostgresRequester } from './postgres/client.js';
-import { inClientDatabase, routeByTenant } from './tenant.js';
+import { inClientDatabase, routeByTenant, runInClientDatabase, runInMainDatabase } from './tenant.js';
 import { storeImage, readImage, deleteImage, deleteFolder, isMediaUrl } from '../services/media.js';
 
 /**
@@ -43,6 +43,26 @@ function createClientDomainClient() {
 export const redis = routeByTenant(createClient(), createClientDomainClient());
 /** Which database is behind `redis`, for the health check and logs. */
 export const databaseKind = env.databaseUrl ? 'postgres' : 'upstash';
+
+/** Every key matching a pattern, e.g. "offer:*". */
+export async function scanKeys(match) {
+  const keys = [];
+  let cursor = '0';
+  do {
+    // eslint-disable-next-line no-await-in-loop
+    const [next, batch] = await redis.scan(cursor, { match, count: 1000 });
+    keys.push(...batch);
+    cursor = String(next);
+  } while (cursor !== '0');
+  return keys;
+}
+
+/**
+ * True when the other database holds this key as well: a client's copy of work
+ * done on our site (domain/deployments/copyData.js), or the original of one.
+ */
+const inOtherDatabase = async (key) => !!env.clientDatabaseUrl
+  && !!(await (inClientDatabase() ? runInMainDatabase : runInClientDatabase)(() => redis.exists(key)));
 
 /** Rejects if a Redis call outlives `ms`, so no request can hang on the store. */
 function withTimeout(promise, ms, label) {
@@ -515,7 +535,11 @@ export const store = {
         cursor = String(next);
       } while (cursor !== '0');
     }
-    deleteFolder(`assessments/${id}`).catch(() => {});
+    // Both copies of an assessment point at the same files, so they go with
+    // the last one. When that cannot be checked they are kept.
+    inOtherDatabase(assessmentKey(id))
+      .then(shared => (shared ? null : deleteFolder(`assessments/${id}`)))
+      .catch(() => {});
   },
 
   /**

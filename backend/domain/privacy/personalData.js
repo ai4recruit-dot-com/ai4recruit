@@ -14,23 +14,11 @@
 //   - interview records are listed, not deleted: they hold no answers or
 //     recordings, only the name and email on the invitation
 
-import { store, redis, norm } from '../../data/store.js';
+import { store, redis, norm, scanKeys } from '../../data/store.js';
 import { runInClientDatabase, runInMainDatabase } from '../../data/tenant.js';
 import { env } from '../../config/env.js';
 import { deleteImage } from '../../services/media.js';
 import { getOpening, deleteApplicant } from '../hiring/openings.js';
-
-async function scanKeys(match) {
-  const keys = [];
-  let cursor = '0';
-  do {
-    // eslint-disable-next-line no-await-in-loop
-    const [next, batch] = await redis.scan(cursor, { match, count: 1000 });
-    keys.push(...batch);
-    cursor = String(next);
-  } while (cursor !== '0');
-  return keys;
-}
 
 async function readAll(keys) {
   const out = [];
@@ -83,9 +71,40 @@ const DATABASES = {
   client: runInClientDatabase,
 };
 
-/** What the hiring records hold, across both databases. Each row says which it came from. */
+const ROW_ID = [
+  a => a.assessmentId,
+  a => `${a.openingId}/${a.applicantId}`,
+  o => o.id,
+  i => i.id,
+];
+
+/**
+ * A client's earlier work is in both databases (domain/deployments/copyData.js).
+ * One row each, with `dbs` naming where it is; the client's own copy is the one shown.
+ */
+function mergeCopies(rows, idOf) {
+  const byId = new Map();
+  for (const row of rows) {
+    const other = byId.get(idOf(row));
+    byId.set(idOf(row), !other ? row : {
+      ...other,
+      ...row,
+      dbs: [...other.dbs, ...row.dbs],
+      ...(row.sessions ? {
+        invited: other.invited || row.invited,
+        sessions: [...new Map([...other.sessions, ...row.sessions].map(s => [s.id, s])).values()],
+      } : {}),
+    });
+  }
+  return [...byId.values()];
+}
+
+/**
+ * What the hiring records hold, across both databases. For a client, what its
+ * account holds: on its own address, and from before it had one on our site.
+ */
 async function findHiringData(target, deployment) {
-  const names = deployment ? ['client'] : env.clientDatabaseUrl ? ['main', 'client'] : ['main'];
+  const names = env.clientDatabaseUrl ? ['main', 'client'] : ['main'];
   const owner = norm(deployment?.ownerEmail);
   const parts = await Promise.all(names.map(db => DATABASES[db](async () => {
     const found = await Promise.all([
@@ -96,9 +115,9 @@ async function findHiringData(target, deployment) {
     ]);
     return found.map(rows => rows
       .filter(row => !deployment || (owner && norm(row.recruiterId) === owner))
-      .map(row => ({ ...row, db })));
+      .map(row => ({ ...row, dbs: [db] })));
   })));
-  return [0, 1, 2, 3].map(i => parts.flatMap(p => p[i]));
+  return ROW_ID.map((idOf, i) => mergeCopies(parts.flatMap(p => p[i]), idOf));
 }
 
 /**
@@ -118,7 +137,7 @@ export async function findPersonalData(email, { deployment = null } = {}) {
   return {
     email: target,
     assessments: assessments.map(a => ({
-      db: a.db,
+      dbs: a.dbs,
       assessmentId: a.assessmentId,
       position: a.position,
       companyName: a.companyName,
@@ -151,23 +170,26 @@ export async function findPersonalData(email, { deployment = null } = {}) {
 export async function erasePersonalData(email, { deployment = null } = {}) {
   const target = norm(email);
   const found = await findPersonalData(target, { deployment });
-  let attempts = 0;
+  // Counted once, however many copies there were.
+  const attempts = new Set();
   let files = 0;
 
   for (const a of found.assessments) {
-    // eslint-disable-next-line no-await-in-loop
-    await DATABASES[a.db](async () => {
-      const removed = await store.removeEmailFromAssessment(a.assessmentId, target);
-      attempts += removed.length;
-      const counts = await Promise.all(removed.map(s => deleteAttemptFiles(a.assessmentId, s)));
-      files += counts.reduce((n, c) => n + c, 0);
-    });
+    for (const db of a.dbs) {
+      // eslint-disable-next-line no-await-in-loop
+      await DATABASES[db](async () => {
+        const removed = await store.removeEmailFromAssessment(a.assessmentId, target);
+        const counts = await Promise.all(removed.map(s => deleteAttemptFiles(a.assessmentId, s)));
+        removed.forEach((s, i) => { if (!attempts.has(s.id)) { attempts.add(s.id); files += counts[i]; } });
+      });
+    }
   }
 
   let applications = 0;
   for (const app of found.applications) {
     // eslint-disable-next-line no-await-in-loop
-    if (await DATABASES[app.db](() => deleteApplicant(app.openingId, app.applicantId))) applications += 1;
+    const gone = await Promise.all(app.dbs.map(db => DATABASES[db](() => deleteApplicant(app.openingId, app.applicantId))));
+    if (gone.some(Boolean)) applications += 1;
   }
 
   for (const q of found.supportQueries) {
@@ -178,7 +200,7 @@ export async function erasePersonalData(email, { deployment = null } = {}) {
   return {
     erasedAt: new Date().toISOString(),
     assessments: found.assessments.length,
-    attempts,
+    attempts: attempts.size,
     files,
     applications,
     supportQueries: found.supportQueries.length,

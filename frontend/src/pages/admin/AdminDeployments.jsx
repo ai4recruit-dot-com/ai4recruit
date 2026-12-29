@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
+import ClientAiKeys from '../../components/ai/ClientAiKeys.jsx';
 import { adminAPI, errorMessage } from '../../api.js';
 import { deploymentsAPI } from '../../lib/deploymentsApi.js';
 import { allSnippets, previewAddress } from '../../lib/deploymentSnippets.js';
@@ -621,6 +622,61 @@ function LoginsCard({ d, logins, clientDatabase, onChange }) {
   );
 }
 
+/** Their AI keys. Entered while setting them up, so their panel has them from the first day. */
+function AiKeysCard({ d, providers, onChange }) {
+  const api = useMemo(() => deploymentsAPI.ai(d.id), [d.id]);
+  return (
+    <div className="card">
+      <h3 className="text-base font-semibold text-ink-900">AI keys for {d.clientName}</h3>
+      <p className="mt-1 text-sm text-ink-500">
+        AI on their site then runs on these accounts, and their admin sees what each has used under AI usage. Until there is a
+        key it runs on ours, and their AI usage page stays empty.
+      </p>
+      <div className="mt-4">
+        {providers === undefined && <Skeleton className="h-40 w-full" />}
+        {providers === false && <p className="text-sm text-fail-700">The AI keys could not be loaded. Reload the page to try again.</p>}
+        {providers && <ClientAiKeys providers={providers} api={api} onChange={onChange} />}
+      </div>
+    </div>
+  );
+}
+
+/** What the account made on our own site before it had this address, brought over to it. */
+function CopiedData({ d, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const last = d.dataCopy?.email === d.ownerEmail ? d.dataCopy : null;
+
+  async function copy() {
+    setBusy(true);
+    try {
+      const res = await deploymentsAPI.copyData(d.id);
+      onDone(res);
+      const { added, updated } = res.deployment.dataCopy;
+      toast.success(added || updated ? 'Their data was copied.' : 'Nothing new to copy.');
+    } catch (err) {
+      toast.error(errorMessage(err, 'The data could not be copied.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-5 flex flex-wrap items-start justify-between gap-3 border-t border-ink-100 pt-4">
+      <div className="min-w-0 flex-1 text-sm text-ink-500">
+        <p className="font-medium text-ink-800">Their data from our own site</p>
+        <p className="mt-1 text-pretty">
+          {last
+            ? `Copied ${when(last.at)}: ${last.assessments} assessments, ${last.jobs} jobs, ${last.interviews} interviews, ${last.offers} offers.`
+            : 'Not copied yet.'}
+          {' '}While this is live it is copied once a day. What they change or delete here stays as they left it.
+        </p>
+      </div>
+      <Button size="sm" variant="secondary" loading={busy} onClick={copy}>Copy now</Button>
+    </div>
+  );
+}
+
 /* ── Detail ────────────────────────────────────────────────────────────── */
 
 /** The client's own copy of the site, for a company that asks to run it itself. */
@@ -768,7 +824,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
       .then(s => { if (!cancelled) setStats(s); })
       .catch(() => { if (!cancelled) setStats(false); });
     return () => { cancelled = true; };
-  }, [id, d?.ownerEmail]);
+  }, [id, d?.ownerEmail, d?.dataCopy?.at]);
 
   const [logins, setLogins] = useState(undefined);
   useEffect(() => {
@@ -776,6 +832,15 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
     deploymentsAPI.logins(id)
       .then(l => { if (!cancelled) setLogins(l); })
       .catch(() => { if (!cancelled) setLogins(false); });
+    return () => { cancelled = true; };
+  }, [id]);
+
+  const [aiProviders, setAiProviders] = useState(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    deploymentsAPI.ai(id).usage()
+      .then(r => { if (!cancelled) setAiProviders(r.providers); })
+      .catch(() => { if (!cancelled) setAiProviders(false); });
     return () => { cancelled = true; };
   }, [id]);
 
@@ -874,6 +939,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
   const licensed = licence?.kind === 'licensed' && licence.active;
   const hasAccount = !!d.ownerEmail && !d.owner?.missing;
   const hasLogins = ['admin', 'recruiter'].every(role => (logins || []).some(l => l.role === role));
+  const hasAiKey = (aiProviders || []).some(p => p.configured);
   const customerHref = `/admin/customers/${encodeURIComponent(d.ownerEmail)}`;
   const proxyWorks = steps.some(s => s.step === 'Is the AI4RECRUIT app' && s.ok);
   const previewHref = `${window.location.origin}${d.basePath === '/' ? '' : d.basePath}/?deployment=${encodeURIComponent(d.publicUrl)}`;
@@ -996,7 +1062,10 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 ))}
               </dl>
             )}
+            {setup?.clientDatabase && hasAccount && <CopiedData d={d} onDone={accept} />}
           </div>
+
+          {setup?.clientDatabase && <AiKeysCard d={d} providers={aiProviders} onChange={setAiProviders} />}
 
           {/* ── Check ── */}
           <div className="card">
@@ -1121,23 +1190,26 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 </p>
                 {hasAccount && <p><Link to={customerHref} className="font-medium text-cobalt-700 hover:underline">{licensed ? 'Open the customer' : 'Set the licence'}</Link></p>}
               </ChecklistItem>
-              <ChecklistItem n={4} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
+              <ChecklistItem n={4} done={hasAiKey} title="Enter their AI keys">
+                <p>{hasAiKey ? 'Their admin sees what each key uses under AI usage.' : 'Under AI keys on this page. Without one, their AI runs on our keys.'}</p>
+              </ChecklistItem>
+              <ChecklistItem n={5} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
                 <p>{hosting ? `Their site runs on ${SNIPPET_TABS.find(t => t.value === hosting)?.label || hosting}, so that tab is open under Setup. ` : ''}Send the snippet for their edge and the notes. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
               </ChecklistItem>
-              <ChecklistItem n={5} done={!!d.lastCheck?.ok} title="Check connection passes">
+              <ChecklistItem n={6} done={!!d.lastCheck?.ok} title="Check connection passes">
                 <p>Every required step green. A failed step lists how to fix it. Advice steps (camera, sitemap) are worth fixing before launch.</p>
               </ChecklistItem>
-              <ChecklistItem n={6} done={d.status === 'live'} title="Set the status to Live">
+              <ChecklistItem n={7} done={d.status === 'live'} title="Set the status to Live">
                 <p>The client&apos;s site then loads, and invitations sent from its recruiter panel link there.</p>
               </ChecklistItem>
-              <ChecklistItem n={7} done={false} title={`Hand over to ${d.clientName}`}>
-                <p>Admin panel, for their candidates, licence, AI key and privacy requests:</p>
+              <ChecklistItem n={8} done={false} title={`Hand over to ${d.clientName}`}>
+                <p>Admin panel, for their candidates, licence, AI usage and privacy requests:</p>
                 <CopyLine value={`${d.publicUrl}/admin/login`} />
                 <p>Recruiter panel:</p>
                 <CopyLine value={`${d.publicUrl}/login`} />
                 <p>Each panel uses its own login from step 2.</p>
               </ChecklistItem>
-              <ChecklistItem n={8} done={false} title="They submit the sitemap to Google">
+              <ChecklistItem n={9} done={false} title="They submit the sitemap to Google">
                 <p>In their Search Console, submit:</p>
                 <CopyLine value={d.sitemapUrl || `${d.publicUrl}/sitemap.xml`} />
                 <p>and add this line to {d.origin}/robots.txt:</p>

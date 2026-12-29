@@ -17,7 +17,8 @@ import { newClientAccount, sessionLogin, resetSubject, emailFromReset } from '..
 import { licenceState, publicLicence } from '../domain/licence/licence.js';
 import { openingAllowance, assessmentAllowance } from '../domain/billing/plans.js';
 import { sectionNameFrom } from '../domain/deployments/url.js';
-import { openKey, sealKey, shapeUsage } from '../services/clientAi.js';
+import { openKey, sealKey } from '../services/clientAi.js';
+import { copyIsDue, decide, fingerprint } from '../domain/deployments/copyData.js';
 import { clientDomain } from '../middleware/clientDomain.js';
 import { env } from '../config/env.js';
 import { allSnippets } from '../../frontend/src/lib/deploymentSnippets.js';
@@ -29,7 +30,7 @@ const check = (label, pass, detail = '') => results.push({ label, pass: !!pass, 
 const hiring = ['assessment:1', 'assessment:1:sessions', 'assessments:a@b.c', 'assessments_index', 'interview:1', 'interviews:a',
   'room:1', 'offer:1', 'offers:a', 'opening:1:seen', 'openings:a', 'otp:1:a', 'verified:1:a', 'answer-image:1:2',
   'assessment-draft:1', 'lock:assessment:1', 'opening:*:seen',
-  'client-logins:1', 'lock:client-logins:1', 'client-ai:1:key', 'client-ai:1:usage'];
+  'client-logins:1', 'lock:client-logins:1', 'client-ai:1:keys', 'client-ai:1:settings', 'hiring-copy:a'];
 const platform = ['user:a', 'users_index', 'admin:a', 'support:1', 'privacy-request:1', 'deployment:1', 'deployment-url:x',
   'trial:ip:1', 'ratelimit:login:1', 'logo:a', 'pwreset:1', 'jobs:pending', 'job:1', 'ai:settings', 'lock:user:a', 'healthcheck'];
 check('hiring keys belong to the client database', hiring.every(isHiringKey), hiring.filter(k => !isHiringKey(k)).join());
@@ -137,10 +138,23 @@ check('the panels are given both counts', shown.used === 5 && shown.limit === 5 
 const sealed = sealKey('sk-example-key-1234', 'd1');
 check('an AI key is stored encrypted and opens for its own client', !sealed.includes('1234') && openKey(sealed, 'd1') === 'sk-example-key-1234');
 check('and for no other client, nor once altered', openKey(sealed, 'd2') === null && openKey(`${sealed.slice(0, -2)}AA`, 'd1') === null && openKey('x', 'd1') === null);
-const used = shapeUsage({ '2026-11:calls': '2', '2026-11:cost': '500000', '2026-12:calls': 1, '2026-12:input': 40, lastOkAt: 'x', 'junk:calls': 9 }, new Date('2026-12-28T00:00:00Z'));
-check('AI usage is totalled by month', used.thisMonth.calls === 1 && used.thisMonth.input === 40 && used.total.calls === 3
-  && used.total.costUsd === 0.5 && used.months.map(m => m.month).join() === '2026-12,2026-11');
-check('and is zero before the first call', shapeUsage(null).thisMonth.calls === 0 && shapeUsage(null).months.length === 1);
+
+/* ── Bringing over what the account made on our own site ─────────────── */
+const v = (n) => ({ id: 'a1', n });
+const mark = fingerprint(v(1));
+check('what was never copied is added', decide(v(1), null, undefined) === 'add');
+check('the same value again is left, and only noted if it was not', decide(v(1), v(1), mark) === null && decide(v(1), v(1), undefined) === 'mark');
+check('a newer version replaces an untouched copy', decide(v(2), v(1), mark) === 'update');
+check('what the client changed is never written over', decide(v(2), v(9), mark) === null && decide(v(1), v(9), mark) === null
+  && decide(v(1), v(9), undefined) === null);
+check('what the client deleted does not come back', decide(v(1), null, mark) === null && decide(v(2), null, mark) === null);
+check('nothing is copied from nothing', decide(null, v(1), mark) === null && decide(undefined, null, undefined) === null);
+const at = (hoursAgo) => new Date(now - hoursAgo * 3_600_000).toISOString();
+const client = { status: 'live', ownerEmail: 'O@c.com', dataCopy: { at: at(2), email: 'o@c.com' } };
+check('a live client is copied at first, then once a day', copyIsDue({ ...client, dataCopy: null }) && !copyIsDue(client)
+  && copyIsDue({ ...client, dataCopy: { at: at(25), email: 'o@c.com' } }));
+check('and again for another account, but never as a draft', copyIsDue({ ...client, ownerEmail: 'new@c.com' })
+  && !copyIsDue({ ...client, dataCopy: null, status: 'draft' }) && !copyIsDue({ status: 'live' }));
 
 /* ── A recruiter reloading a page on a client's site ─────────────────── */
 env.jwtSecret ||= 'only-for-this-test';

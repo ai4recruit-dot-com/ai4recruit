@@ -1,8 +1,8 @@
 import { env } from '../config/env.js';
 import { anthropicChat } from './providers/anthropic.js';
 import { copilotChat } from './providers/copilot.js';
-import { getAiSettings, recordUsage, recordFailure } from './aiUsage.js';
-import { readClientKey, recordClientUsage, recordClientFailure } from './clientAi.js';
+import { ourUsage } from './aiUsage.js';
+import { clientUsage, describeKey, readClientKeys } from './clientAi.js';
 import { currentDeployment } from '../data/tenant.js';
 
 /**
@@ -14,13 +14,9 @@ import { currentDeployment } from '../data/tenant.js';
  * bot) uses the default. Every call is metered in aiUsage.js so the admin can
  * see what each provider has used.
  *
- * On a client's own address the client may have added an AI key of their own
- * (clientAi.js). Then that one provider, model and key answers everything for
- * them, and it is their usage that is counted, not ours.
+ * A client's own address may have AI keys of its own (clientAi.js). Then only
+ * those are used there, and it is their usage that is counted, not ours.
  */
-
-/** The current client domain's own key, or null: our keys are used. */
-const ownKey = () => readClientKey(currentDeployment());
 
 /* ── Provider registry ──────────────────────────────────────────────────── */
 
@@ -88,11 +84,57 @@ export function allProviders() {
 /** Providers a client can bring a key for. Copilot is tied to our own token. */
 export const CLIENT_PROVIDERS = ['openai', 'anthropic', 'gemini', 'azure', 'groq'];
 
-/** The same list for the client's form. An Azure model is a deployment name only they know. */
-export function clientProviderChoices() {
-  return CLIENT_PROVIDERS.map(id => ({
-    id, label: PROVIDERS[id].label, defaultModel: id === 'azure' ? '' : PROVIDERS[id].model(), needsEndpoint: id === 'azure',
+/** The model a client's key uses when none is named. An Azure model is a deployment name only they know. */
+export const clientDefaultModel = (id) => (id === 'azure' ? '' : PROVIDERS[id].model());
+
+/**
+ * The AI accounts in use here: the client domain's own keys once it has any,
+ * ours otherwise. Never a mix: a client with keys is not billed to us, and our
+ * site is not billed to them.
+ */
+async function accounts(deployment = currentDeployment()) {
+  const keys = await readClientKeys(deployment);
+  if (Object.keys(keys).length) {
+    return {
+      keys,
+      usage: clientUsage(deployment),
+      configured: id => !!keys[id],
+      model: id => keys[id].model,
+      preferred: null,
+      last: () => PROVIDER_IDS.find(id => keys[id]),
+    };
+  }
+  return {
+    keys: null,
+    usage: ourUsage,
+    configured: id => !!PROVIDERS[id]?.configured(),
+    model: id => PROVIDERS[id].model() || '',
+    preferred: env.aiDefaultProvider,
+    last: activeProvider,
+  };
+}
+
+/** Admin choice, then AI_DEFAULT_PROVIDER for our own keys, then the registry order. */
+async function defaultOf(acc) {
+  const settings = await acc.usage.getSettings();
+  const usable = (id) => id && acc.configured(id) && !settings.disabled.includes(id);
+  return [settings.defaultProvider, acc.preferred].find(usable) || PROVIDER_IDS.find(usable) || acc.last();
+}
+
+/** The AI usage page of one client: every provider it can have a key for, as on our own page. */
+export async function clientAiOverview(deployment) {
+  const acc = await accounts(deployment);
+  const keys = acc.keys || {};
+  const rows = CLIENT_PROVIDERS.map(id => ({
+    id,
+    label: PROVIDERS[id].label,
+    configured: !!keys[id],
+    model: keys[id]?.model || '',
+    defaultModel: clientDefaultModel(id),
+    needsEndpoint: id === 'azure',
+    key: keys[id] ? describeKey(keys[id]) : null,
   }));
+  return clientUsage(deployment).overview(rows, acc.keys ? await defaultOf(acc) : null);
 }
 
 /**
@@ -114,46 +156,30 @@ export function isLlmConfigured() {
  * the admin. The default comes first.
  */
 export async function availableProviders() {
-  const own = await ownKey();
-  if (own) {
-    return {
-      providers: [{ id: own.provider, label: PROVIDERS[own.provider].label, model: own.model }],
-      defaultProvider: own.provider,
-    };
-  }
-  const settings = await getAiSettings();
+  const acc = await accounts();
+  const [settings, def] = await Promise.all([acc.usage.getSettings(), defaultOf(acc)]);
   const list = PROVIDER_IDS
-    .filter(id => PROVIDERS[id].configured() && !settings.disabled.includes(id))
-    .map(id => ({ id, label: PROVIDERS[id].label, model: PROVIDERS[id].model() || '' }));
-  const def = await defaultProvider();
+    .filter(id => acc.configured(id) && !settings.disabled.includes(id))
+    .map(id => ({ id, label: PROVIDERS[id].label, model: acc.model(id) }));
   return {
     providers: list.sort((a, b) => (a.id === def ? -1 : b.id === def ? 1 : 0)),
     defaultProvider: def,
   };
 }
 
-/** Admin choice, then AI_DEFAULT_PROVIDER, then the registry order. */
-export async function defaultProvider() {
-  const settings = await getAiSettings();
-  const usable = (id) => id && PROVIDERS[id]?.configured() && !settings.disabled.includes(id);
-  if (usable(settings.defaultProvider)) return settings.defaultProvider;
-  if (usable(env.aiDefaultProvider)) return env.aiDefaultProvider;
-  return PROVIDER_IDS.find(usable) || activeProvider();
-}
+export const defaultProvider = async () => defaultOf(await accounts());
 
 /**
  * Turns a requested provider into the one that will actually run. An unknown,
  * unconfigured or disabled request falls back to the default rather than
  * failing, because the recruiter's form may be older than an admin change.
  */
-export async function resolveProvider(requested) {
-  const own = await ownKey();
-  if (own) return own.provider;
-  const settings = await getAiSettings();
-  if (requested && PROVIDERS[requested]?.configured() && !settings.disabled.includes(requested)) {
-    return requested;
-  }
-  const def = await defaultProvider();
+export const resolveProvider = async (requested) => resolveIn(await accounts(), requested);
+
+async function resolveIn(acc, requested) {
+  const settings = await acc.usage.getSettings();
+  if (requested && acc.configured(requested) && !settings.disabled.includes(requested)) return requested;
+  const def = await defaultOf(acc);
   if (!def) throw new LlmNotConfiguredError();
   return def;
 }
@@ -176,8 +202,10 @@ export function modelLabel(id) {
 
 /** The client's own model for the AI disclosure document, or null when ours is used. */
 export async function ownModelLabel() {
-  const own = await ownKey();
-  return own ? `${own.model} (${PROVIDERS[own.provider].label})` : null;
+  const acc = await accounts();
+  if (!acc.keys) return null;
+  const id = await defaultOf(acc);
+  return `${acc.model(id)} (${PROVIDERS[id].label})`;
 }
 
 export class LlmNotConfiguredError extends Error {
@@ -388,21 +416,21 @@ export async function chatWithMeta({
 } = {}) {
   const request = { messages, temperature, maxTokens, jsonMode, timeoutMs, retries };
 
+  const acc = await accounts();
+  const provider = await resolveIn(acc, requested);
   // Never falls back to our keys: a client whose own key fails is told so,
   // rather than having the work land on our bill unnoticed.
-  const own = await ownKey();
-  if (own) return chatOnClientKey(currentDeployment(), own, request);
+  if (acc.keys) return chatOnClientKey(acc.usage, acc.keys[provider], request);
 
-  const provider = await resolveProvider(requested);
   const resolvedModelName = modelFor?.[provider]
     || (model && provider === activeProvider() ? model : PROVIDERS[provider].model());
 
   try {
     const result = await send({ provider, model: resolvedModelName, ...request });
-    recordUsage(provider, result.model || resolvedModelName, result.usage);
+    ourUsage.recordUsage(provider, result.model || resolvedModelName, result.usage);
     return { content: result.content, provider, model: result.model || resolvedModelName };
   } catch (err) {
-    recordFailure(provider, err);
+    ourUsage.recordFailure(provider, err);
     throw err;
   }
 }
@@ -425,14 +453,14 @@ function send({ provider, model, own, messages, temperature, maxTokens, jsonMode
  * Runs a completion on a client's own key and counts it as theirs. The model
  * names in our own settings are for our accounts, so only theirs is used.
  */
-async function chatOnClientKey(deployment, own, request, { trying = false } = {}) {
+async function chatOnClientKey(usage, own, request, { trying = false } = {}) {
   try {
     const result = await send({ provider: own.provider, model: own.model, own, ...request });
-    recordClientUsage(deployment, result.model || own.model, result.usage);
+    usage.recordUsage(own.provider, result.model || own.model, result.usage);
     return { content: result.content, provider: own.provider, model: result.model || own.model };
   } catch (err) {
     const problem = clientKeyError(err, own);
-    if (!trying) recordClientFailure(deployment, problem);
+    if (!trying) usage.recordFailure(own.provider, problem);
     throw problem;
   }
 }
@@ -454,7 +482,7 @@ function clientKeyError(err, own) {
  * error the client's admin can act on.
  */
 export async function testClientKey(deployment, own) {
-  await chatOnClientKey(deployment, own, {
+  await chatOnClientKey(clientUsage(deployment), own, {
     messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
     // Room for models that think first; the answer itself is one word.
     maxTokens: 2000,

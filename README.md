@@ -323,6 +323,20 @@ of credit, the card turns to **Out of credit** and recruiters get a clear messag
 own dashboard remains the real bill. Metering lives in Redis under `ai:usage:*`, `ai:status:*`
 and `ai:settings`.
 
+A client domain can run on **its own AI keys** (OpenAI, Claude, Gemini, Azure OpenAI, Groq). Enter them
+under **Admin → Client domains → AI keys** while setting the client up; each is tried with the provider
+before it is saved, and stored encrypted in the client database. The client's admin then has the same
+AI usage page about those keys only, and can add or change one there. A client without a key runs on
+ours, and sees none of that usage. Changing `JWT_SECRET` makes stored keys unreadable: enter them again.
+
+### A client's earlier data
+
+A company that used our site before it had its own address finds that work there: the account's
+assessments with candidates and results, jobs, interviews and offers are copied from the main database
+to the client database when its domain goes live, and once a day after that for results that still come
+in through older links. **Copy now** on the client domain's page does it at once. Nothing in the main
+database changes, and whatever the client has changed or deleted on its own address stays that way.
+
 ### Company logo on offer letters
 
 A recruiter can upload a PNG or JPEG logo in **Settings → Company branding**. It appears on the

@@ -11,12 +11,12 @@ import { redis } from '../data/store.js';
  * moves with every generation and warns before a balance actually runs out.
  * When a provider does reject a call for lack of credit, that is recorded too
  * and shown as a hard "out of credit" state.
+ *
+ * There is one meter for our own keys (`ourUsage`) and one for each client
+ * domain that has keys of its own (clientAi.js), so their panel and ours show
+ * the same figures, each about its own keys only.
  */
 
-const SETTINGS_KEY = 'ai:settings';
-const totalsKey = (p) => `ai:usage:${p}`;
-const monthKey = (p, month) => `ai:usage:${p}:${month}`;
-const statusKey = (p) => `ai:status:${p}`;
 const MONTH_TTL_SECONDS = 400 * 24 * 3600;
 const MICROS = 1_000_000;
 
@@ -43,7 +43,7 @@ const DEFAULT_PRICES = [
   [/llama-3\.3-70b/i, 0.59, 0.79],
 ];
 
-export function defaultPrice(model) {
+function defaultPrice(model) {
   const hit = DEFAULT_PRICES.find(([re]) => re.test(String(model || '')));
   return hit ? { inputPerM: hit[1], outputPerM: hit[2] } : null;
 }
@@ -60,105 +60,11 @@ function effectivePrice(provider, model, settings) {
   return d ? { ...d, source: 'default' } : null;
 }
 
-/* ── Settings ───────────────────────────────────────────────────────────── */
-
-let cached = null;
-let cachedAt = 0;
-const CACHE_MS = 15_000;
-
-function parse(raw) {
-  if (!raw) return null;
-  if (typeof raw === 'object') return raw;
-  try { return JSON.parse(raw); } catch { return null; }
-}
-
-export async function getAiSettings({ fresh = false } = {}) {
-  if (!fresh && cached && Date.now() - cachedAt < CACHE_MS) return cached;
-  try {
-    const raw = parse(await redis.get(SETTINGS_KEY)) || {};
-    cached = {
-      defaultProvider: raw.defaultProvider || '',
-      disabled: Array.isArray(raw.disabled) ? raw.disabled : [],
-      budgets: raw.budgets && typeof raw.budgets === 'object' ? raw.budgets : {},
-      prices: raw.prices && typeof raw.prices === 'object' ? raw.prices : {},
-    };
-  } catch (err) {
-    // A Redis hiccup must not stop question generation; fall back to defaults.
-    console.error('[ai] settings read failed:', err.message);
-    cached = cached || { defaultProvider: '', disabled: [], budgets: {}, prices: {} };
-  }
-  cachedAt = Date.now();
-  return cached;
-}
-
-async function saveSettings(next) {
-  await redis.set(SETTINGS_KEY, JSON.stringify(next));
-  cached = next;
-  cachedAt = Date.now();
-  return next;
-}
-
-/* ── Recording ──────────────────────────────────────────────────────────── */
+/* ── Numbers ────────────────────────────────────────────────────────────── */
 
 function currentMonth(d = new Date()) {
   return d.toISOString().slice(0, 7);
 }
-
-/**
- * Adds one successful call to the totals. Never throws: metering failing is
- * not a reason to throw away questions that were already generated.
- */
-export async function recordUsage(provider, model, usage = {}) {
-  try {
-    const settings = await getAiSettings();
-    const input = Math.max(0, Math.round(usage.inputTokens || 0));
-    const output = Math.max(0, Math.round(usage.outputTokens || 0));
-    const price = effectivePrice(provider, model, settings);
-    const costMicros = price
-      ? Math.round(input * price.inputPerM + output * price.outputPerM) // tokens × $/M = micro-dollars
-      : 0;
-
-    const month = monthKey(provider, currentMonth());
-    const p = redis.pipeline();
-    for (const key of [totalsKey(provider), month]) {
-      p.hincrby(key, 'calls', 1);
-      p.hincrby(key, 'inputTokens', input);
-      p.hincrby(key, 'outputTokens', output);
-      p.hincrby(key, 'costMicros', costMicros);
-      if (!price) p.hincrby(key, 'unpricedCalls', 1);
-    }
-    p.expire(month, MONTH_TTL_SECONDS);
-    p.set(statusKey(provider), JSON.stringify({
-      ...(parse(await redis.get(statusKey(provider))) || {}),
-      lastOkAt: new Date().toISOString(),
-      lastModel: model || null,
-      outOfCredit: false,
-    }));
-    await p.exec();
-  } catch (err) {
-    console.error(`[ai] usage record failed for ${provider}:`, err.message);
-  }
-}
-
-/** Remembers the last failure, and whether it was the balance running out. */
-export async function recordFailure(provider, err) {
-  try {
-    const prev = parse(await redis.get(statusKey(provider))) || {};
-    const p = redis.pipeline();
-    p.hincrby(totalsKey(provider), 'failures', 1);
-    p.set(statusKey(provider), JSON.stringify({
-      ...prev,
-      lastErrorAt: new Date().toISOString(),
-      lastError: String(err?.message || err).slice(0, 300),
-      outOfCredit: !!err?.outOfCredit || prev.outOfCredit === true && !err?.status,
-    }));
-    await p.exec();
-  } catch (e) {
-    console.error(`[ai] failure record failed for ${provider}:`, e.message);
-  }
-}
-
-/* ── Reading (admin) ────────────────────────────────────────────────────── */
 
 function numbers(hash) {
   const h = hash || {};
@@ -174,111 +80,228 @@ function numbers(hash) {
   };
 }
 
-/**
- * One row per provider for the admin page.
- * @param {{id:string,label:string,configured:boolean,model:string}[]} providers
- * @param {string} defaultId the provider used when nobody picks one
- */
-export async function usageOverview(providers, defaultId) {
-  const settings = await getAiSettings({ fresh: true });
-  const month = currentMonth();
-
-  return Promise.all(providers.map(async (p) => {
-    const [totalsRaw, monthRaw, statusRaw] = await Promise.all([
-      redis.hgetall(totalsKey(p.id)),
-      redis.hgetall(monthKey(p.id, month)),
-      redis.get(statusKey(p.id)),
-    ]);
-    const totals = numbers(totalsRaw);
-    const budget = settings.budgets[p.id];
-    let balance = null;
-    if (budget && Number.isFinite(budget.amountUsd)) {
-      const spent = Math.max(0, totals.costMicros - (budget.baselineMicros || 0)) / MICROS;
-      const remaining = budget.amountUsd - spent;
-      balance = {
-        amountUsd: budget.amountUsd,
-        setAt: budget.setAt,
-        spentUsd: spent,
-        remainingUsd: remaining,
-        usedPct: budget.amountUsd > 0 ? Math.min(100, (spent / budget.amountUsd) * 100) : 100,
-      };
-    }
-    return {
-      ...p,
-      enabled: !settings.disabled.includes(p.id),
-      isDefault: p.id === defaultId,
-      price: effectivePrice(p.id, p.model, settings),
-      totals,
-      thisMonth: { month, ...numbers(monthRaw) },
-      balance,
-      status: parse(statusRaw) || {},
-    };
-  }));
-}
-
-/* ── Writing (admin) ────────────────────────────────────────────────────── */
-
 const MAX_USD = 1_000_000;
 
-/**
- * Applies an admin change. Each field is optional; only what is sent changes.
- * A new balance starts counting from now, so earlier spend does not eat into it.
- */
-export async function updateAiSettings(change, knownIds) {
-  const current = await getAiSettings({ fresh: true });
-  const next = {
-    ...current,
-    disabled: [...current.disabled],
-    budgets: { ...current.budgets },
-    prices: { ...current.prices },
-  };
-  const known = new Set(knownIds);
+/* ── Settings ───────────────────────────────────────────────────────────── */
 
-  if (change.defaultProvider !== undefined) {
-    const id = String(change.defaultProvider || '');
-    if (id && !known.has(id)) throw Object.assign(new Error('Unknown provider.'), { status: 400 });
-    next.defaultProvider = id;
+// Settings of each meter, by its prefix.
+const cache = new Map();
+const CACHE_MS = 15_000;
+const NO_SETTINGS = { defaultProvider: '', disabled: [], budgets: {}, prices: {} };
+
+function parse(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+/**
+ * @param {string} prefix  what its keys start with: `ai` or `client-ai:<deployment id>`
+ * @param {(fn: Function) => Promise} run  runs a function against the database those keys are in
+ */
+export function aiMeter(prefix, run = (fn) => fn()) {
+  const settingsKey = `${prefix}:settings`;
+  const totalsKey = (p) => `${prefix}:usage:${p}`;
+  const monthKey = (p, month) => `${prefix}:usage:${p}:${month}`;
+  const statusKey = (p) => `${prefix}:status:${p}`;
+
+  async function getSettings({ fresh = false } = {}) {
+    const hit = cache.get(prefix);
+    if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+    let value;
+    try {
+      const raw = parse(await run(() => redis.get(settingsKey))) || {};
+      value = {
+        defaultProvider: raw.defaultProvider || '',
+        disabled: Array.isArray(raw.disabled) ? raw.disabled : [],
+        budgets: raw.budgets && typeof raw.budgets === 'object' ? raw.budgets : {},
+        prices: raw.prices && typeof raw.prices === 'object' ? raw.prices : {},
+      };
+    } catch (err) {
+      // A Redis hiccup must not stop question generation; fall back to defaults.
+      console.error('[ai] settings read failed:', err.message);
+      value = hit?.value || NO_SETTINGS;
+    }
+    cache.set(prefix, { value, at: Date.now() });
+    return value;
   }
 
-  if (change.provider !== undefined) {
-    const id = String(change.provider);
-    if (!known.has(id)) throw Object.assign(new Error('Unknown provider.'), { status: 400 });
+  async function saveSettings(next) {
+    await run(() => redis.set(settingsKey, JSON.stringify(next)));
+    cache.set(prefix, { value: next, at: Date.now() });
+    return next;
+  }
 
-    if (change.enabled !== undefined) {
-      next.disabled = next.disabled.filter(x => x !== id);
-      if (change.enabled === false) next.disabled.push(id);
+  /* ── Recording ──────────────────────────────────────────────────────────── */
+
+  /**
+   * Adds one successful call to the totals. Never throws: metering failing is
+   * not a reason to throw away questions that were already generated.
+   */
+  async function recordUsage(provider, model, usage = {}) {
+    try {
+      const settings = await getSettings();
+      const input = Math.max(0, Math.round(usage.inputTokens || 0));
+      const output = Math.max(0, Math.round(usage.outputTokens || 0));
+      const price = effectivePrice(provider, model, settings);
+      const costMicros = price
+        ? Math.round(input * price.inputPerM + output * price.outputPerM) // tokens × $/M = micro-dollars
+        : 0;
+
+      const month = monthKey(provider, currentMonth());
+      const counts = {
+        calls: 1, inputTokens: input, outputTokens: output, costMicros, ...(price ? {} : { unpricedCalls: 1 }),
+      };
+      await run(async () => {
+        const prev = parse(await redis.get(statusKey(provider))) || {};
+        // Sent together: the client groups them into one trip to the database.
+        await Promise.all([
+          ...[totalsKey(provider), month].flatMap(key => Object.entries(counts).map(([k, n]) => redis.hincrby(key, k, n))),
+          redis.set(statusKey(provider), JSON.stringify({
+            ...prev,
+            lastOkAt: new Date().toISOString(),
+            lastModel: model || null,
+            outOfCredit: false,
+          })),
+        ]);
+        await redis.expire(month, MONTH_TTL_SECONDS);
+      });
+    } catch (err) {
+      console.error(`[ai] usage record failed for ${provider}:`, err.message);
     }
+  }
 
-    if (change.balanceUsd !== undefined) {
-      if (change.balanceUsd === null || change.balanceUsd === '') {
-        delete next.budgets[id];
-      } else {
-        const amount = Number(change.balanceUsd);
-        if (!Number.isFinite(amount) || amount < 0 || amount > MAX_USD) {
-          throw Object.assign(new Error('Balance must be a dollar amount between 0 and 1,000,000.'), { status: 400 });
-        }
-        const totals = numbers(await redis.hgetall(totalsKey(id)));
-        next.budgets[id] = {
-          amountUsd: Math.round(amount * 100) / 100,
-          setAt: new Date().toISOString(),
-          baselineMicros: totals.costMicros,
+  /** Remembers the last failure, and whether it was the balance running out. */
+  async function recordFailure(provider, err) {
+    try {
+      await run(async () => {
+        const prev = parse(await redis.get(statusKey(provider))) || {};
+        await Promise.all([
+          redis.hincrby(totalsKey(provider), 'failures', 1),
+          redis.set(statusKey(provider), JSON.stringify({
+            ...prev,
+            lastErrorAt: new Date().toISOString(),
+            lastError: String(err?.message || err).slice(0, 300),
+            outOfCredit: !!err?.outOfCredit || prev.outOfCredit === true && !err?.status,
+          })),
+        ]);
+      });
+    } catch (e) {
+      console.error(`[ai] failure record failed for ${provider}:`, e.message);
+    }
+  }
+
+  /* ── Reading (admin) ────────────────────────────────────────────────────── */
+
+  /**
+   * One row per provider for the admin page.
+   * @param {{id:string,label:string,configured:boolean,model:string}[]} providers
+   * @param {string} defaultId the provider used when nobody picks one
+   */
+  async function overview(providers, defaultId) {
+    const settings = await getSettings({ fresh: true });
+    const month = currentMonth();
+
+    return Promise.all(providers.map(async (p) => {
+      const [totalsRaw, monthRaw, statusRaw] = await run(() => Promise.all([
+        redis.hgetall(totalsKey(p.id)),
+        redis.hgetall(monthKey(p.id, month)),
+        redis.get(statusKey(p.id)),
+      ]));
+      const totals = numbers(totalsRaw);
+      const budget = settings.budgets[p.id];
+      let balance = null;
+      if (budget && Number.isFinite(budget.amountUsd)) {
+        const spent = Math.max(0, totals.costMicros - (budget.baselineMicros || 0)) / MICROS;
+        const remaining = budget.amountUsd - spent;
+        balance = {
+          amountUsd: budget.amountUsd,
+          setAt: budget.setAt,
+          spentUsd: spent,
+          remainingUsd: remaining,
+          usedPct: budget.amountUsd > 0 ? Math.min(100, (spent / budget.amountUsd) * 100) : 100,
         };
       }
-    }
-
-    if (change.price !== undefined) {
-      if (change.price === null) {
-        delete next.prices[id];
-      } else {
-        const inputPerM = Number(change.price?.inputPerM);
-        const outputPerM = Number(change.price?.outputPerM);
-        if (![inputPerM, outputPerM].every(v => Number.isFinite(v) && v >= 0 && v <= 1000)) {
-          throw Object.assign(new Error('Prices must be dollars per million tokens, between 0 and 1000.'), { status: 400 });
-        }
-        next.prices[id] = { inputPerM, outputPerM };
-      }
-    }
+      return {
+        ...p,
+        enabled: !settings.disabled.includes(p.id),
+        isDefault: p.id === defaultId,
+        price: effectivePrice(p.id, p.model, settings),
+        totals,
+        thisMonth: { month, ...numbers(monthRaw) },
+        balance,
+        status: parse(statusRaw) || {},
+      };
+    }));
   }
 
-  return saveSettings(next);
+  /* ── Writing (admin) ────────────────────────────────────────────────────── */
+
+  /**
+   * Applies an admin change. Each field is optional; only what is sent changes.
+   * A new balance starts counting from now, so earlier spend does not eat into it.
+   */
+  async function update(change, knownIds) {
+    const current = await getSettings({ fresh: true });
+    const next = {
+      ...current,
+      disabled: [...current.disabled],
+      budgets: { ...current.budgets },
+      prices: { ...current.prices },
+    };
+    const known = new Set(knownIds);
+
+    if (change.defaultProvider !== undefined) {
+      const id = String(change.defaultProvider || '');
+      if (id && !known.has(id)) throw Object.assign(new Error('Unknown provider.'), { status: 400 });
+      next.defaultProvider = id;
+    }
+
+    if (change.provider !== undefined) {
+      const id = String(change.provider);
+      if (!known.has(id)) throw Object.assign(new Error('Unknown provider.'), { status: 400 });
+
+      if (change.enabled !== undefined) {
+        next.disabled = next.disabled.filter(x => x !== id);
+        if (change.enabled === false) next.disabled.push(id);
+      }
+
+      if (change.balanceUsd !== undefined) {
+        if (change.balanceUsd === null || change.balanceUsd === '') {
+          delete next.budgets[id];
+        } else {
+          const amount = Number(change.balanceUsd);
+          if (!Number.isFinite(amount) || amount < 0 || amount > MAX_USD) {
+            throw Object.assign(new Error('Balance must be a dollar amount between 0 and 1,000,000.'), { status: 400 });
+          }
+          const totals = numbers(await run(() => redis.hgetall(totalsKey(id))));
+          next.budgets[id] = {
+            amountUsd: Math.round(amount * 100) / 100,
+            setAt: new Date().toISOString(),
+            baselineMicros: totals.costMicros,
+          };
+        }
+      }
+
+      if (change.price !== undefined) {
+        if (change.price === null) {
+          delete next.prices[id];
+        } else {
+          const inputPerM = Number(change.price?.inputPerM);
+          const outputPerM = Number(change.price?.outputPerM);
+          if (![inputPerM, outputPerM].every(v => Number.isFinite(v) && v >= 0 && v <= 1000)) {
+            throw Object.assign(new Error('Prices must be dollars per million tokens, between 0 and 1000.'), { status: 400 });
+          }
+          next.prices[id] = { inputPerM, outputPerM };
+        }
+      }
+    }
+
+    return saveSettings(next);
+  }
+
+  return { getSettings, recordUsage, recordFailure, overview, update };
 }
+
+/** Our own keys: the environment's, used on our site and by clients without a key. */
+export const ourUsage = aiMeter('ai');

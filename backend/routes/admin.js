@@ -36,7 +36,7 @@ import { runDunningSweep } from '../jobs/dunning.js';
 import { summarise as diagnoseConfig } from '../config/configDoctor.js';
 import { env } from '../config/env.js';
 import { allProviders, defaultProvider, PROVIDER_IDS } from '../services/llm.js';
-import { usageOverview, updateAiSettings } from '../services/aiUsage.js';
+import { ourUsage } from '../services/aiUsage.js';
 
 const router = Router();
 
@@ -589,7 +589,7 @@ router.get('/stats/daily', asyncRoute(async (req, res) => {
  * tokens - no provider tells an API key its remaining credit.
  */
 router.get('/ai', asyncRoute(async (req, res) => {
-  const providers = await usageOverview(allProviders(), await defaultProvider());
+  const providers = await ourUsage.overview(allProviders(), await defaultProvider());
   res.json({ providers });
 }));
 
@@ -599,12 +599,12 @@ router.get('/ai', asyncRoute(async (req, res) => {
  */
 router.patch('/ai', asyncRoute(async (req, res) => {
   try {
-    await updateAiSettings(req.body || {}, PROVIDER_IDS);
+    await ourUsage.update(req.body || {}, PROVIDER_IDS);
   } catch (err) {
     if (err.status === 400) return res.status(400).json({ error: err.message });
     throw err;
   }
-  const providers = await usageOverview(allProviders(), await defaultProvider());
+  const providers = await ourUsage.overview(allProviders(), await defaultProvider());
   res.json({ providers });
 }));
 

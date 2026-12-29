@@ -29,7 +29,9 @@ import {
   LOGIN_ROLES, listLogins, createLogin, setPassword, removeLogin, removeAllLogins,
 } from '../domain/deployments/clientLogins.js';
 import { runConnectionCheck } from '../domain/deployments/check.js';
+import { copyForDeployment, copyIfDue } from '../domain/deployments/copyData.js';
 import { removeClientAi } from '../services/clientAi.js';
+import { aiKeyLimiter, clientAi } from './clientAiHandlers.js';
 import { buildClientPackage, folderName } from '../domain/clientEdition/package.js';
 import { licencePeriod, issueLicence, signingConfigured } from '../domain/clientEdition/licenceKey.js';
 
@@ -60,6 +62,7 @@ router.get('/', asyncRoute(async (req, res) => {
 router.post('/', asyncRoute(async (req, res) => {
   const created = await createDeployment(req.body || {}, { by: req.admin?.email });
   console.log(`[deployments] ${req.admin?.email} added ${created.publicUrl} (${created.status})`);
+  copyIfDue(created);
   res.status(201).json({ deployment: await withOwner(created), setup: setupInfo() });
 }));
 
@@ -81,6 +84,7 @@ router.patch('/:id', asyncRoute(async (req, res) => {
   if (!req.body || typeof req.body !== 'object') throw badRequest('Send the fields to change.');
   const updated = await updateDeployment(String(req.params.id), req.body, { by: req.admin?.email });
   if (!updated) return res.status(404).json({ error: 'No client domain with that id.' });
+  copyIfDue(updated);
   res.json({ deployment: await withOwner(updated), setup: setupInfo() });
 }));
 
@@ -120,6 +124,19 @@ router.delete('/:id/logins/:loginId', withDeployment(async (req, res, d) => {
   if (!(await removeLogin(d, req.params.loginId))) return res.status(404).json({ error: 'That login no longer exists.' });
   console.log(`[deployments] ${req.admin?.email} removed a login from ${d.publicUrl}`);
   return res.json({ logins: await listLogins(d) });
+}));
+
+/* The client's own AI keys. Entered here while setting the client up, they are
+   already there when its admin first opens AI usage. */
+const forClient = (handler) => withDeployment((req, res, d) => handler(req, res, { deployment: d, by: env.brandName }));
+
+router.get('/:id/ai', forClient(clientAi.view));
+router.put('/:id/ai/key', aiKeyLimiter, forClient(clientAi.saveKey));
+router.delete('/:id/ai/key/:provider', forClient(clientAi.removeKey));
+
+/** Brings over what the account has on our own site. Also runs by itself once a day while live. */
+router.post('/:id/copy-data', withDeployment(async (req, res, d) => {
+  res.json({ deployment: await withOwner(await copyForDeployment(d, { by: req.admin?.email })) });
 }));
 
 /* The client's own copy of the site. Both need a licence that is running. */

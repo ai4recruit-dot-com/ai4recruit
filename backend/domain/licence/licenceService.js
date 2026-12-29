@@ -31,18 +31,19 @@ function historyEntry(action, by, detail = {}) {
 
 /**
  * How many job openings each account holds now, on our site and on client
- * domains together: { email: count }. Jobs were not counted on the account
- * before December 2026, so the panel shows whichever number is higher.
+ * domains together: { email: count }. One that was copied counts once. Jobs
+ * were not counted on the account before December 2026, so the panel shows
+ * whichever number is higher.
  */
 export async function countOpenings(emails) {
   const databases = env.clientDatabaseUrl ? [runInMainDatabase, runInClientDatabase] : [runInMainDatabase];
   const counts = await Promise.all(databases.map(run => run(
-    () => Promise.all(emails.map(e => redis.scard(`openings:${norm(e)}`))),
+    () => Promise.all(emails.map(e => redis.smembers(`openings:${norm(e)}`))),
   ).catch((err) => {
     console.warn('[licence] job openings could not be counted:', err.message);
     return [];
   })));
-  return Object.fromEntries(emails.map((e, i) => [e, counts.reduce((n, c) => n + (Number(c[i]) || 0), 0)]));
+  return Object.fromEntries(emails.map((e, i) => [e, new Set(counts.flatMap(c => c[i] || [])).size]));
 }
 
 /** The licence block as the admin panel reads it. `openings` comes from countOpenings(). */

@@ -62,11 +62,15 @@ export const clientAdminAPI = {
   students: (params) => get('/students', params),
   licence: () => get('/licence'),
   support: () => get('/support'),
-  /** { key, usage, providers } - the client's own AI key, and what it has used. */
-  ai: () => get('/ai'),
-  /** { provider, apiKey, model, endpoint }. The key is tried before it is saved. */
-  saveAiKey: (data) => send('put', '/ai/key', { data }),
-  removeAiKey: () => send('delete', '/ai/key'),
+  /** The client's own AI keys and what they have used. Each answers { providers }. */
+  ai: {
+    usage: () => get('/ai'),
+    /** { defaultProvider } or { provider, enabled?, balanceUsd?, price? } */
+    update: (change) => send('patch', '/ai', { data: change }),
+    /** { provider, apiKey, model, endpoint }. The key is tried before it is saved. */
+    save: (data) => send('put', '/ai/key', { data }),
+    remove: (provider) => send('delete', `/ai/key/${provider}`),
+  },
   /** Personal data requests made on this address: see components/privacy/PrivacyDesk.jsx. */
   privacy: {
     list: () => get('/privacy'),

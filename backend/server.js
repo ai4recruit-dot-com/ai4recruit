@@ -16,6 +16,7 @@ import './jobs/sendMail.js';
 import { reportOnBoot } from './config/configDoctor.js';
 import { verifyBrandLogo } from './config/brandAsset.js';
 import { isLiveDeploymentOrigin, startDeploymentCache } from './domain/deployments/deployments.js';
+import { startDataCopyScheduler } from './domain/deployments/copyData.js';
 
 try {
   assertEnv();
@@ -67,6 +68,8 @@ httpServer.listen(env.port, () => {
   startRetentionScheduler();
   // Live client domains, held in memory for CORS and emailed links.
   startDeploymentCache();
+  // What a client's account made on our site, brought to its own address.
+  startDataCopyScheduler();
 
   // Settings whose failure is otherwise silent - a logo URL that serves HTML,
   // emailed links pointing at a site that is not this one, an unverified

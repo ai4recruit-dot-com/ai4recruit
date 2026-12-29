@@ -30,7 +30,7 @@ import { env } from '../config/env.js';
 import { store, norm } from '../data/store.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import {
-  asyncRoute, requireEmail, requireString, requireInt, requireOneOf, optionalString, badRequest,
+  asyncRoute, requireEmail, requireString, requireInt, badRequest,
 } from '../shared/validate.js';
 import { compareDummyPassword } from '../domain/identity/password.js';
 import { accountState } from '../domain/billing/billingCycle.js';
@@ -40,8 +40,7 @@ import { checkLogin, readLogins, sessionLogin } from '../domain/deployments/clie
 import { runForDeployment } from '../data/tenant.js';
 import { hiringStats, loadHiring } from '../domain/clientAdmin/hiring.js';
 import { matchesStage, STAGES } from '../domain/clientAdmin/students.js';
-import { clientUsage, describeClientKey, readClientKey, removeClientKey, saveClientKey } from '../services/clientAi.js';
-import { CLIENT_PROVIDERS, clientProviderChoices, testClientKey } from '../services/llm.js';
+import { aiKeyLimiter, clientAi } from './clientAiHandlers.js';
 import { licencePage } from './billing.js';
 import { privacyHandlers } from './privacy.js';
 
@@ -207,74 +206,17 @@ router.get('/support', asyncRoute(async (req, res) => {
   });
 }));
 
-/* ── The client's own AI key ──────────────────────────────────────────── */
+/* ── The client's own AI keys and what they have used ─────────────────── */
 
-const aiKeyLimiter = rateLimit({ name: 'client-ai-key', max: 20, windowSeconds: 60 * 60, keyFn: req => req.client.deployment.id });
-
-// An Azure key comes with an address our server then calls, so it must be Azure's.
-const AZURE_HOST = /^[a-z0-9-]+\.(openai\.azure\.com|services\.ai\.azure\.com|cognitiveservices\.azure\.com)$/;
-
-function azureEndpoint(value) {
-  let url;
-  try {
-    url = new URL(String(value || '').trim());
-  } catch {
-    throw badRequest('Enter the Azure endpoint, e.g. https://your-resource.openai.azure.com');
-  }
-  if (url.protocol !== 'https:' || url.port || url.username || !AZURE_HOST.test(url.hostname)) {
-    throw badRequest('The endpoint must be your Azure address, e.g. https://your-resource.openai.azure.com');
-  }
-  return url.origin;
-}
-
-const aiView = async (deployment) => {
-  const [key, usage] = await Promise.all([describeClientKey(deployment), clientUsage(deployment)]);
-  return { key, usage, providers: clientProviderChoices() };
-};
-
-/** The key's provider and last four characters, and what it has used. Our own AI usage is never here. */
-router.get('/ai', asyncRoute(async (req, res) => {
-  res.json(await aiView(req.client.deployment));
+// Our own AI usage is never here. See clientAiHandlers.js.
+const ai = (handler) => asyncRoute((req, res) => handler(req, res, {
+  deployment: req.client.deployment, by: (req.client.login || req.client.user).email,
 }));
 
-/**
- * Body: { provider, apiKey, model, endpoint }. Tried with the provider before it
- * is saved. A blank apiKey keeps the stored one, to change only the model.
- */
-router.put('/ai/key', aiKeyLimiter, asyncRoute(async (req, res) => {
-  const { deployment, user, login } = req.client;
-  const provider = requireOneOf(req.body?.provider, 'AI provider', CLIENT_PROVIDERS);
-  const choice = clientProviderChoices().find(p => p.id === provider);
-  const model = optionalString(req.body.model, 'Model', { max: 100 }) || choice.defaultModel;
-  if (!model) throw badRequest('Enter the name of your Azure deployment as the model.');
-  if (!/^[\w.:/-]+$/.test(model)) throw badRequest('That model name has characters a model name cannot have.');
-  const endpoint = choice.needsEndpoint ? azureEndpoint(req.body.endpoint) : null;
-
-  let apiKey = optionalString(req.body.apiKey, 'API key', { max: 400 });
-  if (!apiKey) {
-    const stored = await readClientKey(deployment);
-    // Never sent to another provider or address than the one it was given for.
-    if (stored?.provider === provider && stored.endpoint === endpoint) apiKey = stored.apiKey;
-  }
-  if (!apiKey) throw badRequest('Enter the API key.');
-  if (!/^[\x21-\x7e]{8,}$/.test(apiKey)) throw badRequest('That does not look like an API key. Copy it again from the provider, without spaces.');
-
-  const own = { provider, model, endpoint, apiKey };
-  try {
-    await testClientKey(deployment, own);
-  } catch (err) {
-    return res.status(422).json({ error: `The key was not saved. ${err.message}`, code: 'AI_KEY_REJECTED' });
-  }
-  const by = (login || user).email;
-  await saveClientKey(deployment, own, { by });
-  console.log(`[client-admin] ${by} set the AI key of ${deployment.publicUrl} (${provider})`);
-  return res.json(await aiView(deployment));
-}));
-
-router.delete('/ai/key', asyncRoute(async (req, res) => {
-  await removeClientKey(req.client.deployment);
-  res.json(await aiView(req.client.deployment));
-}));
+router.get('/ai', ai(clientAi.view));
+router.patch('/ai', ai(clientAi.update));
+router.put('/ai/key', aiKeyLimiter, ai(clientAi.saveKey));
+router.delete('/ai/key/:provider', ai(clientAi.removeKey));
 
 /* ── Personal data requests made on this client's address ─────────────── */
 

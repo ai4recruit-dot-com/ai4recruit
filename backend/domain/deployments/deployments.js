@@ -302,6 +302,7 @@ export async function createDeployment(body = {}, { by } = {}) {
       notes,
       status,
       lastCheck: null,
+      dataCopy: null,
       createdAt: now,
       updatedAt: now,
       createdBy: by || null,
@@ -379,6 +380,9 @@ export const recordCheck = (id, lastCheck) => record(id, { lastCheck });
 
 /** Notes who last downloaded this client's code or licence key, and when. */
 export const recordDownload = (id, kind, by) => record(id, { [kind]: { at: new Date().toISOString(), by } });
+
+/** Notes when the client's earlier data was copied to its address, and how much (copyData.js). */
+export const recordDataCopy = (id, dataCopy) => record(id, { dataCopy });
 
 async function record(id, fields) {
   const updated = await withDeploymentLock(id, async () => {

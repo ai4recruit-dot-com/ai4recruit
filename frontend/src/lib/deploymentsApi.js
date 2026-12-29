@@ -42,6 +42,15 @@ export const deploymentsAPI = {
   addLogin: (id, data) => api.post(`${one(id)}/logins`, data, adminConfig()).then(r => r.data),
   setLoginPassword: (id, loginId, password) => api.put(`${one(id)}/logins/${loginId}`, { password }, adminConfig()).then(r => r.data),
   removeLogin: (id, loginId) => api.delete(`${one(id)}/logins/${loginId}`, adminConfig()).then(r => r.data),
+  /** This client's own AI keys, for components/ai/ClientAiKeys.jsx. Each answers { providers }. */
+  ai: (id) => ({
+    usage: () => api.get(`${one(id)}/ai`, adminConfig()).then(r => r.data),
+    // The key is tried with the provider before it is saved.
+    save: (data) => api.put(`${one(id)}/ai/key`, data, adminConfig({ timeout: 90_000 })).then(r => r.data),
+    remove: (provider) => api.delete(`${one(id)}/ai/key/${provider}`, adminConfig()).then(r => r.data),
+  }),
+  /** Brings over what the account made on our own site. */
+  copyData: (id) => api.post(`${one(id)}/copy-data`, {}, adminConfig({ timeout: 180_000 })).then(r => r.data),
   /** This client's own copy of the site, as a ZIP. */
   downloadCode: (id) => save(`${one(id)}/code`, 'client-code.zip'),
   downloadLicenceKey: (id) => save(`${one(id)}/licence-key`, 'licence-key.txt'),
