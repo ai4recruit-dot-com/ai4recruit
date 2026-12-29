@@ -35,6 +35,7 @@ const OpeningDetails = lazy(() => import('./pages/recruiter/OpeningDetails.jsx')
 const Apply = lazy(() => import('./pages/public/Apply.jsx'));
 const Settings = lazy(() => import('./pages/recruiter/Settings.jsx'));
 const Billing = lazy(() => import('./pages/recruiter/Billing.jsx'));
+const PrivacyRequests = lazy(() => import('./pages/recruiter/PrivacyRequests.jsx'));
 // The fork an emailed link lands on: the mobile app when it is installed, the
 // website when it is not. Eager would be wrong - most visitors never see it -
 // but it is small, so the chunk lands fast.
@@ -63,9 +64,11 @@ const ClientAdminStudents = lazy(() => import('./pages/clientAdmin/ClientAdminSt
 const clientAdminList = (name) => lazy(() => import('./pages/clientAdmin/ClientAdminLists.jsx').then(m => ({ default: m[name] })));
 const ClientAdminAssessments = clientAdminList('ClientAdminAssessments');
 const ClientAdminSupport = clientAdminList('ClientAdminSupport');
+const ClientAdminLicence = clientAdminList('ClientAdminLicence');
 const ClientAdminPrivacy = clientAdminList('ClientAdminPrivacy');
+const ClientAdminAI = lazy(() => import('./pages/clientAdmin/ClientAdminAI.jsx'));
 const PrivacyRequest = lazy(() => import('./pages/public/PrivacyRequest.jsx'));
-// A client domain's own home page (www.example.com/campus-recruit). Lazy: our own
+// A client domain's own home page (www.example.com/ta). Lazy: our own
 // visitors never load it.
 const DeploymentHome = lazy(() => import('./pages/public/DeploymentHome.jsx'));
 
@@ -75,7 +78,7 @@ function guarded(element) {
 
 export default function App() {
   // The basename comes from the client domain this page is served on
-  // ("/campus-recruit" on www.example.com/campus-recruit), or "/" on our own
+  // ("/ta" on www.example.com/ta), or "/" on our own
   // site. It is not Vite's BASE_URL any more: that is where assets load from,
   // which on a client domain is our absolute origin, not a path.
   const basename = getBasename();
@@ -117,6 +120,7 @@ export default function App() {
               <Route path="/recruiter/interviews" element={guarded(<Interviews />)} />
               <Route path="/recruiter/offers" element={guarded(<Offers />)} />
               <Route path="/recruiter/billing" element={guarded(<Billing />)} />
+              <Route path="/recruiter/privacy" element={guarded(<PrivacyRequests />)} />
               <Route path="/recruiter/settings" element={guarded(<Settings />)} />
 
               {/* Candidate - public by design, reached from an emailed link */}
@@ -142,15 +146,20 @@ export default function App() {
                   registration route: admins are created through the API with
                   the server's ADMIN_TOKEN. */}
               {/* On a client domain /admin is that client's own panel: their
-                  students, and no customers, licences or client domains. The
+                  candidates, licence, AI key and requests, and nothing about any
+                  other company. The
                   super admin's panel exists only on our own site. */}
               {onClientDomain ? (
                 <>
                   <Route path="/admin/login" element={<ClientAdminLogin />} />
                   <Route path="/admin" element={<ClientAdminOverview />} />
-                  <Route path="/admin/students" element={<ClientAdminStudents />} />
+                  <Route path="/admin/candidates" element={<ClientAdminStudents />} />
+                  {/* The page's address before it was renamed. */}
+                  <Route path="/admin/students" element={<Navigate to="/admin/candidates" replace />} />
                   <Route path="/admin/assessments" element={<ClientAdminAssessments />} />
+                  <Route path="/admin/licence" element={<ClientAdminLicence />} />
                   <Route path="/admin/support" element={<ClientAdminSupport />} />
+                  <Route path="/admin/ai" element={<ClientAdminAI />} />
                   <Route path="/admin/privacy" element={<ClientAdminPrivacy />} />
                 </>
               ) : (

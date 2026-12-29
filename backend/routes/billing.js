@@ -32,18 +32,18 @@ router.get('/plans', (req, res) => {
 });
 
 // ── Licence ──────────────────────────────────────────────────────────────
+/** The licence page, for a recruiter here and for a client's admin. No notes or history. */
+export const licencePage = (user) => ({
+  licence: publicLicence(licenceState(user), user),
+  termMonths: LICENCE_TERM_MONTHS,
+  company: user.companyName || null,
+  contactEmail: env.supportEmail,
+});
+
 router.get('/licence', requireAuth, asyncRoute(async (req, res) => {
   const user = await store.getUser(req.user.email);
   if (!user) return res.status(401).json({ error: 'This account no longer exists.' });
-
-  const state = licenceState(user);
-
-  res.json({
-    licence: publicLicence(state, user),
-    termMonths: LICENCE_TERM_MONTHS,
-    company: user.companyName || null,
-    contactEmail: env.supportEmail,
-  });
+  res.json(licencePage(user));
 }));
 
 // ── Current entitlement + live usage ─────────────────────────────────────

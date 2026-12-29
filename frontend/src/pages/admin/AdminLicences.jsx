@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
 import LicencePanel, {
+  trialUse,
   KIND_LABEL, licenceTone, licenceStatusText, licenceTerm,
 } from '../../components/admin/LicencePanel.jsx';
 import { adminAPI, errorMessage } from '../../api.js';
@@ -14,7 +15,7 @@ import { useToast } from '../../lib/toast.jsx';
  * AI4RECRUIT is licensed directly, a year at a time, so this is the operator's
  * licence desk: who holds a licence and from when to when, who is on a trial,
  * and whose licence is about to end. Every action - set the licence dates,
- * renew for a year, send a renewal notice, set a trial's role limit - happens
+ * renew for a year, send a renewal notice, set a trial's limit - happens
  * on the row, without leaving the page.
  */
 
@@ -124,7 +125,7 @@ export default function AdminLicences() {
           tone={counts.expiring ? 'text-amber-600' : 'text-ink-900'}
           sub="12-month licences in their last 30 days"
         />
-        <Stat label="On trial" value={counts.trial ?? '-'} sub={`${data?.defaults?.trialHours || 48}h · up to ${data?.defaults?.trialRoleLimit || 5} roles`} />
+        <Stat label="On trial" value={counts.trial ?? '-'} sub={`${data?.defaults?.trialHours || 48}h · up to ${data?.defaults?.trialRoleLimit || 5} assessments + ${data?.defaults?.trialRoleLimit || 5} jobs`} />
       </div>
 
       {/* Filters + search */}
@@ -232,7 +233,7 @@ function FragmentRow({ view, isOpen, onToggle, onChanged }) {
         </td>
         <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-700">
           {timeLeft(view)}
-          {view.roles && <span className="block text-2xs text-ink-400">{view.roles.used}/{view.roles.limit} roles</span>}
+          {view.roles && <span className="block text-2xs text-ink-400">{trialUse(view.roles)}</span>}
         </td>
         <td className="px-4 py-3 text-right">
           <button

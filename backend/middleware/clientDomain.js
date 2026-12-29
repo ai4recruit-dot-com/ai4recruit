@@ -35,13 +35,18 @@ function recruiterSessions(req) {
 }
 
 export async function clientDomain(req, res, next) {
+  // A page asking which client it is on cannot name one yet. Refusing the
+  // session it carries signed a client's recruiter out on every reload.
+  if (req.path.startsWith('/api/public/deployment')) return next();
   const id = String(req.headers['x-client-domain'] || req.query.cd || '').trim();
   const sessions = recruiterSessions(req);
   // A client's login on our own site, or on another client's.
   if (sessions.some(s => s.deploymentId && s.deploymentId !== id)) return res.status(401).json(WRONG_SITE);
   if (!id) return next();
   try {
-    const deployment = await getDeployment(id.slice(0, 80));
+    // Read together: each is a trip to a different database.
+    const siteId = id.slice(0, 80);
+    const [deployment, logins] = await Promise.all([getDeployment(siteId), sessions.length ? readLogins({ id: siteId }) : []]);
     if (!deployment) return res.status(404).json({ error: 'This site is no longer configured.', code: 'NO_DEPLOYMENT' });
 
     if (req.method === 'POST' && req.path === '/api/auth/signup') {
@@ -49,7 +54,6 @@ export async function clientDomain(req, res, next) {
     }
     if (sessions.length) {
       if (sessions.some(s => norm(s.email) !== norm(deployment.ownerEmail))) return res.status(401).json(WRONG_SITE);
-      const logins = await readLogins(deployment);
       const checked = sessions.map(s => sessionLogin(logins, 'recruiter', s));
       if (checked.some(c => !c.valid)) {
         return res.status(401).json({ error: 'This session has ended. Sign in again.', code: 'SESSION_ENDED' });

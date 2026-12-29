@@ -5,18 +5,23 @@
 //   /api/admin          the super admin, on ai4recruit.com: every customer,
 //                       licences, client domains.
 //   /api/client-admin   one client's admin, on that client's address, e.g.
-//                       www.example.com/campus-recruit/admin. Their students and
-//                       assessments, and nothing about any other company.
+//                       www.example.com/ta/admin. Their candidates,
+//                       assessments, licence, support, AI key and privacy
+//                       requests, and nothing about any other company.
 //
 // The client's admin signs in with a login the super admin made for them, kept
-// in the client database (domain/deployments/clientLogins.js). The token carries its own role, so it opens
-// neither the super admin's endpoints nor the recruiter's, and every request
-// checks again that the domain still belongs to that account. The account is in
-// the main database, the students in the client one (data/tenant.js).
+// in the client database (domain/deployments/clientLogins.js). The token carries
+// its own role, so it opens neither the super admin's endpoints nor the
+// recruiter's, and every request checks again that the domain still belongs to
+// that account. The account is in the main database, the candidates in the
+// client one (data/tenant.js). In the code and the API a candidate is a
+// "student", the name this panel first had for them.
 //
-// Everything here only reads. When the licence ends the panel therefore keeps
-// working as it is, and creating anything in the recruiter panel is refused by
-// middleware/accountStatus.js until the super admin extends the licence.
+// Nothing here creates hiring data: this panel reads it, answers privacy
+// requests and holds the client's own AI key. When the licence ends it
+// therefore keeps working as it is, and creating anything in the recruiter
+// panel is refused by middleware/accountStatus.js until the super admin extends
+// the licence. Answering a privacy request is a duty that does not end with it.
 
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -24,7 +29,9 @@ import { Router } from 'express';
 import { env } from '../config/env.js';
 import { store, norm } from '../data/store.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { asyncRoute, requireEmail, requireString, requireInt, badRequest } from '../shared/validate.js';
+import {
+  asyncRoute, requireEmail, requireString, requireInt, requireOneOf, optionalString, badRequest,
+} from '../shared/validate.js';
 import { compareDummyPassword } from '../domain/identity/password.js';
 import { accountState } from '../domain/billing/billingCycle.js';
 import { companyLabel } from '../domain/billing/customer.js';
@@ -33,6 +40,10 @@ import { checkLogin, readLogins, sessionLogin } from '../domain/deployments/clie
 import { runForDeployment } from '../data/tenant.js';
 import { hiringStats, loadHiring } from '../domain/clientAdmin/hiring.js';
 import { matchesStage, STAGES } from '../domain/clientAdmin/students.js';
+import { clientUsage, describeClientKey, readClientKey, removeClientKey, saveClientKey } from '../services/clientAi.js';
+import { CLIENT_PROVIDERS, clientProviderChoices, testClientKey } from '../services/llm.js';
+import { licencePage } from './billing.js';
+import { privacyHandlers } from './privacy.js';
 
 const ROLE = 'client-admin';
 const router = Router();
@@ -46,7 +57,7 @@ function adminView(user, deployment, login) {
     name: (login || user).name,
     company: companyLabel(user),
     clientName: deployment.clientName,
-    // Said as a plain fact with no dates: the licence is managed by the super admin.
+    // The dates are on the Licence page; only the super admin changes them.
     readOnly: !state.active,
     message: state.message || null,
   };
@@ -112,8 +123,11 @@ const requireClientAdmin = asyncRoute(async (req, res, next) => {
     return res.status(403).json({ error: 'This endpoint requires this site\'s admin account.', code: 'NOT_CLIENT_ADMIN' });
   }
 
-  const [user, deployment] = await Promise.all([store.getUser(payload.email), getDeployment(payload.deploymentId)]);
-  const session = deployment ? sessionLogin(await readLogins(deployment), 'admin', payload) : { valid: false };
+  // Read together: the logins are in the other database.
+  const [user, deployment, logins] = await Promise.all([
+    store.getUser(payload.email), getDeployment(payload.deploymentId), readLogins({ id: payload.deploymentId }),
+  ]);
+  const session = deployment ? sessionLogin(logins, 'admin', payload) : { valid: false };
   // A customer account's own password change ends its own sessions, not its logins'.
   const changedAt = !payload.loginId && user?.passwordChangedAt ? new Date(user.passwordChangedAt).getTime() : 0;
   const valid = user && session.valid
@@ -180,31 +194,103 @@ router.get('/assessments', asyncRoute(async (req, res) => {
   res.json({ data: assessments });
 }));
 
-/** Support questions this account sent, and the answers. Never internal notes. */
+/** The licence as the super admin set it. Shown, not changed, here. */
+router.get('/licence', (req, res) => {
+  res.json(licencePage(req.client.user));
+});
+
+/** Support questions sent from this address or this account, and the answers. Never internal notes. */
 router.get('/support', asyncRoute(async (req, res) => {
   const all = await store.listSupportQueries();
-  const mine = all.filter(q => norm(q.fromAccount) === req.client.email);
+  const { deployment, email } = req.client;
+  const mine = all.filter(q => q.deploymentId === deployment.id || norm(q.fromAccount) === email);
   res.json({
     data: mine.map(q => ({
-      id: q.id, subject: q.subject, message: q.message, status: q.status, createdAt: q.createdAt,
+      id: q.id, name: q.name, email: q.email, subject: q.subject, message: q.message, status: q.status, createdAt: q.createdAt,
       replies: (q.replies || []).map(r => ({ at: r.at, body: r.body })),
     })),
   });
 }));
 
-/**
- * Personal data requests from this client's own students. Type and status
- * only: the same person may also have dealt with another company, and what they
- * wrote is for whoever answers it.
- */
-router.get('/privacy', asyncRoute(async (req, res) => {
-  const [{ students }, requests] = await Promise.all([loadHiring(req.client.email), store.listPrivacyRequests()]);
-  const mine = new Set(students.map(s => s.email));
-  res.json({
-    data: requests.filter(r => mine.has(norm(r.email))).map(r => ({
-      id: r.id, email: r.email, type: r.type, status: r.status, createdAt: r.createdAt, dueBy: r.dueBy,
-    })),
-  });
+/* ── The client's own AI key ──────────────────────────────────────────── */
+
+const aiKeyLimiter = rateLimit({ name: 'client-ai-key', max: 20, windowSeconds: 60 * 60, keyFn: req => req.client.deployment.id });
+
+// An Azure key comes with an address our server then calls, so it must be Azure's.
+const AZURE_HOST = /^[a-z0-9-]+\.(openai\.azure\.com|services\.ai\.azure\.com|cognitiveservices\.azure\.com)$/;
+
+function azureEndpoint(value) {
+  let url;
+  try {
+    url = new URL(String(value || '').trim());
+  } catch {
+    throw badRequest('Enter the Azure endpoint, e.g. https://your-resource.openai.azure.com');
+  }
+  if (url.protocol !== 'https:' || url.port || url.username || !AZURE_HOST.test(url.hostname)) {
+    throw badRequest('The endpoint must be your Azure address, e.g. https://your-resource.openai.azure.com');
+  }
+  return url.origin;
+}
+
+const aiView = async (deployment) => {
+  const [key, usage] = await Promise.all([describeClientKey(deployment), clientUsage(deployment)]);
+  return { key, usage, providers: clientProviderChoices() };
+};
+
+/** The key's provider and last four characters, and what it has used. Our own AI usage is never here. */
+router.get('/ai', asyncRoute(async (req, res) => {
+  res.json(await aiView(req.client.deployment));
 }));
+
+/**
+ * Body: { provider, apiKey, model, endpoint }. Tried with the provider before it
+ * is saved. A blank apiKey keeps the stored one, to change only the model.
+ */
+router.put('/ai/key', aiKeyLimiter, asyncRoute(async (req, res) => {
+  const { deployment, user, login } = req.client;
+  const provider = requireOneOf(req.body?.provider, 'AI provider', CLIENT_PROVIDERS);
+  const choice = clientProviderChoices().find(p => p.id === provider);
+  const model = optionalString(req.body.model, 'Model', { max: 100 }) || choice.defaultModel;
+  if (!model) throw badRequest('Enter the name of your Azure deployment as the model.');
+  if (!/^[\w.:/-]+$/.test(model)) throw badRequest('That model name has characters a model name cannot have.');
+  const endpoint = choice.needsEndpoint ? azureEndpoint(req.body.endpoint) : null;
+
+  let apiKey = optionalString(req.body.apiKey, 'API key', { max: 400 });
+  if (!apiKey) {
+    const stored = await readClientKey(deployment);
+    // Never sent to another provider or address than the one it was given for.
+    if (stored?.provider === provider && stored.endpoint === endpoint) apiKey = stored.apiKey;
+  }
+  if (!apiKey) throw badRequest('Enter the API key.');
+  if (!/^[\x21-\x7e]{8,}$/.test(apiKey)) throw badRequest('That does not look like an API key. Copy it again from the provider, without spaces.');
+
+  const own = { provider, model, endpoint, apiKey };
+  try {
+    await testClientKey(deployment, own);
+  } catch (err) {
+    return res.status(422).json({ error: `The key was not saved. ${err.message}`, code: 'AI_KEY_REJECTED' });
+  }
+  const by = (login || user).email;
+  await saveClientKey(deployment, own, { by });
+  console.log(`[client-admin] ${by} set the AI key of ${deployment.publicUrl} (${provider})`);
+  return res.json(await aiView(deployment));
+}));
+
+router.delete('/ai/key', asyncRoute(async (req, res) => {
+  await removeClientKey(req.client.deployment);
+  res.json(await aiView(req.client.deployment));
+}));
+
+/* ── Personal data requests made on this client's address ─────────────── */
+
+const privacy = privacyHandlers(req => ({
+  deployment: req.client.deployment, by: (req.client.login || req.client.user).email,
+}));
+
+router.get('/privacy', privacy.list);
+router.get('/privacy/:id', privacy.get);
+router.patch('/privacy/:id', privacy.update);
+router.post('/privacy/:id/erase', privacy.erase);
+router.post('/privacy/:id/send-summary', privacy.sendSummary);
 
 export default router;

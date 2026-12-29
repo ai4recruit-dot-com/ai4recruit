@@ -45,7 +45,7 @@ export default function ClientAdminLogin() {
         <div className="mb-8 text-center">
           <Logo to="/" size="lg" />
           <h1 className="mt-5 font-display text-xl font-semibold text-ink-900">Admin sign in</h1>
-          <p className="mt-1 text-sm text-ink-500">Students and assessments at {brand.name}</p>
+          <p className="mt-1 text-sm text-ink-500">Candidates and assessments at {brand.name}</p>
         </div>
         <form onSubmit={submit} className="card space-y-4" noValidate>
           {error && <Alert tone="error">{error}</Alert>}

@@ -9,7 +9,7 @@ import TrialBanner from './TrialBanner.jsx';
 import { useAccountStatus } from '../../lib/accountStatus.js';
 import {
   Logo, Button, ClipboardIcon, VideoIcon, FileTextIcon, SettingsIcon,
-  LogOutIcon, MenuIcon, XIcon, PlusIcon, CardIcon, BriefcaseIcon,
+  LogOutIcon, MenuIcon, XIcon, PlusIcon, CardIcon, BriefcaseIcon, ShieldIcon,
 } from '../ui/index.jsx';
 
 // Every recruiter screen previously carried its own bespoke header, so there
@@ -23,6 +23,7 @@ const NAV = [
   { to: '/recruiter/offers', label: 'Offer Letters', Icon: FileTextIcon },
   // The company's licence: from when to when, and how to renew.
   { to: '/recruiter/billing', label: 'Licence', Icon: CardIcon },
+  { to: '/recruiter/privacy', label: 'Privacy requests', Icon: ShieldIcon },
   { to: '/recruiter/settings', label: 'Settings', Icon: SettingsIcon },
 ];
 

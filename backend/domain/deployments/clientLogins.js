@@ -35,6 +35,12 @@ const publicLogin = ({ id, role, email, name, createdAt, lastLoginAt }) => (
 
 export const listLogins = async (deployment) => (await readLogins(deployment)).map(publicLogin);
 
+/** Who runs this client's admin panel, for a notice that something waits there. */
+export async function adminEmails(deployment) {
+  const admins = (await readLogins(deployment)).filter(l => l.role === 'admin').map(l => l.email);
+  return admins.length ? admins : [deployment.ownerEmail].filter(Boolean);
+}
+
 /** Reads, changes and writes the list under a lock. `change` gets the array and may throw. */
 async function changeLogins(deployment, change) {
   if (!env.clientDatabaseUrl) {
@@ -160,7 +166,9 @@ export async function checkLogin(deployment, role, rawEmail, password) {
     return { ownLogins: true, login: null };
   }
   if (!(await bcrypt.compare(password, found.passwordHash))) return { ownLogins: true, login: null };
-  await patchLogins(deployment, l => l.id === found.id, { lastLoginAt: new Date().toISOString() });
+  // Not waited for: it takes four trips to the database and the sign-in does not need it.
+  patchLogins(deployment, l => l.id === found.id, { lastLoginAt: new Date().toISOString() })
+    .catch(err => console.warn('[client-login] last sign-in was not recorded:', err.message));
   return { ownLogins: true, login: found };
 }
 

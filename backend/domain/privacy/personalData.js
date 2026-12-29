@@ -84,8 +84,9 @@ const DATABASES = {
 };
 
 /** What the hiring records hold, across both databases. Each row says which it came from. */
-async function findHiringData(target) {
-  const names = env.clientDatabaseUrl ? ['main', 'client'] : ['main'];
+async function findHiringData(target, deployment) {
+  const names = deployment ? ['client'] : env.clientDatabaseUrl ? ['main', 'client'] : ['main'];
+  const owner = norm(deployment?.ownerEmail);
   const parts = await Promise.all(names.map(db => DATABASES[db](async () => {
     const found = await Promise.all([
       store.findEmailInAssessments(target),
@@ -93,18 +94,26 @@ async function findHiringData(target) {
       findByField('offer:*', target),
       findByField('interview:*', target),
     ]);
-    return found.map(rows => rows.map(row => ({ ...row, db })));
+    return found.map(rows => rows
+      .filter(row => !deployment || (owner && norm(row.recruiterId) === owner))
+      .map(row => ({ ...row, db })));
   })));
   return [0, 1, 2, 3].map(i => parts.flatMap(p => p[i]));
 }
 
-/** Everything held about this email, without changing anything. */
-export async function findPersonalData(email) {
+/**
+ * Everything held about this email, without changing anything.
+ *
+ * With `deployment`, only what that client holds: the same person may have
+ * applied to other companies on the platform, and that is not theirs to see.
+ */
+export async function findPersonalData(email, { deployment = null } = {}) {
   const target = norm(email);
   const [[assessments, applications, offers, interviews], supportQueries, account] = await Promise.all([
-    findHiringData(target),
-    store.listSupportQueries().then(list => list.filter(q => norm(q.email) === target)),
-    store.getUser(target),
+    findHiringData(target, deployment),
+    store.listSupportQueries().then(list => list.filter(q => norm(q.email) === target
+      && (!deployment || q.deploymentId === deployment.id))),
+    deployment ? null : store.getUser(target),
   ]);
   return {
     email: target,
@@ -137,10 +146,11 @@ export async function findPersonalData(email) {
 /**
  * Erases this email's assessment attempts, invitations, applications and
  * support queries. Returns counts of what went, and what was kept and why.
+ * With `deployment`, only what that client holds.
  */
-export async function erasePersonalData(email) {
+export async function erasePersonalData(email, { deployment = null } = {}) {
   const target = norm(email);
-  const found = await findPersonalData(target);
+  const found = await findPersonalData(target, { deployment });
   let attempts = 0;
   let files = 0;
 

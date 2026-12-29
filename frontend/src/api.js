@@ -11,7 +11,7 @@ import { clearClientAdmin } from './lib/clientAdmin.js';
 
 /**
  * The current path as the router sees it. On a client domain the browser shows
- * /campus-recruit/recruiter/..., the router knows it as /recruiter/....
+ * /ta/recruiter/..., the router knows it as /recruiter/....
  */
 function routerPath() {
   const base = getBasename();
@@ -45,6 +45,8 @@ api.interceptors.request.use((config) => {
     if (token) config.headers.Authorization = `Bearer ${token}`;
     return config;
   }
+  // Public, and asked before the site knows whose session it holds.
+  if (config._noSession) return config;
   // An explicit Authorization wins. The interview room passes its own
   // link-scoped token, and overwriting it with whatever recruiter session
   // happens to be in localStorage would send the wrong credential.
@@ -422,6 +424,15 @@ export const supportAPI = {
 export const privacyAPI = {
   requestCode: (email) => api.post('/privacy/otp', { email }).then(r => r.data),
   submit: (payload) => api.post('/privacy/requests', payload).then(r => r.data),
+};
+
+/** The recruiter panel's Privacy requests page: see components/privacy/PrivacyDesk.jsx. */
+export const recruiterPrivacyAPI = {
+  list: () => api.get('/recruiter/privacy/requests').then(r => r.data),
+  get: (id) => api.get(`/recruiter/privacy/requests/${encodeURIComponent(id)}`).then(r => r.data),
+  update: (id, patch) => api.patch(`/recruiter/privacy/requests/${encodeURIComponent(id)}`, patch).then(r => r.data),
+  erase: (id) => api.post(`/recruiter/privacy/requests/${encodeURIComponent(id)}/erase`, {}).then(r => r.data),
+  sendSummary: (id) => api.post(`/recruiter/privacy/requests/${encodeURIComponent(id)}/send-summary`, {}).then(r => r.data),
 };
 
 // ── Mobile deep links ───────────────────────────────────────────────────

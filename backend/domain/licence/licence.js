@@ -17,8 +17,9 @@
 //     nothing new can be created, until an operator renews it.
 //   · An operator can suspend a licence at any time; that is read-only too.
 //   · A new signup gets a trial: every feature, for TRIAL_HOURS (48), capped at
-//     a number of roles (assessments) between 1 and 5 that an operator can set
-//     per customer. After that the account is read-only until it is licensed.
+//     5 assessments and 5 job openings. An operator can lower that number (1 to
+//     5) per customer. After that the account is read-only until it is licensed.
+//     A licence has no cap.
 //   · Accounts that predate licences - existing paying customers and old free
 //     accounts with no trial clock - are left fully usable until an operator
 //     sets a licence for them. Locking out people who have done nothing wrong
@@ -35,7 +36,7 @@ const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 /** How long a trial runs, in hours. */
 export const TRIAL_HOURS = Math.max(1, Number(process.env.TRIAL_HOURS) || 48);
 
-/** Roles (assessments) a trial may create, unless an operator sets another number. */
+/** Assessments, and as many job openings, a trial may create unless an operator sets another number. */
 export const DEFAULT_TRIAL_ROLE_LIMIT = clamp(Number(process.env.TRIAL_ROLE_LIMIT) || 5, 1, 5);
 export const TRIAL_ROLE_LIMIT_MIN = 1;
 export const TRIAL_ROLE_LIMIT_MAX = 5;
@@ -68,7 +69,7 @@ export function termEndFrom(from = new Date(), months = LICENCE_TERM_MONTHS) {
   return d.toISOString();
 }
 
-/** The trial's role cap for this account, always within 1..5. */
+/** The trial's cap for this account, always within 1..5. It applies to assessments and to jobs. */
 export function trialRoleLimitOf(user) {
   const set = Number(user?.licence?.trialRoleLimit);
   return Number.isFinite(set) && set > 0
@@ -201,11 +202,17 @@ export function readOnlyError(state, supportEmail) {
   };
 }
 
-/** Roles used and left on a trial. */
+/**
+ * Assessments used and left on a trial, and the same for job openings in
+ * `jobs`. Both count what was created, so deleting one does not free a place.
+ */
 export function trialRoles(user, state = licenceState(user)) {
   if (state.kind !== 'trial') return null;
-  const used = Number(user?.usage?.freeAssessmentsUsed) || 0;
-  return { used, limit: state.roleLimit, remaining: Math.max(0, state.roleLimit - used) };
+  const count = (created) => {
+    const used = Number(created) || 0;
+    return { used, limit: state.roleLimit, remaining: Math.max(0, state.roleLimit - used) };
+  };
+  return { ...count(user?.usage?.freeAssessmentsUsed), jobs: count(user?.usage?.freeOpeningsUsed) };
 }
 
 /** The shape the customer's app reads. */
@@ -274,7 +281,7 @@ export function readLicenceInput(body = {}, current = null, now = new Date()) {
   if (body.trialRoleLimit !== undefined && body.trialRoleLimit !== null && body.trialRoleLimit !== '') {
     const n = Number(body.trialRoleLimit);
     if (!Number.isInteger(n) || n < TRIAL_ROLE_LIMIT_MIN || n > TRIAL_ROLE_LIMIT_MAX) {
-      return { error: `Trial role limit must be a whole number from ${TRIAL_ROLE_LIMIT_MIN} to ${TRIAL_ROLE_LIMIT_MAX}.` };
+      return { error: `Trial limit must be a whole number from ${TRIAL_ROLE_LIMIT_MIN} to ${TRIAL_ROLE_LIMIT_MAX}.` };
     }
     trialRoleLimit = n;
   }

@@ -219,6 +219,9 @@ export function readUsage(user, now = new Date()) {
     freeAssessmentsUsed: Number(raw.freeAssessmentsUsed) || 0,
     // Assessments created on any plan - reporting only, never gates anything.
     assessmentsCreated: Number(raw.assessmentsCreated) || 0,
+    // The same two counters for job openings.
+    freeOpeningsUsed: Number(raw.freeOpeningsUsed) || 0,
+    openingsCreated: Number(raw.openingsCreated) || 0,
     candidatePeriod: period,
     candidatesThisMonth: raw.candidatePeriod === period ? (Number(raw.candidatesInPeriod) || 0) : 0,
   };
@@ -232,25 +235,24 @@ export function readUsage(user, now = new Date()) {
  * (still 1 spent), come back to free and two remain.
  */
 export function assessmentAllowance(user, now = new Date()) {
-  const usage = readUsage(user, now);
-  // Only a running trial is capped: at the operator-set number of roles
-  // (1 to 5). A licensed, legacy or read-only account is not counted here -
-  // a read-only one is refused by the licence check before this is asked.
+  return trialAllowance(user, readUsage(user, now).freeAssessmentsUsed, now);
+}
+
+/** Can this account create another job opening? The same cap, counted on its own. */
+export function openingAllowance(user, now = new Date()) {
+  return trialAllowance(user, readUsage(user, now).freeOpeningsUsed, now);
+}
+
+function trialAllowance(user, used, now) {
+  // Only a trial is capped: at the operator-set number (1 to 5). A licensed,
+  // legacy or read-only account is not counted here - a read-only one is
+  // refused by the licence check before this is asked.
   const state = licenceState(user, now);
   const limit = state.kind === 'trial' ? state.roleLimit : Infinity;
+  if (limit === Infinity) return { allowed: true, unlimited: true, used, limit: null, remaining: null };
 
-  if (limit === Infinity) {
-    return { allowed: true, unlimited: true, used: usage.freeAssessmentsUsed, limit: null, remaining: null };
-  }
-
-  const remaining = Math.max(0, limit - usage.freeAssessmentsUsed);
-  return {
-    allowed: remaining > 0,
-    unlimited: false,
-    used: usage.freeAssessmentsUsed,
-    limit,
-    remaining,
-  };
+  const remaining = Math.max(0, limit - used);
+  return { allowed: remaining > 0, unlimited: false, used, limit, remaining };
 }
 
 /** Can this account invite another candidate in the current month? */

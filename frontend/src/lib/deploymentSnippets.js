@@ -104,7 +104,7 @@ export function cloudflareSnippet(deployment, setup) {
     '    const url = new URL(request.url);',
     '    const path = url.pathname;',
     "    const inside = BASE_PATH === '/' || path === BASE_PATH || path.startsWith(BASE_PATH + '/');",
-    '    // The route pattern also matches e.g. /campus-recruitment; leave those alone.',
+    '    // The route pattern also matches longer names that start the same; leave those alone.',
     '    if (!inside) return fetch(request);',
     '',
     '    if (path === SITEMAP_PATH) return fetch(SITEMAP_SOURCE);',

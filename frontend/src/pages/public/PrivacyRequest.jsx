@@ -8,6 +8,7 @@ import { privacyAPI, errorMessage } from '../../api.js';
 import { useSeo } from '../../lib/seo.js';
 import { brand } from '../../config/brand.js';
 import { PRIVACY_CONTACT } from '../../lib/privacy.js';
+import { getDeployment } from '../../lib/deployment.js';
 import { Logo, Button, Alert, ShieldIcon } from '../../components/ui/index.jsx';
 
 const TYPES = [
@@ -87,8 +88,13 @@ export default function PrivacyRequest() {
         <h1 className="mt-3 font-display text-3xl font-semibold tracking-[-0.02em] text-ink-900">Personal data request</h1>
         <p className="mt-3 text-ink-600 text-pretty">
           We confirm it is you with a code sent to your email, then reply to that address within 90 days at the latest.
-          You can also write to{' '}
-          <a href={`mailto:${PRIVACY_CONTACT.email}`} className="font-medium text-cobalt-700 hover:underline">{PRIVACY_CONTACT.email}</a>.
+          {/* On a client's address the client answers, so our own inbox is not offered. */}
+          {!getDeployment() && (
+            <>
+              {' '}You can also write to{' '}
+              <a href={`mailto:${PRIVACY_CONTACT.email}`} className="font-medium text-cobalt-700 hover:underline">{PRIVACY_CONTACT.email}</a>.
+            </>
+          )}
         </p>
 
         {done ? (

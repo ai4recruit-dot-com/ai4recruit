@@ -1,8 +1,10 @@
 import ClientAdminShell, { day, useLoad } from '../../components/clientAdmin/ClientAdminShell.jsx';
+import { LicenceCard, LicenceFootnote, LicenceNotice } from '../../components/common/LicenceCard.jsx';
+import PrivacyDesk from '../../components/privacy/PrivacyDesk.jsx';
 import { clientAdminAPI } from '../../lib/clientAdmin.js';
 import { Alert, Badge, EmptyState, Skeleton } from '../../components/ui/index.jsx';
 
-/* The three plain lists of the client admin panel: assessments, support, privacy. */
+/* The plain pages of the client admin panel: assessments, licence, support, privacy. */
 
 const STATUS_TONE = {
   open: 'yellow', 'in-progress': 'blue', resolved: 'green', completed: 'green', closed: 'neutral', rejected: 'neutral',
@@ -50,7 +52,7 @@ export function ClientAdminAssessments() {
       emptyText="Assessments appear here once a recruiter creates one in the recruiter panel."
     >
       {(rows) => (
-        <Table head={['Assessment', 'Students', 'Started', 'Completed', 'Average score', 'Created']}>
+        <Table head={['Assessment', 'Candidates', 'Started', 'Completed', 'Average score', 'Created']}>
           {rows.map(a => (
             <tr key={a.id}>
               <td className="px-5 py-3.5 font-medium text-ink-900">{a.position}</td>
@@ -71,10 +73,10 @@ export function ClientAdminSupport() {
   return (
     <ListPage
       title="Support"
-      description="Questions sent from this account, and the answers"
+      description="Questions sent from this site, and the answers"
       load={clientAdminAPI.support}
       emptyTitle="No support questions"
-      emptyText="To ask one, use the help button in the recruiter panel while signed in."
+      emptyText="Questions sent with the help button on this site appear here, with our answers."
     >
       {(rows) => (
         <ul className="space-y-4">
@@ -84,7 +86,7 @@ export function ClientAdminSupport() {
                 <h2 className="min-w-0 flex-1 text-sm font-semibold text-ink-900">{q.subject}</h2>
                 <StatusBadge status={q.status} />
               </div>
-              <p className="mt-1 text-xs text-ink-400">{q.id} · {day(q.createdAt)}</p>
+              <p className="mt-1 text-xs text-ink-400">{[q.name, q.email, day(q.createdAt), q.id].filter(Boolean).join(' · ')}</p>
               <p className="mt-3 whitespace-pre-wrap text-sm text-ink-700">{q.message}</p>
               {q.replies.map(r => (
                 <div key={r.at} className="mt-3 rounded-lg bg-paper p-3">
@@ -100,36 +102,31 @@ export function ClientAdminSupport() {
   );
 }
 
-const PRIVACY_TYPES = {
-  access: 'Summary of their data', correction: 'Correct their data', erasure: 'Erase their data',
-  'withdraw-consent': 'Withdraw consent', nomination: 'Nominate someone', grievance: 'Complaint',
-};
+/** Read-only: the super admin sets the dates. The shell already says so when it has lapsed. */
+export function ClientAdminLicence() {
+  const { data, error, loading } = useLoad(clientAdminAPI.licence);
+  return (
+    <ClientAdminShell title="Licence" description="When your licence runs">
+      {error && <Alert tone="error" title="Could not load">{error}</Alert>}
+      {loading && <Skeleton className="h-48 max-w-2xl" />}
+      {!loading && data && (
+        <div className="max-w-2xl space-y-6">
+          {data.licence.active && <LicenceNotice licence={data.licence} />}
+          <LicenceCard data={data} />
+          <LicenceFootnote />
+        </div>
+      )}
+    </ClientAdminShell>
+  );
+}
 
 export function ClientAdminPrivacy() {
   return (
-    <ListPage
-      title="Privacy requests"
-      description="From your students, answered by the platform's privacy team"
-      load={clientAdminAPI.privacy}
-      emptyTitle="No privacy requests"
-      emptyText="When one of your students asks to see, correct or erase their data, it appears here."
-    >
-      {(rows) => (
-        <Table head={['Student', 'Request', 'Status', 'Received', 'Due by']}>
-          {rows.map(r => (
-            <tr key={r.id}>
-              <td className="px-5 py-3.5">
-                <p className="text-ink-900">{r.email}</p>
-                <p className="text-xs text-ink-400">{r.id}</p>
-              </td>
-              <td className="px-5 py-3.5">{PRIVACY_TYPES[r.type] || words(r.type)}</td>
-              <td className="px-5 py-3.5"><StatusBadge status={r.status} /></td>
-              <td className="px-5 py-3.5 text-ink-500">{day(r.createdAt)}</td>
-              <td className="px-5 py-3.5 text-ink-500">{day(r.dueBy)}</td>
-            </tr>
-          ))}
-        </Table>
-      )}
-    </ListPage>
+    <ClientAdminShell title="Privacy requests" description="Personal data requests made on this site, due within 90 days">
+      <PrivacyDesk
+        api={clientAdminAPI.privacy}
+        emptyText="When someone asks to see, correct or erase their data on this site, it appears here."
+      />
+    </ClientAdminShell>
   );
 }

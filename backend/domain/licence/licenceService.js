@@ -6,7 +6,9 @@
 // extended, what gets emailed - are not scattered across handlers. There is no
 // payment or invoice record: payment happens outside the app.
 
-import { store } from '../../data/store.js';
+import { env } from '../../config/env.js';
+import { store, redis, norm } from '../../data/store.js';
+import { runInClientDatabase, runInMainDatabase } from '../../data/tenant.js';
 import { sendEmail } from '../../services/mailer.js';
 import {
   licenceState, readLicenceInput, termEndFrom, publicLicence,
@@ -27,9 +29,29 @@ function historyEntry(action, by, detail = {}) {
   return { action, by: by || 'admin', at: new Date().toISOString(), ...detail };
 }
 
-/** The licence block as the admin panel reads it, with the derived state. */
-export function adminLicenceView(user, now = new Date()) {
+/**
+ * How many job openings each account holds now, on our site and on client
+ * domains together: { email: count }. Jobs were not counted on the account
+ * before December 2026, so the panel shows whichever number is higher.
+ */
+export async function countOpenings(emails) {
+  const databases = env.clientDatabaseUrl ? [runInMainDatabase, runInClientDatabase] : [runInMainDatabase];
+  const counts = await Promise.all(databases.map(run => run(
+    () => Promise.all(emails.map(e => redis.scard(`openings:${norm(e)}`))),
+  ).catch((err) => {
+    console.warn('[licence] job openings could not be counted:', err.message);
+    return [];
+  })));
+  return Object.fromEntries(emails.map((e, i) => [e, counts.reduce((n, c) => n + (Number(c[i]) || 0), 0)]));
+}
+
+/** The licence block as the admin panel reads it. `openings` comes from countOpenings(). */
+export function adminLicenceView(user, { now = new Date(), openings = 0 } = {}) {
   const state = licenceState(user, now);
+  const roles = publicLicence(state, user).roles;
+  if (roles && openings > roles.jobs.used) {
+    roles.jobs = { ...roles.jobs, used: openings, remaining: Math.max(0, roles.jobs.limit - openings) };
+  }
   return {
     email: user.email,
     name: user.name || null,
@@ -44,7 +66,12 @@ export function adminLicenceView(user, now = new Date()) {
     endsAt: state.endsAt,
     daysRemaining: state.daysRemaining,
     hoursRemaining: state.hoursRemaining,
-    roles: publicLicence(state, user).roles,
+    roles,
+    // Everything created so far, trial or licence.
+    created: {
+      assessments: Number(user.usage?.assessmentsCreated) || 0,
+      jobs: Math.max(Number(user.usage?.openingsCreated) || 0, openings),
+    },
     licence: state.licence,
     trialRoleLimit: user?.licence?.trialRoleLimit ?? null,
     history: Array.isArray(user?.licence?.history) ? user.licence.history.slice(-50) : [],
@@ -96,10 +123,10 @@ export async function setLicence(email, body, { by = 'admin', notify = false } =
   return user;
 }
 
-/** Only the trial's role cap, for an account that has no licence yet. */
+/** Only the trial's cap (assessments, and as many jobs), for an account that has no licence yet. */
 export async function setTrialRoleLimit(email, limit, { by = 'admin' } = {}) {
   const n = Number(limit);
-  if (!Number.isInteger(n) || n < 1 || n > 5) throw new LicenceError('Trial role limit must be a whole number from 1 to 5.');
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw new LicenceError('Trial limit must be a whole number from 1 to 5.');
   const user = await store.updateUser(email, (u) => {
     const history = Array.isArray(u.licence?.history) ? u.licence.history : [];
     u.licence = {

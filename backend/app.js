@@ -21,7 +21,7 @@ import adminRoutes from './routes/admin.js';
 import supportRoutes, { adminSupportRouter } from './routes/support.js';
 import appLinkRoutes, { wellKnownRouter } from './routes/appLinks.js';
 import openingRoutes, { publicApplyRouter } from './routes/openings.js';
-import privacyRoutes, { adminPrivacyRouter } from './routes/privacy.js';
+import privacyRoutes, { adminPrivacyRouter, recruiterPrivacyRouter } from './routes/privacy.js';
 import deploymentRoutes, { publicDeploymentRouter } from './routes/deployments.js';
 import clientAdminRoutes from './routes/clientAdmin.js';
 import clientLoginRoutes from './routes/clientLogin.js';
@@ -59,7 +59,7 @@ const allowlistCors = cors({
     const cleaned = origin.replace(/\/$/, '');
     if (allowedOrigins.includes(cleaned)) return callback(null, true);
     if (!isProd && /^http:\/\/localhost:\d+$/.test(cleaned)) return callback(null, true);
-    // A live client domain (e.g. https://www.example.com serving /campus-recruit),
+    // A live client domain (e.g. https://www.example.com serving /ta),
     // set up from the admin panel. Cached in memory; see domain/deployments.
     isLiveDeploymentOrigin(cleaned)
       .catch(() => false)
@@ -67,6 +67,10 @@ const allowlistCors = cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+  // The browser asks permission before each call from another address. Without
+  // this it asks again every few seconds, which doubles the wait for the data.
+  // The answer to the call itself is still checked against the list above.
+  maxAge: 7200,
 });
 // "Which client site is this?" is asked before the answer is known, so it is
 // open to every origin: it is public, read-only and holds no personal data.
@@ -128,6 +132,7 @@ app.use('/api/admin/support', adminSupportRouter);
 // Personal data requests under the DPDP Act. Public, proved by an emailed code.
 app.use('/api/privacy', privacyRoutes);
 app.use('/api/admin/privacy', adminPrivacyRouter);
+app.use('/api/recruiter/privacy', recruiterPrivacyRouter);
 app.use('/api/admin/deployments', deploymentRoutes);
 app.use('/api/public/deployment', publicDeploymentRouter);
 // One client's own admin panel, on that client's address. See routes/clientAdmin.js.

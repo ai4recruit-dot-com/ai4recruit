@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
 import { adminAPI, errorMessage } from '../../api.js';
-import LicencePanel, { licenceTone, licenceStatusText } from '../../components/admin/LicencePanel.jsx';
+import LicencePanel, { licenceTone, licenceStatusText, trialUse } from '../../components/admin/LicencePanel.jsx';
 
 /*
  * One customer in full.
@@ -157,13 +157,9 @@ export default function AdminCustomerDetail() {
               sub={`${customer.usage.assessmentsCreated} created all time`}
             />
             <Metric
-              label="Roles"
-              value={
-                data.licence?.roles
-                  ? `${data.licence.roles.used}/${data.licence.roles.limit} used`
-                  : 'Unlimited'
-              }
-              sub={data.licence?.roles ? `${data.licence.roles.remaining} left on trial` : 'Licensed - no cap'}
+              label="Job openings"
+              value={customer.usage.openingsCreated ?? 0}
+              sub={data.licence?.roles ? `Trial used: ${trialUse(data.licence.roles)}` : 'No limit on a licence'}
             />
             <Metric
               label="Candidates"

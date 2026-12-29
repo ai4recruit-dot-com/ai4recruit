@@ -29,7 +29,7 @@ import {
 import { accountState, subscriptionSnapshot } from '../domain/billing/billingCycle.js';
 import { licenceState, DEFAULT_TRIAL_ROLE_LIMIT, TRIAL_HOURS, LICENCE_TERM_MONTHS } from '../domain/licence/licence.js';
 import {
-  adminLicenceView, setLicence, setTrialRoleLimit, renewLicence, sendLicenceNotice,
+  adminLicenceView, countOpenings, setLicence, setTrialRoleLimit, renewLicence, sendLicenceNotice,
   LicenceError,
 } from '../domain/licence/licenceService.js';
 import { runDunningSweep } from '../jobs/dunning.js';
@@ -145,7 +145,7 @@ const LICENCE_LABELS = {
   legacy: 'Legacy',
 };
 
-function customerRow(user) {
+function customerRow(user, openings = 0) {
   const licence = licenceState(user);
   const assessments = assessmentAllowance(user);
   const candidates = candidateAllowance(user);
@@ -169,6 +169,9 @@ function customerRow(user) {
       assessmentsCreated: Number(user.usage?.assessmentsCreated) || 0,
       freeAssessmentsUsed: assessments.used,
       freeAssessmentsRemaining: assessments.unlimited ? null : assessments.remaining,
+      openingsCreated: Math.max(Number(user.usage?.openingsCreated) || 0, openings),
+      // On a trial: how many assessments, and how many jobs, it may create.
+      trialLimit: assessments.limit,
       candidatesThisMonth: candidates.used,
       candidateLimit: candidates.unlimited ? null : candidates.limit,
     },
@@ -192,6 +195,12 @@ function customerRow(user) {
     suspended: licence.suspended,
     trialRoleLimit: licence.kind === 'trial' ? licence.roleLimit : (user.licence?.trialRoleLimit ?? null),
   };
+}
+
+/** One account's licence and row, with its job openings counted. */
+async function licenceAndCustomer(user) {
+  const openings = (await countOpenings([user.email]))[user.email];
+  return { licence: adminLicenceView(user, { openings }), customer: customerRow(user, openings) };
 }
 
 const SORTS = {
@@ -286,9 +295,13 @@ router.get('/customers', asyncRoute(async (req, res) => {
   // narrowing a filter while on page 9 should not look like "no results".
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * pageSize;
+  const shown = rows.slice(start, start + pageSize);
+  const openings = await countOpenings(shown.map(r => r.email));
 
   res.json({
-    data: rows.slice(start, start + pageSize),
+    data: shown.map(r => ({
+      ...r, usage: { ...r.usage, openingsCreated: Math.max(r.usage.openingsCreated, openings[r.email]) },
+    })),
     pagination: {
       page: safePage,
       pageSize,
@@ -319,15 +332,14 @@ router.get('/customers/:email', asyncRoute(async (req, res) => {
   const user = await store.getUser(email);
   if (!user) return res.status(404).json({ error: 'No customer with that email.' });
 
-  const [assessments, interviews] = await Promise.all([
+  const [assessments, interviews, views] = await Promise.all([
     store.getAssessmentsByRecruiter(email),
     store.getInterviews(email),
+    licenceAndCustomer(user),
   ]);
 
-
   res.json({
-    customer: customerRow(user),
-    licence: adminLicenceView(user),
+    ...views,
     licenceDefaults: { trialHours: TRIAL_HOURS, trialRoleLimit: DEFAULT_TRIAL_ROLE_LIMIT, termMonths: LICENCE_TERM_MONTHS },
     planHistory: user.planHistory || [],
     // Who switched this account on or off, when, and why. The single most
@@ -402,8 +414,9 @@ router.get('/licences', asyncRoute(async (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const filter = LICENCE_FILTERS.includes(req.query.filter) ? req.query.filter : 'all';
 
-  const users = await store.getAllUsers();
-  let views = users.filter(u => u?.email).map(u => adminLicenceView(u));
+  const users = (await store.getAllUsers()).filter(u => u?.email);
+  const openings = await countOpenings(users.map(u => u.email));
+  let views = users.map(u => adminLicenceView(u, { openings: openings[u.email] }));
 
   if (q) {
     views = views.filter(v => String(v.email).toLowerCase().includes(q)
@@ -441,7 +454,7 @@ router.get('/licences', asyncRoute(async (req, res) => {
 router.put('/customers/:email/licence', licenceRoute(async (req, res) => {
   const email = requireEmail(req.params.email, 'customer email');
   const user = await setLicence(email, req.body || {}, { by: req.admin.email, notify: req.body?.notify === true });
-  res.json({ ok: true, licence: adminLicenceView(user), customer: customerRow(user) });
+  res.json({ ok: true, ...(await licenceAndCustomer(user)) });
 }));
 
 /**
@@ -455,7 +468,7 @@ router.put('/customers/:email/licence', licenceRoute(async (req, res) => {
 router.post('/customers/:email/licence/renew', licenceRoute(async (req, res) => {
   const email = requireEmail(req.params.email, 'customer email');
   const user = await renewLicence(email, { by: req.admin.email, notify: req.body?.notify === true });
-  res.json({ ok: true, licence: adminLicenceView(user), customer: customerRow(user) });
+  res.json({ ok: true, ...(await licenceAndCustomer(user)) });
 }));
 
 /**
@@ -473,12 +486,12 @@ router.post('/customers/:email/licence/notice', licenceRoute(async (req, res) =>
 
 /**
  * PUT /api/admin/customers/:email/trial-limit
- * Body: { limit } - how many roles this trial may create, 1 to 5.
+ * Body: { limit } - how many assessments, and how many jobs, this trial may create: 1 to 5.
  */
 router.put('/customers/:email/trial-limit', licenceRoute(async (req, res) => {
   const email = requireEmail(req.params.email, 'customer email');
   const user = await setTrialRoleLimit(email, req.body?.limit, { by: req.admin.email });
-  res.json({ ok: true, licence: adminLicenceView(user), customer: customerRow(user) });
+  res.json({ ok: true, ...(await licenceAndCustomer(user)) });
 }));
 
 /** POST /api/admin/licences/sweep - send any reminders that are due, now. */

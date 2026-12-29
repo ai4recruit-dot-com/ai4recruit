@@ -35,7 +35,7 @@ candidate - plus live interviews, offer letters, billing and an operator console
 | Review every question before publishing: regenerate one, a skill or all, or tell the AI what to change ("make these tougher") | Environment check before starting: alone, quiet room, face visible | Renew a licence for 12 months; automatic reminders 30, 7 and 1 days before it ends |
 | MCQ topics + real code challenges (executed against tests) | Timed questions, in-browser code editor | 48-hour trial with a 1-5 role cap, set per company |
 | Bulk-invite from `.xlsx` / `.csv` (up to 500 rows) | Score + explanation at the end | Support inbox fed by the public help assistant |
-| Pipeline, per-candidate report, fairness / bias audit | Opens in the mobile app when installed | Client domains, e.g. company.com/campus-recruit, set up from the panel |
+| Pipeline, per-candidate report, fairness / bias audit | Opens in the mobile app when installed | Client domains, e.g. company.com/ta, set up from the panel |
 | Live interview rooms (video + shared code editor) | | |
 | Offer letters, signed online, with an optional company logo | | |
 

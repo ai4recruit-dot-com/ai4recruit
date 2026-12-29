@@ -106,7 +106,7 @@ function QueryCard({ query, onChanged }) {
           </div>
           <p className="truncate text-sm font-medium text-ink-900">{query.subject}</p>
           <p className="mt-0.5 truncate text-xs text-ink-500">
-            {query.name} · {query.email} · {when(query.createdAt)}
+            {query.name} · {query.email}{query.site ? ` · on ${query.site}'s site` : ''} · {when(query.createdAt)}
             {query.replies?.length ? ` · ${query.replies.length} repl${query.replies.length === 1 ? 'y' : 'ies'}` : ''}
           </p>
         </div>

@@ -1,9 +1,9 @@
 // How much of the trial is left, on every recruiter screen.
 //
 // A trial that ends without warning feels like the product broke. So this
-// strip is present from the first hour, counts down in hours and roles, and
-// changes tone as the end approaches rather than appearing only once it is
-// too late to act.
+// strip is present from the first hour, counts down in hours and in what may
+// still be created, and changes tone as the end approaches rather than
+// appearing only once it is too late to act.
 //
 // After the trial has ended the message changes completely, and the thing it
 // leads with is that nothing was deleted: the account is read-only, not gone.
@@ -65,12 +65,12 @@ export default function TrialBanner() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className={`flex items-center gap-1.5 text-sm font-semibold ${urgent ? 'text-amber-900' : 'text-cobalt-900'}`}>
+          <p className={`flex flex-wrap items-center gap-x-1.5 text-sm font-semibold ${urgent ? 'text-amber-900' : 'text-cobalt-900'}`}>
             <ClockIcon className="h-4 w-4" />
             {timeLeft(hoursLeft)} left in your {hoursTotal}-hour trial
             {roles && (
               <span className={`ml-1 font-normal ${urgent ? 'text-amber-800' : 'text-cobalt-800'}`}>
-                · {roles.used} of {roles.limit} role{roles.limit === 1 ? '' : 's'} used
+                · {roles.used} of {roles.limit} assessments{roles.jobs ? ` and ${roles.jobs.used} of ${roles.jobs.limit} jobs` : ''} used
               </span>
             )}
           </p>

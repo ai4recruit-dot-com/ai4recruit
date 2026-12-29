@@ -29,6 +29,7 @@ import {
   LOGIN_ROLES, listLogins, createLogin, setPassword, removeLogin, removeAllLogins,
 } from '../domain/deployments/clientLogins.js';
 import { runConnectionCheck } from '../domain/deployments/check.js';
+import { removeClientAi } from '../services/clientAi.js';
 import { buildClientPackage, folderName } from '../domain/clientEdition/package.js';
 import { licencePeriod, issueLicence, signingConfigured } from '../domain/clientEdition/licenceKey.js';
 
@@ -148,6 +149,7 @@ router.delete('/:id', asyncRoute(async (req, res) => {
   const removed = await deleteDeployment(String(req.params.id));
   if (!removed) return res.status(404).json({ error: 'No client domain with that id.' });
   await removeAllLogins(removed).catch(err => console.error('[deployments] logins not removed:', err.message));
+  await removeClientAi(removed).catch(err => console.error('[deployments] AI key not removed:', err.message));
   console.log(`[deployments] ${req.admin?.email} deleted ${removed.publicUrl}`);
   res.json({ deleted: true, id: removed.id });
 }));

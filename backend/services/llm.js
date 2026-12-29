@@ -2,6 +2,8 @@ import { env } from '../config/env.js';
 import { anthropicChat } from './providers/anthropic.js';
 import { copilotChat } from './providers/copilot.js';
 import { getAiSettings, recordUsage, recordFailure } from './aiUsage.js';
+import { readClientKey, recordClientUsage, recordClientFailure } from './clientAi.js';
+import { currentDeployment } from '../data/tenant.js';
 
 /**
  * One place that talks to a language model, so the rest of the codebase does
@@ -11,7 +13,14 @@ import { getAiSettings, recordUsage, recordFailure } from './aiUsage.js';
  * generating questions; everything else (JD reading, code review, the support
  * bot) uses the default. Every call is metered in aiUsage.js so the admin can
  * see what each provider has used.
+ *
+ * On a client's own address the client may have added an AI key of their own
+ * (clientAi.js). Then that one provider, model and key answers everything for
+ * them, and it is their usage that is counted, not ours.
  */
+
+/** The current client domain's own key, or null: our keys are used. */
+const ownKey = () => readClientKey(currentDeployment());
 
 /* ── Provider registry ──────────────────────────────────────────────────── */
 
@@ -76,6 +85,16 @@ export function allProviders() {
   }));
 }
 
+/** Providers a client can bring a key for. Copilot is tied to our own token. */
+export const CLIENT_PROVIDERS = ['openai', 'anthropic', 'gemini', 'azure', 'groq'];
+
+/** The same list for the client's form. An Azure model is a deployment name only they know. */
+export function clientProviderChoices() {
+  return CLIENT_PROVIDERS.map(id => ({
+    id, label: PROVIDERS[id].label, defaultModel: id === 'azure' ? '' : PROVIDERS[id].model(), needsEndpoint: id === 'azure',
+  }));
+}
+
 /**
  * The default chosen from the environment alone. Synchronous, for the boot log
  * and for the "is any AI configured at all" checks.
@@ -95,6 +114,13 @@ export function isLlmConfigured() {
  * the admin. The default comes first.
  */
 export async function availableProviders() {
+  const own = await ownKey();
+  if (own) {
+    return {
+      providers: [{ id: own.provider, label: PROVIDERS[own.provider].label, model: own.model }],
+      defaultProvider: own.provider,
+    };
+  }
   const settings = await getAiSettings();
   const list = PROVIDER_IDS
     .filter(id => PROVIDERS[id].configured() && !settings.disabled.includes(id))
@@ -121,6 +147,8 @@ export async function defaultProvider() {
  * failing, because the recruiter's form may be older than an admin change.
  */
 export async function resolveProvider(requested) {
+  const own = await ownKey();
+  if (own) return own.provider;
   const settings = await getAiSettings();
   if (requested && PROVIDERS[requested]?.configured() && !settings.disabled.includes(requested)) {
     return requested;
@@ -146,6 +174,12 @@ export function modelLabel(id) {
   return p.model() ? `${p.model()} (${p.label})` : p.label;
 }
 
+/** The client's own model for the AI disclosure document, or null when ours is used. */
+export async function ownModelLabel() {
+  const own = await ownKey();
+  return own ? `${own.model} (${PROVIDERS[own.provider].label})` : null;
+}
+
 export class LlmNotConfiguredError extends Error {
   constructor() {
     super(
@@ -159,8 +193,8 @@ export class LlmNotConfiguredError extends Error {
 
 /* ── Endpoint construction ──────────────────────────────────────────────── */
 
-function azureRequest(model) {
-  const base = env.azureEndpoint.replace(/\/+$/, '');
+function azureRequest(model, endpoint = env.azureEndpoint) {
+  const base = endpoint.replace(/\/+$/, '');
 
   // Azure exposes two shapes. Newer AI Foundry resources hand you an endpoint
   // that already ends in /openai/v1, which behaves like the OpenAI API and
@@ -352,33 +386,84 @@ export async function chatWithMeta({
   timeoutMs = 90_000,
   retries = 2,
 } = {}) {
+  const request = { messages, temperature, maxTokens, jsonMode, timeoutMs, retries };
+
+  // Never falls back to our keys: a client whose own key fails is told so,
+  // rather than having the work land on our bill unnoticed.
+  const own = await ownKey();
+  if (own) return chatOnClientKey(currentDeployment(), own, request);
+
   const provider = await resolveProvider(requested);
   const resolvedModelName = modelFor?.[provider]
     || (model && provider === activeProvider() ? model : PROVIDERS[provider].model());
 
   try {
-    let result;
-    if (provider === 'anthropic') {
-      result = await withRetries(
-        () => anthropicChat({ messages, maxTokens, timeoutMs: Math.max(timeoutMs, 120_000), model: resolvedModelName }),
-        retries,
-      );
-    } else if (provider === 'copilot') {
-      result = await withRetries(
-        () => copilotChat({ messages, timeoutMs: Math.max(timeoutMs, 120_000), model: resolvedModelName }),
-        retries,
-      );
-    } else {
-      result = await openAiCompatibleChat({
-        provider, messages, model: resolvedModelName, temperature, maxTokens, jsonMode, timeoutMs, retries,
-      });
-    }
+    const result = await send({ provider, model: resolvedModelName, ...request });
     recordUsage(provider, result.model || resolvedModelName, result.usage);
     return { content: result.content, provider, model: result.model || resolvedModelName };
   } catch (err) {
     recordFailure(provider, err);
     throw err;
   }
+}
+
+/** One completion from one provider. `own` is a client's key, used instead of ours. */
+function send({ provider, model, own, messages, temperature, maxTokens, jsonMode, timeoutMs, retries }) {
+  if (provider === 'anthropic') {
+    return withRetries(
+      () => anthropicChat({ messages, maxTokens, timeoutMs: Math.max(timeoutMs, 120_000), model, apiKey: own?.apiKey }),
+      retries,
+    );
+  }
+  if (provider === 'copilot') {
+    return withRetries(() => copilotChat({ messages, timeoutMs: Math.max(timeoutMs, 120_000), model }), retries);
+  }
+  return openAiCompatibleChat({ provider, messages, model, temperature, maxTokens, jsonMode, timeoutMs, retries, own });
+}
+
+/**
+ * Runs a completion on a client's own key and counts it as theirs. The model
+ * names in our own settings are for our accounts, so only theirs is used.
+ */
+async function chatOnClientKey(deployment, own, request, { trying = false } = {}) {
+  try {
+    const result = await send({ provider: own.provider, model: own.model, own, ...request });
+    recordClientUsage(deployment, result.model || own.model, result.usage);
+    return { content: result.content, provider: own.provider, model: result.model || own.model };
+  } catch (err) {
+    const problem = clientKeyError(err, own);
+    if (!trying) recordClientFailure(deployment, problem);
+    throw problem;
+  }
+}
+
+/** Provider errors name our settings; on a client's key they have to name theirs. */
+function clientKeyError(err, own) {
+  const label = PROVIDERS[own.provider].label;
+  const where = 'The site admin can change it under AI usage in the admin panel.';
+  // 409, not the provider's own 401: to the app that would mean "sign in again".
+  const say = (text) => Object.assign(new Error(text), { status: 409, outOfCredit: err.outOfCredit === true });
+  if (err.outOfCredit) return say(`Your ${label} account has run out of credit or quota. Top it up with ${label}.`);
+  if (err.status === 401 || err.status === 403 || /rejected the credentials/.test(err.message)) return say(`${label} did not accept your AI key, or the key may not use "${own.model}". ${where}`);
+  if (err.status === 404) return say(`Your ${label} account has no model called "${own.model}". ${where}`);
+  return err;
+}
+
+/**
+ * Checks a key before it is saved, with one very short completion. Throws an
+ * error the client's admin can act on.
+ */
+export async function testClientKey(deployment, own) {
+  await chatOnClientKey(deployment, own, {
+    messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
+    // Room for models that think first; the answer itself is one word.
+    maxTokens: 2000,
+    temperature: 0,
+    jsonMode: false,
+    timeoutMs: 40_000,
+    // These also cover the request-shape corrections in openAiCompatibleChat.
+    retries: 3,
+  }, { trying: true });
 }
 
 async function withRetries(fn, retries) {
@@ -400,20 +485,21 @@ async function withRetries(fn, retries) {
  * chat-completions request, so they share one path that differs only in URL,
  * auth header and a few model quirks.
  */
-async function openAiCompatibleChat({ provider, messages, model, temperature, maxTokens, jsonMode, timeoutMs, retries }) {
+async function openAiCompatibleChat({ provider, messages, model, temperature, maxTokens, jsonMode, timeoutMs, retries, own }) {
   let url;
   let headers;
   let bodyModel;
 
   if (provider === 'azure') {
-    const target = azureRequest(model);
+    const target = azureRequest(model, own?.endpoint);
+    const key = own?.apiKey || env.azureKey;
     url = target.url;
     headers = {
       'Content-Type': 'application/json',
       // Classic Azure uses api-key; the v1 surface accepts a bearer token.
       // Sending both keeps one code path working against either shape.
-      'api-key': env.azureKey,
-      Authorization: `Bearer ${env.azureKey}`,
+      'api-key': key,
+      Authorization: `Bearer ${key}`,
     };
     // On the classic surface the deployment is already in the URL and must not
     // also appear in the body.
@@ -421,7 +507,7 @@ async function openAiCompatibleChat({ provider, messages, model, temperature, ma
   } else {
     const p = PROVIDERS[provider];
     url = p.url;
-    headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${p.key()}` };
+    headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${own?.apiKey || p.key()}` };
     bodyModel = model;
   }
 

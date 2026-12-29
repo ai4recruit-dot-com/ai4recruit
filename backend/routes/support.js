@@ -18,6 +18,7 @@ import { rateLimit, clientIp } from '../middleware/rateLimit.js';
 import { asyncRoute, requireString, requireEmail, optionalString, badRequest, escapeHtml } from '../shared/validate.js';
 import { sendEmail, emailShell } from '../services/mailer.js';
 import { env, primaryFrontendUrl } from '../config/env.js';
+import { currentDeployment } from '../data/tenant.js';
 import { licenceState } from '../domain/licence/licence.js';
 import {
   scriptedAnswer, modelAnswer, fallbackAnswer, QUICK_TOPICS,
@@ -176,6 +177,7 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
     : [];
 
   const account = await optionalAccount(req);
+  const site = currentDeployment();
 
   const query = {
     id: `SUP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
@@ -191,6 +193,9 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
     // never used to confirm to an anonymous caller that an account exists.
     fromAccount: account?.email || null,
     accountStatusAtSubmit: account?.accountStatus || null,
+    // The client domain it was sent from: that client's admin sees it too.
+    deploymentId: site?.id || null,
+    site: site?.clientName || null,
     replies: [],
   };
 

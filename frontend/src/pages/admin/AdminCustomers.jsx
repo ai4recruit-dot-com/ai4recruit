@@ -346,11 +346,14 @@ export default function AdminCustomers() {
                 </td>
 
                 <td className="px-4 py-3 text-right whitespace-nowrap">
-                  <p className="text-ink-800 tabular-nums">{row.usage.assessmentsCreated}</p>
-                  <p className="text-xs text-ink-400">
+                  {/* On a trial, against its limit. A licence has none. */}
+                  <p className="text-ink-800 tabular-nums">
                     {row.usage.freeAssessmentsRemaining === null
-                      ? 'no cap'
-                      : `${row.usage.freeAssessmentsRemaining} trial roles left`}
+                      ? row.usage.assessmentsCreated
+                      : `${row.usage.trialLimit - row.usage.freeAssessmentsRemaining} of ${row.usage.trialLimit}`} assessments
+                  </p>
+                  <p className="text-xs text-ink-400 tabular-nums">
+                    {row.usage.openingsCreated ?? 0}{row.usage.freeAssessmentsRemaining === null ? '' : ` of ${row.usage.trialLimit}`} jobs
                   </p>
                 </td>
 

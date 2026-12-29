@@ -12,7 +12,7 @@ import {
 
 /*
  * Client domains: AI4RECRUIT on a client's own site under a path, e.g.
- * https://www.example.com/campus-recruit, set up here once instead of a rebuild
+ * https://www.example.com/ta, set up here once instead of a rebuild
  * per client.
  *
  * The operator adds the address and the customer account, sends the
@@ -43,10 +43,11 @@ const when = (iso) => (iso
   ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   : '-');
 
-/** "/campus-recruit" -> "Campus Recruit", as the backend names the section. */
+/** "/campus-recruit" -> "Campus Recruit" and "/ta" -> "Talent Acquisition", as the backend names the section. */
 function sectionName(basePath) {
   const last = String(basePath || '').split('/').filter(Boolean).pop();
   if (!last) return 'Careers';
+  if (last.toLowerCase() === 'ta') return 'Talent Acquisition';
   return last.split(/[-_.]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 
@@ -224,7 +225,7 @@ function FormSection({ title, description, children }) {
   );
 }
 
-/** How the result reads in Google: "example.com › campus-recruit", the title, the description. */
+/** How the result reads in Google: "example.com › ta", the title, the description. */
 function SearchPreview({ values }) {
   const where = previewAddress(values.publicUrl);
   if (!where || where.error) return null;
@@ -263,7 +264,7 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
   function submit(e) {
     e.preventDefault();
     const next = {};
-    if (!values.publicUrl.trim()) next.publicUrl = 'Enter the address, e.g. https://www.example.com/campus-recruit';
+    if (!values.publicUrl.trim()) next.publicUrl = 'Enter the address, e.g. https://www.example.com/ta';
     else if (where?.error) next.publicUrl = where.error;
     if (values.clientName.trim().length < 2) next.clientName = 'Enter the client\'s name.';
     if (!values.ownerEmail && initial?.ownerEmail) next.ownerEmail = 'Pick the customer account.';
@@ -281,8 +282,8 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
 
       <FormSection title="Address" description="Where the client publishes it. https only; a bare subdomain such as https://careers.example.com works too.">
         <Field label="Public URL" required error={errors.publicUrl}
-          hint={where && !where.error ? `Site ${where.origin} · path ${where.basePath}` : 'e.g. https://www.example.com/campus-recruit'}>
-          {(p) => <Input {...p} value={values.publicUrl} onChange={set('publicUrl')} placeholder="https://www.example.com/campus-recruit" autoComplete="off" spellCheck={false} />}
+          hint={where && !where.error ? `Site ${where.origin} · path ${where.basePath}` : 'e.g. https://www.example.com/ta'}>
+          {(p) => <Input {...p} value={values.publicUrl} onChange={set('publicUrl')} placeholder="https://www.example.com/ta" autoComplete="off" spellCheck={false} />}
         </Field>
         <Field label="Client name" required error={errors.clientName}>
           {(p) => <Input {...p} value={values.clientName} onChange={set('clientName')} placeholder="Example Ltd" maxLength={80} />}
@@ -342,10 +343,10 @@ function DeploymentForm({ formId, initial, onSubmit, serverError }) {
       </FormSection>
 
       <FormSection title="Search and landing page" description="What Google shows and what the careers page says. Blank fields get sensible defaults.">
-        <Field label="SEO title" hint={`${values.seoTitle.length}/120 · e.g. Campus Recruit | Example Ltd`}>
-          {(p) => <Input {...p} value={values.seoTitle} onChange={set('seoTitle')} maxLength={120} placeholder={where && !where.error ? `${sectionName(where.basePath)} | ${values.brandName || values.clientName || 'Example Ltd'}` : 'Campus Recruit | Example Ltd'} />}
+        <Field label="SEO title" hint={`${values.seoTitle.length}/120 · e.g. Talent Acquisition | Example Ltd`}>
+          {(p) => <Input {...p} value={values.seoTitle} onChange={set('seoTitle')} maxLength={120} placeholder={where && !where.error ? `${sectionName(where.basePath)} | ${values.brandName || values.clientName || 'Example Ltd'}` : 'Talent Acquisition | Example Ltd'} />}
         </Field>
-        <Field label="SEO description" hint={`${values.seoDescription.length}/300 · written for students: campus recruitment, graduate hiring, the role names`}>
+        <Field label="SEO description" hint={`${values.seoDescription.length}/300 · written for candidates: campus recruitment, graduate hiring, the role names`}>
           {(p) => <Textarea {...p} rows={2} value={values.seoDescription} onChange={set('seoDescription')} maxLength={300} />}
         </Field>
         <Field label="Landing headline">
@@ -433,7 +434,7 @@ function generatePassword() {
 }
 
 const PANELS = {
-  admin: { title: 'Admin panel', who: 'admin', path: '/admin/login', hint: 'Sees every student, assessment and support request.' },
+  admin: { title: 'Admin panel', who: 'admin', path: '/admin/login', hint: 'Sees every candidate and assessment, the licence, support, AI usage and privacy requests.' },
   recruiter: { title: 'Recruiter panel', who: 'recruiter', path: '/login', hint: 'Creates assessments, jobs, interviews and offers.' },
 };
 
@@ -667,7 +668,7 @@ function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded })
         <div>
           <p className="font-medium text-ink-800">In the ZIP</p>
           <ul className="mt-1 list-disc space-y-1 pl-4 text-ink-600">
-            <li>Careers page, student tests, interviews and offers</li>
+            <li>Careers page, candidate tests, interviews and offers</li>
             <li>Recruiter panel, and an admin panel with a Team page</li>
             <li>README, licence text and .env.example files</li>
           </ul>
@@ -677,7 +678,7 @@ function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded })
           <ul className="mt-1 list-disc space-y-1 pl-4 text-ink-600">
             <li>Super admin, customers and client domains</li>
             <li>Our .env, keys and databases</li>
-            <li>Students and results collected so far</li>
+            <li>Candidates and results collected so far</li>
           </ul>
         </div>
       </div>
@@ -947,7 +948,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 {d.lastCheck ? 'The last connection check did not pass.' : 'The connection has not been checked yet.'}
               </p>
               <p className="mt-1 opacity-90">
-                Going live lets {d.origin} call the API and opens {d.publicUrl} to students.
+                Going live lets {d.origin} call the API and opens {d.publicUrl} to candidates.
                 If the client&apos;s proxy rule is not working, candidates will land on a broken page.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -969,9 +970,9 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
             onChange={(res) => { setLogins(res.logins); accept(res); }}
           />
 
-          {/* ── Their students ── */}
+          {/* ── Their candidates ── */}
           <div className="card">
-            <h3 className="text-base font-semibold text-ink-900">Students at {d.clientName}</h3>
+            <h3 className="text-base font-semibold text-ink-900">Candidates at {d.clientName}</h3>
             <p className="mt-1 text-sm text-ink-500">Counts from the client database. Names and answers stay in the client&apos;s own admin panel.</p>
             {stats === undefined && <Skeleton className="mt-4 h-16 w-full" />}
             {stats === false && <p className="mt-4 text-sm text-fail-700">The counts could not be loaded. Reload the page to try again.</p>}
@@ -979,7 +980,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
             {stats && (
               <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {[
-                  ['Students', stats.students.total],
+                  ['Candidates', stats.students.total],
                   ['Completed', stats.students.completed],
                   ['Shortlisted', stats.students.shortlisted],
                   ['Assessments', stats.assessments.total],
@@ -1099,7 +1100,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
               <ChecklistItem n={1} done={!!setup?.clientDatabase} title="Client database connected">
                 <p>
                   {setup?.clientDatabase
-                    ? 'Students and assessments on this address are kept in the client database, apart from ours.'
+                    ? 'Candidates and assessments on this address are kept in the client database, apart from ours.'
                     : 'On Render, open the API service, then Environment. Add CLIENT_DATABASE_URL and CLIENT_DIRECT_URL, and save to redeploy. Needed once, for all clients.'}
                 </p>
               </ChecklistItem>
@@ -1130,7 +1131,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 <p>The client&apos;s site then loads, and invitations sent from its recruiter panel link there.</p>
               </ChecklistItem>
               <ChecklistItem n={7} done={false} title={`Hand over to ${d.clientName}`}>
-                <p>Admin panel, for their students and assessments:</p>
+                <p>Admin panel, for their candidates and assessments, and their licence, AI key and privacy requests:</p>
                 <CopyLine value={`${d.publicUrl}/admin/login`} />
                 <p>Recruiter panel:</p>
                 <CopyLine value={`${d.publicUrl}/login`} />
@@ -1159,8 +1160,8 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
               <div className="mt-3 rounded-lg border border-fail-100 bg-fail-50 p-4 text-sm text-fail-700">
                 <p className="font-medium">Delete {d.clientName}&apos;s client domain?</p>
                 <p className="mt-1 opacity-90">
-                  {d.publicUrl} will show &quot;This page is not configured&quot; straight away, and links already sent to students
-                  stop working. The customer account and the students' data are not touched.
+                  {d.publicUrl} will show &quot;This page is not configured&quot; straight away, and links already sent to candidates
+                  stop working. The customer account and the candidates' data are not touched.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button variant="danger" size="sm" loading={deleting} onClick={remove}>Yes, delete it</Button>
@@ -1181,7 +1182,7 @@ function HowItWorks({ onAdd }) {
   return (
     <EmptyState
       title="No client domains yet"
-      description="Put AI4RECRUIT on a client's own website, such as www.example.com/campus-recruit, branded as theirs and found in Google under their name. Add the address and the customer account here, send the client's web team one proxy rule, check the connection and set it live. No rebuild per client."
+      description="Put AI4RECRUIT on a client's own website, such as www.example.com/ta, branded as theirs and found in Google under their name. Add the address and the customer account here, send the client's web team one proxy rule, check the connection and set it live. No rebuild per client."
       action={<Button onClick={onAdd}><PlusIcon /> Add client domain</Button>}
     />
   );
@@ -1243,7 +1244,7 @@ export default function AdminDeployments() {
   return (
     <AdminShell
       title="Client domains"
-      description="AI4RECRUIT on a client's own website, e.g. example.com/campus-recruit"
+      description="AI4RECRUIT on a client's own website, e.g. example.com/ta"
       actions={selectedId ? null : (
         <>
           <button type="button" onClick={load} className="text-sm text-cobalt-600 hover:underline">Refresh</button>

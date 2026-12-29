@@ -9,7 +9,7 @@ import { availableProviders, resolveProvider, providerLabel } from '../services/
 import { selectChallenges, getChallengesForTopic } from '../domain/assessment/questionBank.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
-  enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures, requireFeature,
+  enforceAssessmentQuota, enforceCandidateQuota, requireTopicFeatures, requireFeature, trialLimitError,
 } from '../middleware/plan.js';
 import { singleFlight } from '../middleware/singleFlight.js';
 import { jdDraftLimiter, generateLimiter, questionRegenLimiter } from '../middleware/rateLimit.js';
@@ -714,12 +714,7 @@ async function draftQuotaRefusal(user) {
   if (!allowance.allowed) {
     return {
       status: 403,
-      body: {
-        error: `Your trial covers ${allowance.limit} role${allowance.limit === 1 ? '' : 's'} and you have used all of them. `
-          + 'A licence removes the limit - contact us to get one.',
-        code: 'TRIAL_ROLE_LIMIT',
-        usage: { used: allowance.used, limit: allowance.limit, remaining: 0 },
-      },
+      body: trialLimitError(allowance, 'assessment'),
     };
   }
   return null;

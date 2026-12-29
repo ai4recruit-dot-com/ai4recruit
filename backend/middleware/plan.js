@@ -1,6 +1,6 @@
 import { store } from '../data/store.js';
 import { env } from '../config/env.js';
-import { readUsage, assessmentAllowance, candidateAllowance, allowancePeriod, allFeatures } from '../domain/billing/plans.js';
+import { readUsage, assessmentAllowance, openingAllowance, candidateAllowance, allowancePeriod, allFeatures } from '../domain/billing/plans.js';
 import { trialExpiredError, trialSnapshot } from '../domain/billing/trial.js';
 import { licenceState, publicLicence } from '../domain/licence/licence.js';
 
@@ -11,8 +11,8 @@ import { licenceState, publicLicence } from '../domain/licence/licence.js';
 // enforced here:
 //   · a read-only account (licence expired or paused, trial over) cannot
 //     create assessments or invite candidates;
-//   · a trial can create only as many roles (assessments) as its cap allows,
-//     reserved atomically so parallel requests cannot beat the cap.
+//   · a trial can create only as many assessments, and as many job openings, as
+//     its cap allows, reserved atomically so parallel requests cannot beat it.
 
 /** Every feature is included; kept as middleware so route wiring is unchanged. */
 export function requireFeature(_feature) {
@@ -24,11 +24,23 @@ export function requireTopicFeatures(_req, _res, next) {
   next();
 }
 
+/** The refusal once a trial has created all it may. `what` is "assessment" or "job opening". */
+export function trialLimitError({ used, limit }, what) {
+  return {
+    error: `Your free trial includes ${limit} ${what}${limit === 1 ? '' : 's'} and you have created `
+      + `${limit === 1 ? 'it' : 'all of them'}. A licence has no limit - contact us at ${env.supportEmail} to get one.`,
+    code: 'TRIAL_ROLE_LIMIT',
+    usage: { used, limit, remaining: 0 },
+    supportEmail: env.supportEmail,
+  };
+}
+
 /**
- * Blocks assessment creation on a read-only account, and on a trial once its
- * role cap is spent. Reserves one unit before the route runs.
+ * Blocks creating a `kind` on a read-only account, and on a trial once its cap
+ * is spent. Reserves one unit before the route runs, and gives it back when
+ * the route fails.
  */
-export function enforceAssessmentQuota(req, res, next) {
+const enforceCreateQuota = (kind, allowanceOf, what) => (req, res, next) => {
   (async () => {
     const email = req.user.email;
     const user = await store.getUser(email);
@@ -41,43 +53,32 @@ export function enforceAssessmentQuota(req, res, next) {
     }
 
     // Checked and reserved in one atomic step, inside the store's lock, so two
-    // requests arriving together cannot both take the last role.
-    const reservation = await store.reserveQuota(
-      email,
-      'assessment',
-      (fresh) => assessmentAllowance(fresh).limit,
-    );
+    // requests arriving together cannot both take the last place.
+    const reservation = await store.reserveQuota(email, kind, (fresh) => allowanceOf(fresh).limit);
 
     if (reservation?.missing) {
       return res.status(401).json({ error: 'This account no longer exists.' });
     }
 
-    if (!reservation.ok) {
-      return res.status(403).json({
-        error:
-          `Your trial includes ${reservation.limit} role${reservation.limit === 1 ? '' : 's'} and you have used `
-          + `${reservation.limit === 1 ? 'it' : 'all of them'}. Contact us at ${env.supportEmail} to license `
-          + `the platform or raise the trial limit.`,
-        code: 'TRIAL_ROLE_LIMIT',
-        usage: { used: reservation.used, limit: reservation.limit, remaining: 0 },
-        supportEmail: env.supportEmail,
-      });
-    }
+    if (!reservation.ok) return res.status(403).json(trialLimitError(reservation, what));
 
     req.account = reservation.user || user;
-    req.quotaReserved = { kind: 'assessment', email };
+    req.quotaReserved = { kind, email };
 
     res.on('finish', () => {
       if (res.statusCode >= 400 && req.quotaReserved) {
-        store.refundQuota(email, 'assessment').catch(
-          e => console.error('[quota] assessment refund failed:', e.message)
+        store.refundQuota(email, kind).catch(
+          e => console.error(`[quota] ${kind} refund failed:`, e.message)
         );
       }
     });
 
     next();
   })().catch(next);
-}
+};
+
+export const enforceAssessmentQuota = enforceCreateQuota('assessment', assessmentAllowance, 'assessment');
+export const enforceOpeningQuota = enforceCreateQuota('opening', openingAllowance, 'job opening');
 
 /** Blocks candidate invitations on a read-only account. Not metered otherwise. */
 export function enforceCandidateQuota(req, res, next) {
@@ -120,8 +121,9 @@ export function usageSnapshot(user) {
     features: allFeatures(),
     licence: publicLicence(state, user),
     assessments: assessmentAllowance(user),
+    jobs: openingAllowance(user),
     candidates: candidateAllowance(user),
     trial: trialSnapshot(user),
-    totals: { assessmentsCreated: usage.assessmentsCreated },
+    totals: { assessmentsCreated: usage.assessmentsCreated, openingsCreated: usage.openingsCreated },
   };
 }

@@ -34,11 +34,16 @@ export function clearClientAdmin() {
   } catch { /* ignore */ }
 }
 
-const get = (path, params) => api.get(`/client-admin${path}`, {
+const send = (method, path, { data, params } = {}) => api.request({
+  method,
+  url: `/client-admin${path}`,
+  data,
   params,
   _clientAdmin: true,
   headers: { Authorization: `Bearer ${getClientAdminToken() || ''}` },
 }).then(r => r.data);
+const get = (path, params) => send('get', path, { params });
+const privacyPath = (id) => `/privacy/${encodeURIComponent(id)}`;
 
 export const clientAdminAPI = {
   login: async ({ email, password }) => {
@@ -56,8 +61,21 @@ export const clientAdminAPI = {
   /** { page, pageSize, q, stage } */
   students: (params) => get('/students', params),
   assessments: () => get('/assessments'),
+  licence: () => get('/licence'),
   support: () => get('/support'),
-  privacy: () => get('/privacy'),
+  /** { key, usage, providers } - the client's own AI key, and what it has used. */
+  ai: () => get('/ai'),
+  /** { provider, apiKey, model, endpoint }. The key is tried before it is saved. */
+  saveAiKey: (data) => send('put', '/ai/key', { data }),
+  removeAiKey: () => send('delete', '/ai/key'),
+  /** Personal data requests made on this address: see components/privacy/PrivacyDesk.jsx. */
+  privacy: {
+    list: () => get('/privacy'),
+    get: (id) => get(privacyPath(id)),
+    update: (id, data) => send('patch', privacyPath(id), { data }),
+    erase: (id) => send('post', `${privacyPath(id)}/erase`, { data: {} }),
+    sendSummary: (id) => send('post', `${privacyPath(id)}/send-summary`, { data: {} }),
+  },
 };
 
 let checked = null; // { token, promise }

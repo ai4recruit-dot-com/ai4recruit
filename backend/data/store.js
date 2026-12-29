@@ -61,6 +61,12 @@ const PRIVACY_INDEX = 'privacy_requests_index';
 
 const norm = (email) => String(email || '').trim().toLowerCase();
 
+/** What a trial caps, and the two counters each has: ever created, and counted against the cap. */
+const CREATED_COUNTERS = {
+  assessment: { created: 'assessmentsCreated', capped: 'freeAssessmentsUsed' },
+  opening: { created: 'openingsCreated', capped: 'freeOpeningsUsed' },
+};
+
 /**
  * Reads many keys in bounded batches. `Promise.all` over an unbounded key list
  * opens one HTTP request per key simultaneously, which starts failing on a
@@ -864,8 +870,9 @@ export const store = {
       const unlimited = limit === null || limit === undefined || limit === Infinity;
 
       let used;
-      if (kind === 'assessment') {
-        used = Number(usage.freeAssessmentsUsed) || 0;
+      const counters = CREATED_COUNTERS[kind];
+      if (counters) {
+        used = Number(usage[counters.capped]) || 0;
       } else {
         const current = period || null;
         used = usage.candidatePeriod === current ? (Number(usage.candidatesInPeriod) || 0) : 0;
@@ -875,11 +882,9 @@ export const store = {
         return { ok: false, used, limit, remaining: Math.max(0, limit - used), requested: units };
       }
 
-      if (kind === 'assessment') {
-        usage.assessmentsCreated = (Number(usage.assessmentsCreated) || 0) + units;
-        if ((user.plan || 'free') === 'free') {
-          usage.freeAssessmentsUsed = used + units;
-        }
+      if (counters) {
+        usage[counters.created] = (Number(usage[counters.created]) || 0) + units;
+        if ((user.plan || 'free') === 'free') usage[counters.capped] = used + units;
       } else {
         usage.candidatePeriod = period || null;
         usage.candidatesInPeriod = used + units;
@@ -1001,10 +1006,11 @@ export const store = {
       if (!user?.usage) return null;
 
       const usage = { ...user.usage };
-      if (kind === 'assessment') {
-        usage.assessmentsCreated = Math.max(0, (Number(usage.assessmentsCreated) || 0) - units);
+      const counters = CREATED_COUNTERS[kind];
+      if (counters) {
+        usage[counters.created] = Math.max(0, (Number(usage[counters.created]) || 0) - units);
         if ((user.plan || 'free') === 'free') {
-          usage.freeAssessmentsUsed = Math.max(0, (Number(usage.freeAssessmentsUsed) || 0) - units);
+          usage[counters.capped] = Math.max(0, (Number(usage[counters.capped]) || 0) - units);
         }
       } else if (kind === 'candidate' && usage.candidatePeriod === period) {
         usage.candidatesInPeriod = Math.max(0, (Number(usage.candidatesInPeriod) || 0) - units);

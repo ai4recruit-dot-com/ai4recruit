@@ -1,18 +1,21 @@
-// Personal data requests under the DPDP Act - mounted at /api/privacy, and
-// the admin side at /api/admin/privacy.
+// Personal data requests under the DPDP Act - mounted at /api/privacy. They are
+// answered at /api/admin/privacy (super admin), /api/client-admin/privacy (one
+// client's admin) and /api/recruiter/privacy.
 //
 // Anyone can ask what is held about them, have it corrected or erased,
 // withdraw consent, nominate someone, or raise a grievance (s.11-14). The
 // email is proved with a one-time code first, so nobody can ask for another
 // person's data to be sent to them or erased.
 //
-// Requests are answered by a person from the admin panel, which shows where
-// the email appears across the platform and can erase it in one step.
+// Requests are answered by a person, in the panel of the site they were made
+// on: ours by the super admin, a client's by that client. The panel shows where
+// the email appears and can erase it in one step.
 
 import crypto from 'crypto';
 import { Router } from 'express';
 import { store, norm } from '../data/store.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { currentDeployment } from '../data/tenant.js';
 import { rateLimit, clientIp } from '../middleware/rateLimit.js';
 import {
   asyncRoute, requireEmail, requireOneOf, optionalString, badRequest, escapeHtml,
@@ -20,6 +23,9 @@ import {
 import { sendEmail, emailShell } from '../services/mailer.js';
 import { env, isProd } from '../config/env.js';
 import { findPersonalData, erasePersonalData } from '../domain/privacy/personalData.js';
+import { forgetHiring } from '../domain/clientAdmin/hiring.js';
+import { getDeployment } from '../domain/deployments/deployments.js';
+import { adminEmails } from '../domain/deployments/clientLogins.js';
 
 const router = Router();
 
@@ -104,6 +110,7 @@ router.post('/requests', submitLimiter, asyncRoute(async (req, res) => {
   await store.clearOtp(email, OTP_SCOPE);
 
   const now = new Date();
+  const site = currentDeployment();
   const request = {
     id: `DPR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
     email,
@@ -112,6 +119,9 @@ router.post('/requests', submitLimiter, asyncRoute(async (req, res) => {
     details,
     nominee,
     status: 'open',
+    // The client domain it was made on; that client answers it.
+    deploymentId: site?.id || null,
+    site: site?.clientName || null,
     createdAt: now.toISOString(),
     dueBy: new Date(now.getTime() + RESPONSE_DAYS * 24 * 60 * 60 * 1000).toISOString(),
     notes: [],
@@ -126,15 +136,17 @@ router.post('/requests', submitLimiter, asyncRoute(async (req, res) => {
       <h2 style="margin-top:0">Request received</h2>
       <p>Reference: <strong>${request.id}</strong></p>
       <p>Request: ${escapeHtml(TYPE_LABELS[type])}</p>
-      <p>We will reply to this email address by <strong>${due}</strong> at the latest. For questions, write to
-      <a href="mailto:${escapeHtml(env.privacyContactEmail)}">${escapeHtml(env.privacyContactEmail)}</a> and quote the reference.</p>
+      <p>${site ? escapeHtml(site.clientName) : 'We'} will reply to this email address by <strong>${due}</strong> at the latest.
+      To add something, ${contactLine(site)} and quote the reference.</p>
     `),
   }).catch(() => {});
-  if (env.supportInboxEmail) {
+  const panel = site ? `<a href="${escapeHtml(site.publicUrl)}/admin/privacy">admin panel</a>` : 'admin panel';
+  const handlers = site ? await adminEmails(site) : [env.supportInboxEmail].filter(Boolean);
+  for (const to of handlers) {
     sendEmail({
-      to: env.supportInboxEmail,
+      to,
       subject: `New personal data request ${request.id}: ${TYPE_LABELS[type]}`,
-      html: emailShell(`<p>A personal data request was filed (${escapeHtml(type)}). It is due by ${due}. Open the admin panel, Privacy requests, to handle it.</p>`),
+      html: emailShell(`<p>A personal data request was filed (${escapeHtml(type)}). It is due by ${due}. Open the ${panel}, Privacy requests, to handle it.</p>`),
     }).catch(() => {});
   }
 
@@ -143,61 +155,120 @@ router.post('/requests', submitLimiter, asyncRoute(async (req, res) => {
 
 export default router;
 
-/* ── Admin ─────────────────────────────────────────────────────────────── */
+/* ── The desk: where requests are answered ────────────────────────────── */
+//
+// Three panels answer requests, each only its own:
+//   super admin     requests made on our own site, across the platform
+//   client admin    requests made on that client's address, that client's data
+//   recruiter       on a client's address the same as its admin; on our own
+//                   site only the requests they made themselves
 
-export const adminPrivacyRouter = Router();
-adminPrivacyRouter.use(requireAdmin);
+/** Whether a request is this panel's to answer. `desk` is { deployment, by }, deployment null for the super admin. */
+async function belongsTo(desk, request) {
+  if (desk.deployment) return request.deploymentId === desk.deployment.id;
+  // A deleted client domain has no panel left to answer in.
+  return !request.deploymentId || !await getDeployment(request.deploymentId);
+}
 
-adminPrivacyRouter.get('/requests', asyncRoute(async (req, res) => {
-  const list = await store.listPrivacyRequests();
-  res.json({
-    data: list,
-    counts: STATUSES.reduce((acc, s) => ({ ...acc, [s]: list.filter(r => r.status === s).length }), {}),
-    statuses: STATUSES,
-    types: TYPE_LABELS,
+const NOT_FOUND = { error: 'No request with that reference.' };
+
+/** `deskOf(req)` returns the desk, or null when this session has none. */
+export function privacyHandlers(deskOf) {
+  /** Runs the handler with the request it is about, once that is known to be this desk's. */
+  const withRequest = (handler) => asyncRoute(async (req, res) => {
+    const desk = deskOf(req);
+    const request = desk && await store.getPrivacyRequest(String(req.params.id).toUpperCase());
+    if (!request || !await belongsTo(desk, request)) return res.status(404).json(NOT_FOUND);
+    return handler({ req, res, desk, request, scope: { deployment: desk.deployment } });
   });
-}));
+  const note = (r, by, text, at = new Date().toISOString()) => {
+    r.notes = [...(r.notes || []), { at, by, note: text }].slice(-50);
+    r.updatedAt = at;
+  };
 
-adminPrivacyRouter.get('/requests/:id', asyncRoute(async (req, res) => {
-  const request = await store.getPrivacyRequest(String(req.params.id).toUpperCase());
-  if (!request) return res.status(404).json({ error: 'No request with that reference.' });
-  const data = await findPersonalData(request.email);
-  res.json({ request, data, types: TYPE_LABELS });
-}));
+  return {
+    list: asyncRoute(async (req, res) => {
+      const desk = deskOf(req);
+      const all = await store.listPrivacyRequests();
+      const mine = await Promise.all(all.map(r => belongsTo(desk, r)));
+      const list = all.filter((_, i) => mine[i]);
+      res.json({
+        data: list,
+        counts: STATUSES.reduce((acc, s) => ({ ...acc, [s]: list.filter(r => r.status === s).length }), {}),
+        statuses: STATUSES,
+        types: TYPE_LABELS,
+      });
+    }),
 
-adminPrivacyRouter.patch('/requests/:id', asyncRoute(async (req, res) => {
-  const status = req.body.status === undefined ? null : requireOneOf(req.body.status, 'status', STATUSES);
-  const note = optionalString(req.body.note, 'Note', { max: 2000 });
-  const updated = await store.updatePrivacyRequest(String(req.params.id).toUpperCase(), (r) => {
-    if (status) {
-      r.status = status;
-      if (status === 'completed' || status === 'rejected') r.closedAt = new Date().toISOString();
-    }
-    if (note) r.notes = [...(r.notes || []), { at: new Date().toISOString(), by: req.admin.email, note }].slice(-50);
-    r.updatedAt = new Date().toISOString();
-  });
-  if (!updated) return res.status(404).json({ error: 'No request with that reference.' });
-  res.json({ request: updated });
-}));
+    get: withRequest(async ({ res, request, scope }) => {
+      res.json({ request, data: await findPersonalData(request.email, scope), types: TYPE_LABELS });
+    }),
 
-/** Erases the requester's data, and records what went on the request. */
-adminPrivacyRouter.post('/requests/:id/erase', asyncRoute(async (req, res) => {
-  const id = String(req.params.id).toUpperCase();
-  const request = await store.getPrivacyRequest(id);
-  if (!request) return res.status(404).json({ error: 'No request with that reference.' });
-  const result = await erasePersonalData(request.email);
-  console.log(`[privacy] ${id}: data erased by ${req.admin.email}`);
-  const updated = await store.updatePrivacyRequest(id, (r) => {
-    r.erasure = { ...result, by: req.admin.email };
-    r.notes = [...(r.notes || []), {
-      at: result.erasedAt,
-      by: req.admin.email,
-      note: `Erased: ${result.attempts} attempts, ${result.files} files, ${result.applications} applications, ${result.supportQueries} support queries.`,
-    }].slice(-50);
-    r.updatedAt = result.erasedAt;
-  });
-  res.json({ request: updated, result });
-}));
+    update: withRequest(async ({ req, res, desk, request }) => {
+      const status = req.body.status === undefined ? null : requireOneOf(req.body.status, 'status', STATUSES);
+      const text = optionalString(req.body.note, 'Note', { max: 2000 });
+      const updated = await store.updatePrivacyRequest(request.id, (r) => {
+        if (status) {
+          r.status = status;
+          if (status === 'completed' || status === 'rejected') r.closedAt = new Date().toISOString();
+        }
+        if (text) note(r, desk.by, text);
+        r.updatedAt = new Date().toISOString();
+      });
+      res.json({ request: updated });
+    }),
+
+    /** Erases the requester's data, and records what went on the request. */
+    erase: withRequest(async ({ res, desk, request, scope }) => {
+      const result = await erasePersonalData(request.email, scope);
+      if (desk.deployment) forgetHiring(norm(desk.deployment.ownerEmail));
+      console.log(`[privacy] ${request.id}: data erased by ${desk.by}`);
+      const updated = await store.updatePrivacyRequest(request.id, (r) => {
+        r.erasure = { ...result, by: desk.by };
+        note(r, desk.by, `Erased: ${result.attempts} attempts, ${result.files} files, ${result.applications} applications, ${result.supportQueries} support queries.`, result.erasedAt);
+      });
+      res.json({ request: updated, result });
+    }),
+
+    /** Emails the requester a summary of what is held on them (s.11). */
+    sendSummary: withRequest(async ({ res, desk, request, scope }) => {
+      const data = await findPersonalData(request.email, scope);
+      const holder = desk.deployment?.clientName || env.brandName;
+      const processedFor = desk.deployment
+        ? `It is used by ${escapeHtml(holder)} to run its assessments and hiring.`
+        : 'It is processed on behalf of the hiring companies named above, to run their assessments and hiring.';
+      const result = await sendEmail({
+        to: request.email,
+        subject: `Your personal data with ${holder} (${request.id})`,
+        html: emailShell(`
+      <h2 style="margin-top:0">Your personal data</h2>
+      <p>This is what ${escapeHtml(holder)} holds on ${escapeHtml(request.email)}, for reference ${request.id}.</p>
+      ${summaryHtml(data)}
+      <p>${processedFor} It is shared with
+      service providers only to do that: hosting and database, file storage, email delivery, and AI models that mark answers and read resumes.</p>
+      <p>To have it corrected or erased, ${contactLine(desk.deployment)}.</p>
+    `),
+      });
+      if (!result.sent) return res.status(502).json({ error: 'The email could not be sent.' });
+      const updated = await store.updatePrivacyRequest(request.id, (r) => {
+        const at = new Date().toISOString();
+        r.summarySentAt = at;
+        note(r, desk.by, 'Data summary emailed to the requester.', at);
+      });
+      return res.json({ request: updated });
+    }),
+  };
+}
+
+/** Where a requester writes to: the client's own page, or our privacy inbox. */
+function contactLine(deployment) {
+  if (deployment) {
+    const page = `${deployment.publicUrl}/privacy/request`;
+    return `make a request at <a href="${escapeHtml(page)}">${escapeHtml(page)}</a>`;
+  }
+  const inbox = escapeHtml(env.privacyContactEmail);
+  return `write to <a href="mailto:${inbox}">${inbox}</a>`;
+}
 
 function summaryHtml(data) {
   const fmt = d => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
@@ -218,31 +289,40 @@ function summaryHtml(data) {
   return rows.length ? `<ul>${rows.join('')}</ul>` : '<p>We hold no personal data on this email address.</p>';
 }
 
-/** Emails the requester a summary of what is held on them (s.11). */
-adminPrivacyRouter.post('/requests/:id/send-summary', asyncRoute(async (req, res) => {
-  const id = String(req.params.id).toUpperCase();
-  const request = await store.getPrivacyRequest(id);
-  if (!request) return res.status(404).json({ error: 'No request with that reference.' });
-  const data = await findPersonalData(request.email);
-  const result = await sendEmail({
-    to: request.email,
-    subject: `Your personal data with ${env.brandName} (${id})`,
-    html: emailShell(`
-      <h2 style="margin-top:0">Your personal data</h2>
-      <p>This is what ${escapeHtml(env.brandName)} holds on ${escapeHtml(request.email)}, for reference ${id}.</p>
-      ${summaryHtml(data)}
-      <p>It is processed on behalf of the hiring companies named above, to run their assessments and hiring. It is shared with our
-      service providers only to do that: hosting and database, file storage, email delivery, and AI models that mark answers and read resumes.</p>
-      <p>To have it corrected or erased, reply to this email or write to
-      <a href="mailto:${escapeHtml(env.privacyContactEmail)}">${escapeHtml(env.privacyContactEmail)}</a>.</p>
-    `),
+/* ── Super admin: /api/admin/privacy ──────────────────────────────────── */
+
+const superAdmin = privacyHandlers(req => ({ deployment: null, by: req.admin.email }));
+
+export const adminPrivacyRouter = Router();
+adminPrivacyRouter.use(requireAdmin);
+adminPrivacyRouter.get('/requests', superAdmin.list);
+adminPrivacyRouter.get('/requests/:id', superAdmin.get);
+adminPrivacyRouter.patch('/requests/:id', superAdmin.update);
+adminPrivacyRouter.post('/requests/:id/erase', superAdmin.erase);
+adminPrivacyRouter.post('/requests/:id/send-summary', superAdmin.sendSummary);
+
+/* ── Recruiter: /api/recruiter/privacy ────────────────────────────────── */
+
+// middleware/clientDomain.js has already checked that the session belongs to
+// the client domain the request came from.
+const recruiter = privacyHandlers((req) => {
+  const deployment = currentDeployment();
+  return deployment && { deployment, by: req.clientLogin?.email || req.user.email };
+});
+
+export const recruiterPrivacyRouter = Router();
+recruiterPrivacyRouter.use(requireAuth);
+recruiterPrivacyRouter.get('/requests', asyncRoute(async (req, res, next) => {
+  if (currentDeployment()) return recruiter.list(req, res, next);
+  const me = norm(req.user.email);
+  const list = (await store.listPrivacyRequests()).filter(r => norm(r.email) === me && !r.deploymentId);
+  return res.json({
+    own: true,
+    data: list.map(r => ({ id: r.id, type: r.type, status: r.status, createdAt: r.createdAt, dueBy: r.dueBy })),
+    types: TYPE_LABELS,
   });
-  if (!result.sent) return res.status(502).json({ error: 'The email could not be sent.' });
-  const updated = await store.updatePrivacyRequest(id, (r) => {
-    const at = new Date().toISOString();
-    r.summarySentAt = at;
-    r.notes = [...(r.notes || []), { at, by: req.admin.email, note: 'Data summary emailed to the requester.' }].slice(-50);
-    r.updatedAt = at;
-  });
-  res.json({ request: updated });
 }));
+recruiterPrivacyRouter.get('/requests/:id', recruiter.get);
+recruiterPrivacyRouter.patch('/requests/:id', recruiter.update);
+recruiterPrivacyRouter.post('/requests/:id/erase', recruiter.erase);
+recruiterPrivacyRouter.post('/requests/:id/send-summary', recruiter.sendSummary);

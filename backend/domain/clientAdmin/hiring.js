@@ -34,6 +34,9 @@ export function loadHiring(email) {
   return value;
 }
 
+/** After an erasure: the next read must not show the person again. */
+export const forgetHiring = (email) => cache.delete(email);
+
 /** Counts only: no name, email or score of any student. */
 export async function hiringStats(email) {
   const [{ students, assessments }, interviews, offers, openings] = await Promise.all([

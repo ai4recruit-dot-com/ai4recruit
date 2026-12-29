@@ -1,7 +1,7 @@
 // Address rules for client domains ("deployments").
 //
 // A client domain is AI4RECRUIT served on a client's own site under a path,
-// e.g. https://www.example.com/campus-recruit. The client's edge proxies that path
+// e.g. https://www.example.com/ta. The client's edge proxies that path
 // to our frontend; the app notices it is on a foreign host and asks the API
 // which deployment it is (see routes/deployments.js).
 //
@@ -57,8 +57,8 @@ export function hostsOf(urls = []) {
 /**
  * Normalises what an operator typed into the address the client will publish.
  *
- *   "www.example.com/campus-recruit/"         -> https://www.example.com/campus-recruit
- *   "https://WWW.Example.com//campus-recruit" -> https://www.example.com/campus-recruit
+ *   "www.example.com/ta/"         -> https://www.example.com/ta
+ *   "https://WWW.Example.com//ta" -> https://www.example.com/ta
  *   "https://careers.example.com"             -> https://careers.example.com   (basePath "/")
  *
  * Returns { publicUrl, origin, basePath, hostname }. Throws DeploymentUrlError
@@ -66,14 +66,14 @@ export function hostsOf(urls = []) {
  */
 export function normalisePublicUrl(input, { extraOwnHosts = [] } = {}) {
   let raw = String(input ?? '').trim();
-  if (!raw) throw new DeploymentUrlError('Enter the public address, e.g. https://www.example.com/campus-recruit');
+  if (!raw) throw new DeploymentUrlError('Enter the public address, e.g. https://www.example.com/ta');
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = `https://${raw}`;
 
   let url;
   try {
     url = new URL(raw);
   } catch {
-    throw new DeploymentUrlError('That is not a web address. Use the form https://www.example.com/campus-recruit');
+    throw new DeploymentUrlError('That is not a web address. Use the form https://www.example.com/ta');
   }
 
   if (url.protocol !== 'https:') {
@@ -156,10 +156,14 @@ export function slugFromUrl({ basePath, hostname }) {
   return slug || 'client';
 }
 
-/** "campus-recruit" -> "Campus Recruit": the section's display name. */
+/**
+ * The section's display name: "campus-recruit" -> "Campus Recruit". "/ta", the
+ * usual address, is short for talent acquisition and is written out.
+ */
 export function sectionNameFrom(basePath, fallback = 'Careers') {
   const last = String(basePath || '').split('/').filter(Boolean).pop();
   if (!last) return fallback;
+  if (last.toLowerCase() === 'ta') return 'Talent Acquisition';
   return last.split(/[-_.]+/).filter(Boolean)
     .map(w => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ') || fallback;

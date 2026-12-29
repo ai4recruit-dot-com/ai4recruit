@@ -208,7 +208,9 @@ router.post('/login', authLimiter, asyncRoute(async (req, res) => {
   // rule holds for every client and not just this web app.
   const state = accountState(user);
 
-  await store.updateUser(email, (u) => { u.lastLoginAt = new Date().toISOString(); });
+  // Not waited for: it takes four trips to the database and the sign-in does not need it.
+  store.updateUser(email, (u) => { u.lastLoginAt = new Date().toISOString(); })
+    .catch(err => console.warn('[auth] last sign-in was not recorded:', err.message));
 
   res.json({
     token: signRecruiterToken(user),

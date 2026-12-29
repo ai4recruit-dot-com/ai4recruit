@@ -158,7 +158,7 @@ export function trialReminderEmail(user, due) {
       <p>Your AI4RECRUIT trial ends in roughly ${due.state.hoursRemaining} hours. If there is a round you
          wanted to try, now is the moment: build an assessment from a job description, invite a few
          candidates and see what the reports look like.</p>
-      ${roles ? `<p style="color:#6b7280;font-size:14px">The trial covers up to ${roles} role${roles === 1 ? '' : 's'}. A licence removes that cap.</p>` : ''}
+      ${roles ? `<p style="color:#6b7280;font-size:14px">The trial covers up to ${roles} assessment${roles === 1 ? '' : 's'} and ${roles} job opening${roles === 1 ? '' : 's'}. A licence removes that cap.</p>` : ''}
       ${button(`${primaryFrontendUrl.replace(/\/$/, '')}/recruiter`, 'Open AI4RECRUIT')}
     `),
   };

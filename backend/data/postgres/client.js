@@ -38,13 +38,19 @@ export function poolConfig(url, extra = {}) {
     connectionString: u.toString(),
     ssl: local || sslmode === 'disable' ? false : { rejectUnauthorized: false },
     connectionTimeoutMillis: 10_000,
-    idleTimeoutMillis: 30_000,
+    // Opening a connection takes eight or nine trips to the database, a command
+    // one. Closed after 30 seconds, the next click paid over a second for it.
+    idleTimeoutMillis: 10 * 60_000,
     keepAlive: true, // notices sooner that a connection died, for example while the computer slept
+    keepAliveInitialDelayMillis: 30_000,
     statement_timeout: 20_000,
     query_timeout: 25_000,
     ...extra,
   };
 }
+
+// Connections kept open and in use between requests, so a page finds one ready.
+const WARM_CONNECTIONS = 3;
 
 const text = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
@@ -57,7 +63,7 @@ const text = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
  */
 export function createPostgresRequester({ url, setupUrl, schema = 'app', max = 10 }) {
   // allowExitOnIdle: a script using the store can finish without closing it.
-  const pool = new pg.Pool(poolConfig(url, { max, allowExitOnIdle: true }));
+  const pool = new pg.Pool(poolConfig(url, { max, min: Math.min(WARM_CONNECTIONS, max), allowExitOnIdle: true }));
   // An idle client dropped by the pooler must not crash the process.
   pool.on('error', (err) => console.error('[db] idle connection error:', err.message));
 
@@ -100,7 +106,12 @@ export function createPostgresRequester({ url, setupUrl, schema = 'app', max = 1
     });
     return preparing;
   };
-  prepare().catch(() => {});
+  const keepWarm = () => prepare()
+    .then(() => Promise.all(Array.from({ length: Math.min(WARM_CONNECTIONS, max) }, () => pool.query('select 1'))))
+    .catch(() => {});
+  keepWarm();
+  const warm = setInterval(keepWarm, 60_000);
+  warm.unref?.();
 
   // Expired keys already read as missing; this only frees their space.
   const sweep = setInterval(() => {
@@ -129,6 +140,7 @@ export function createPostgresRequester({ url, setupUrl, schema = 'app', max = 1
     },
     async close() {
       clearInterval(sweep);
+      clearInterval(warm);
       await pool.end();
     },
   };

@@ -86,8 +86,8 @@ export const env = {
   databaseSchema: process.env.DATABASE_SCHEMA || 'app',
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX) || 10,
 
-  // Upstash Redis. With DATABASE_URL set it is only a cache in front of
-  // PostgreSQL, and the app keeps working from the database when it is down.
+  // Upstash Redis, the store used when DATABASE_URL is blank. With DATABASE_URL
+  // set it is not used at all.
   redisUrl: process.env.UPSTASH_REDIS_REST_URL || '',
   redisToken: process.env.UPSTASH_REDIS_REST_TOKEN || '',
 

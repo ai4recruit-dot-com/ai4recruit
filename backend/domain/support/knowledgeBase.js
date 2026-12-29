@@ -39,8 +39,8 @@ LICENSING
 - Every feature is included in a licence.
 
 TRIAL
-- A new account gets a ${TRIAL_HOURS}-hour trial covering up to ${DEFAULT_TRIAL_ROLE_LIMIT} roles
-  (assessments). Our team can adjust the role limit for a trial.
+- A new account gets a ${TRIAL_HOURS}-hour trial covering up to ${DEFAULT_TRIAL_ROLE_LIMIT} assessments
+  and ${DEFAULT_TRIAL_ROLE_LIMIT} job openings. A licence has no such limit.
 - One trial per company: a trial already used from the same email, device or network is not
   granted again.
 
@@ -107,7 +107,7 @@ const SCRIPTED = [
     id: 'trial',
     pattern: /(trial|free|demo|try)/i,
     reply:
-      `A new account gets a ${TRIAL_HOURS}-hour trial covering up to ${DEFAULT_TRIAL_ROLE_LIMIT} roles. `
+      `A new account gets a ${TRIAL_HOURS}-hour trial covering up to ${DEFAULT_TRIAL_ROLE_LIMIT} assessments and ${DEFAULT_TRIAL_ROLE_LIMIT} job openings. `
       + 'When it ends, nothing is deleted - the account becomes read-only until it is licensed.\n\n'
       + `For a longer evaluation or a walkthrough, write to ${env.supportEmail}.`,
     suggestions: ['How do I buy a licence?', 'Leave a query for support'],

@@ -1,21 +1,26 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import AdminShell from '../admin/AdminShell.jsx';
-import { Alert, ListIcon, UsersIcon, ClipboardIcon, MailIcon, ShieldIcon } from '../ui/index.jsx';
+import {
+  Alert, ListIcon, UsersIcon, ClipboardIcon, CardIcon, MailIcon, SparkIcon, ShieldIcon,
+} from '../ui/index.jsx';
 import { errorMessage } from '../../api.js';
 import { getClientAdmin, signOutClientAdmin, verifyClientAdmin } from '../../lib/clientAdmin.js';
 
 /*
  * The admin panel on a client's own address: the same shell as the super
- * admin's, with this client's students where customers would be, and no
- * licences or client domains. Those belong to the super admin.
+ * admin's, about this one company: its candidates, its licence (to read; the
+ * super admin sets it), its own AI key and the requests made on its address.
  */
 const PANEL = {
   role: 'Admin',
   nav: [
     { to: '/admin', label: 'Overview', exact: true, Icon: ListIcon },
-    { to: '/admin/students', label: 'Students', Icon: UsersIcon },
+    { to: '/admin/candidates', label: 'Candidates', Icon: UsersIcon },
     { to: '/admin/assessments', label: 'Assessments', Icon: ClipboardIcon },
+    { to: '/admin/licence', label: 'Licence', Icon: CardIcon },
     { to: '/admin/support', label: 'Support', Icon: MailIcon },
+    { to: '/admin/ai', label: 'AI usage', Icon: SparkIcon },
     { to: '/admin/privacy', label: 'Privacy requests', Icon: ShieldIcon },
   ],
   getAdmin: getClientAdmin,
@@ -41,6 +46,21 @@ function ReadOnlyNotice() {
       {admin.message || 'Everything is still here, and nothing new can be created until it is renewed.'}
     </Alert>
   );
+}
+
+/** One figure in the panel. */
+export function Stat({ label, value, sub, to }) {
+  const body = (
+    <>
+      <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-ink-500">{label}</p>
+      <p className="text-2xl font-bold tabular-nums text-ink-900">{typeof value === 'string' ? value : Number(value || 0).toLocaleString()}</p>
+      {sub && <p className="mt-1 text-xs text-ink-400">{sub}</p>}
+    </>
+  );
+  const base = 'block rounded-xl border border-ink-200 bg-white p-4';
+  return to
+    ? <Link to={to} className={`${base} transition-all hover:border-cobalt-300 hover:shadow-sm`}>{body}</Link>
+    : <div className={base}>{body}</div>;
 }
 
 /** Loads once per `deps` change. { data, error, loading } */

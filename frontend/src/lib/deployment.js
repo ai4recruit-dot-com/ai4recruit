@@ -200,6 +200,7 @@ export async function initDeployment() {
     const { data } = await api.get('/public/deployment', {
       params: { origin, path },
       timeout: 15_000,
+      _noSession: true,
       ...(adminToken ? { headers: { Authorization: `Bearer ${adminToken}` } } : {}),
     });
     state.deployment = data.deployment;

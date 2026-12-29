@@ -7,13 +7,19 @@
  * No network and no database: the two databases are recorders and the
  * client's website is a stub.
  */
+import jwt from 'jsonwebtoken';
 import {
   isHiringKey, keyOf, routeByTenant, runForDeployment, runInMainDatabase, siteUrl,
 } from '../data/tenant.js';
 import { buildStudents, assessmentRows, matchesStage } from '../domain/clientAdmin/students.js';
 import { runConnectionCheck, detectHosting } from '../domain/deployments/check.js';
 import { newClientAccount, sessionLogin, resetSubject, emailFromReset } from '../domain/deployments/clientLogins.js';
-import { licenceState } from '../domain/licence/licence.js';
+import { licenceState, publicLicence } from '../domain/licence/licence.js';
+import { openingAllowance, assessmentAllowance } from '../domain/billing/plans.js';
+import { sectionNameFrom } from '../domain/deployments/url.js';
+import { openKey, sealKey, shapeUsage } from '../services/clientAi.js';
+import { clientDomain } from '../middleware/clientDomain.js';
+import { env } from '../config/env.js';
 import { allSnippets } from '../../frontend/src/lib/deploymentSnippets.js';
 
 const results = [];
@@ -23,7 +29,7 @@ const check = (label, pass, detail = '') => results.push({ label, pass: !!pass, 
 const hiring = ['assessment:1', 'assessment:1:sessions', 'assessments:a@b.c', 'assessments_index', 'interview:1', 'interviews:a',
   'room:1', 'offer:1', 'offers:a', 'opening:1:seen', 'openings:a', 'otp:1:a', 'verified:1:a', 'answer-image:1:2',
   'assessment-draft:1', 'lock:assessment:1', 'opening:*:seen',
-  'client-logins:1', 'lock:client-logins:1'];
+  'client-logins:1', 'lock:client-logins:1', 'client-ai:1:key', 'client-ai:1:usage'];
 const platform = ['user:a', 'users_index', 'admin:a', 'support:1', 'privacy-request:1', 'deployment:1', 'deployment-url:x',
   'trial:ip:1', 'ratelimit:login:1', 'logo:a', 'pwreset:1', 'jobs:pending', 'job:1', 'ai:settings', 'lock:user:a', 'healthcheck'];
 check('hiring keys belong to the client database', hiring.every(isHiringKey), hiring.filter(k => !isHiringKey(k)).join());
@@ -111,6 +117,45 @@ check('a reset link belongs to one client', emailFromReset('d1', resetSubject('d
   && emailFromReset('d2', resetSubject('d1', 'a@c.com')) === null && emailFromReset('d1', 'a@c.com') === null);
 check('a new client account is read-only until it has a licence',
   licenceState(newClientAccount({ email: 'n@c.com', name: 'N', company: 'C', passwordHash: 'x', now: new Date().toISOString() })).active === false);
+
+/* ── The free trial's limit ──────────────────────────────────────────── */
+const now = new Date();
+const account = (kind, usage) => ({
+  email: 't@c.com', createdAt: now.toISOString(), usage,
+  ...(kind === 'licence'
+    ? { licence: { status: 'active', startsAt: new Date(now - 86_400_000).toISOString(), endsAt: new Date(+now + 86_400_000).toISOString() } }
+    : { trialStartedAt: now.toISOString(), trialGranted: true }),
+});
+const full = { freeAssessmentsUsed: 5, freeOpeningsUsed: 4 };
+check('a trial allows 5 assessments and 5 jobs, counted apart',
+  !assessmentAllowance(account('trial', full)).allowed && openingAllowance(account('trial', full)).remaining === 1
+  && !openingAllowance(account('trial', { freeOpeningsUsed: 5 })).allowed);
+check('a licence has no limit', assessmentAllowance(account('licence', full)).unlimited && openingAllowance(account('licence', full)).unlimited);
+const shown = publicLicence(licenceState(account('trial', full)), account('trial', full)).roles;
+check('the panels are given both counts', shown.used === 5 && shown.limit === 5 && shown.jobs.used === 4 && shown.jobs.limit === 5, JSON.stringify(shown));
+
+/* ── The client's own AI key ─────────────────────────────────────────── */
+const sealed = sealKey('sk-example-key-1234', 'd1');
+check('an AI key is stored encrypted and opens for its own client', !sealed.includes('1234') && openKey(sealed, 'd1') === 'sk-example-key-1234');
+check('and for no other client, nor once altered', openKey(sealed, 'd2') === null && openKey(`${sealed.slice(0, -2)}AA`, 'd1') === null && openKey('x', 'd1') === null);
+const used = shapeUsage({ '2026-11:calls': '2', '2026-11:cost': '500000', '2026-12:calls': 1, '2026-12:input': 40, lastOkAt: 'x', 'junk:calls': 9 }, new Date('2026-12-28T00:00:00Z'));
+check('AI usage is totalled by month', used.thisMonth.calls === 1 && used.thisMonth.input === 40 && used.total.calls === 3
+  && used.total.costUsd === 0.5 && used.months.map(m => m.month).join() === '2026-12,2026-11');
+check('and is zero before the first call', shapeUsage(null).thisMonth.calls === 0 && shapeUsage(null).months.length === 1);
+
+/* ── A recruiter reloading a page on a client's site ─────────────────── */
+env.jwtSecret ||= 'only-for-this-test';
+const recruiterToken = jwt.sign({ email: 'o@c.com', role: 'recruiter', deploymentId: 'd1', loginId: 'l2' }, env.jwtSecret);
+const ask = async (path) => {
+  let status = 0;
+  const res = { status: (s) => { status = s; return { json: () => {} }; } };
+  await clientDomain({ path, method: 'GET', headers: { authorization: `Bearer ${recruiterToken}` }, query: {} }, res, () => { status = 200; });
+  return status;
+};
+check('asking which site this is never ends the session', await ask('/api/public/deployment') === 200);
+check('the same session is still refused on our own site', await ask('/api/recruiter/openings') === 401);
+
+check('/ta is written out in the section name', sectionNameFrom('/ta') === 'Talent Acquisition' && sectionNameFrom('/campus-recruit') === 'Campus Recruit');
 
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.label}${r.pass || !r.detail ? '' : `  -> ${r.detail}`}`);
 const failed = results.filter(r => !r.pass).length;

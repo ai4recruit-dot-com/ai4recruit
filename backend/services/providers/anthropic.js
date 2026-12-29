@@ -13,7 +13,9 @@ import { env } from '../../config/env.js';
  */
 
 let client = null;
-function getClient() {
+/** Our own client, or one for a key a client domain has added (services/clientAi.js). */
+function getClient(apiKey) {
+  if (apiKey) return new Anthropic({ apiKey, maxRetries: 1 });
   if (!client) {
     client = new Anthropic({
       apiKey: env.anthropicKey,
@@ -57,8 +59,9 @@ function toAnthropicContent(content) {
  * @param {{role:'system'|'user'|'assistant', content:string|object[]}[]} opts.messages
  * @param {number} opts.maxTokens   output allowance for the visible answer
  * @param {number} opts.timeoutMs
+ * @param {string} [opts.apiKey]    a client's own key, instead of ours
  */
-export async function anthropicChat({ messages, maxTokens = 4000, timeoutMs = 120_000, model }) {
+export async function anthropicChat({ messages, maxTokens = 4000, timeoutMs = 120_000, model, apiKey }) {
   const resolvedModel = model || env.anthropicModel;
 
   // The Messages API takes the system prompt separately and only user and
@@ -90,7 +93,7 @@ export async function anthropicChat({ messages, maxTokens = 4000, timeoutMs = 12
   try {
     // Streaming keeps a long generation from tripping an HTTP timeout;
     // finalMessage() collects it into one response.
-    message = await getClient().beta.messages
+    message = await getClient(apiKey).beta.messages
       .stream(params, { timeout: timeoutMs })
       .finalMessage();
   } catch (err) {

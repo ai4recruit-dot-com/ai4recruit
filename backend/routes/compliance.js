@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { runBiasAudit } from '../domain/assessment/biasAudit.js';
 import { questionModelLabel } from '../services/questionGenerator.js';
 import { scoringModelLabel } from '../services/codeScorer.js';
+import { ownModelLabel } from '../services/llm.js';
 
 const router = Router();
 
@@ -32,6 +33,7 @@ router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
     if (assessment.recruiterId !== req.user.email) return res.status(403).json({ error: 'Forbidden' });
 
     const audit = runBiasAudit(assessment.sessions || []);
+    const ownModel = await ownModelLabel();
 
     const doc = new PDFDocument({ margin: 50, size: 'A4' });
     res.setHeader('Content-Type', 'application/pdf');
@@ -68,8 +70,8 @@ router.get('/:id/disclosure.pdf', requireAuth, async (req, res) => {
 
     section('2. AI System Description');
     doc.fontSize(10).font('Helvetica').fillColor('#555555').text(
-      `This assessment uses ${questionModelLabel(assessment.aiProvider)} to generate multiple-choice questions, and ` +
-      `${scoringModelLabel()} to score open-ended code submissions. ` +
+      `This assessment uses ${ownModel || questionModelLabel(assessment.aiProvider)} to generate multiple-choice questions, and ` +
+      `${ownModel || scoringModelLabel()} to score open-ended code submissions. ` +
       'The system does not access, store, or process any protected ' +
       'characteristics (race, gender, age, religion, national origin) in question generation. ' +
       'Questions are generated from topic names and job position titles only.',

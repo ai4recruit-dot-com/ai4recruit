@@ -51,7 +51,7 @@ export default function ClientAdminStudents() {
   const rows = data?.data || [];
 
   return (
-    <ClientAdminShell title="Students" description="Everyone invited to your assessments">
+    <ClientAdminShell title="Candidates" description="Everyone invited to your assessments">
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         {TABS.map(t => (
           <button
@@ -74,15 +74,15 @@ export default function ClientAdminStudents() {
         value={search}
         onChange={e => setSearch(e.target.value)}
         placeholder="Search name, email or assessment"
-        aria-label="Search students"
+        aria-label="Search candidates"
         className="mb-4 max-w-md"
       />
       {error && <Alert tone="error" title="Could not load">{error}</Alert>}
       {!data && loading && <Skeleton className="h-64 w-full" />}
       {data && rows.length === 0 && (
         <EmptyState
-          title={q || stage ? 'No students match' : 'No students yet'}
-          description={q || stage ? 'Try another search or tab.' : 'Students appear here once a recruiter invites them to an assessment.'}
+          title={q || stage ? 'No candidates match' : 'No candidates yet'}
+          description={q || stage ? 'Try another search or tab.' : 'Candidates appear here once a recruiter invites them to an assessment.'}
         />
       )}
       {rows.length > 0 && (
@@ -91,7 +91,7 @@ export default function ClientAdminStudents() {
             <table className="w-full min-w-[720px] text-sm">
               <thead className="border-b border-ink-100 bg-ink-50/60">
                 <tr>
-                  {['Student', 'Assessments', 'Status', 'Best score', 'Last activity'].map(h => (
+                  {['Candidate', 'Assessments', 'Status', 'Best score', 'Last activity'].map(h => (
                     <th key={h} className="table-head px-5 py-3 text-left">{h}</th>
                   ))}
                 </tr>

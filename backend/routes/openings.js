@@ -29,6 +29,7 @@ import { Router } from 'express';
 import { store, redis, norm } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { rateLimit, clientIp } from '../middleware/rateLimit.js';
+import { enforceOpeningQuota } from '../middleware/plan.js';
 import { pageOf, textFilter } from '../shared/paging.js';
 import { JD_MAX_CHARS } from '../domain/assessment/jdAutofill.js';
 import { LlmNotConfiguredError } from '../services/llm.js';
@@ -183,7 +184,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', openingCreateLimiter, async (req, res) => {
+router.post('/', openingCreateLimiter, enforceOpeningQuota, async (req, res) => {
   try {
     const title = str(req.body?.title, 160);
     const description = str(req.body?.description, JD_MAX_CHARS);

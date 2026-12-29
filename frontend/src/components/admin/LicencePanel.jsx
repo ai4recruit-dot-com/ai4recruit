@@ -10,7 +10,7 @@ import { useToast } from '../../lib/toast.jsx';
  * AI4RECRUIT is licensed directly, a year at a time. A licence is simply a
  * period - from a start date to an end date - and this panel is where it is
  * kept: setting the dates, renewing for another year, sending a renewal
- * notice, and for a trial, its role limit. Only the dates are kept here;
+ * notice, and for a trial, how much it may create. Only the dates are kept here;
  * payment happens outside the app. Nothing here locks an account - a
  * licence that ends or is paused leaves the account read-only.
  *
@@ -104,12 +104,19 @@ const HISTORY_LABEL = {
   resumed: 'Licence resumed',
   renewed: 'Renewed for 12 months',
   notice: 'Renewal notice sent',
-  'trial-limit': 'Trial role limit changed',
+  'trial-limit': 'Trial limit changed',
 };
+
+/** What a trial has used: "3 of 5 assessments, 1 of 5 jobs". */
+export const trialUse = (roles) =>
+  `${roles.used} of ${roles.limit} assessments${roles.jobs ? `, ${roles.jobs.used} of ${roles.jobs.limit} jobs` : ''}`;
+
+/** One number, for each of the two: "5 assessments + 5 jobs". */
+const limitText = (n) => `${n} assessment${n === 1 ? '' : 's'} + ${n} job${n === 1 ? '' : 's'}`;
 
 function historyDetail(h) {
   if (h.action === 'notice') return h.sent ? 'Emailed' : `Not sent${h.error ? `: ${h.error}` : ''}`;
-  if (h.action === 'trial-limit') return `${h.trialRoleLimit} role${h.trialRoleLimit === 1 ? '' : 's'}`;
+  if (h.action === 'trial-limit') return limitText(h.trialRoleLimit);
   if (h.startsAt && h.endsAt) return `${shortDate(h.startsAt)} – ${shortDate(h.endsAt)}`;
   if (h.endsAt) return `to ${shortDate(h.endsAt)}`;
   return '';
@@ -304,7 +311,7 @@ export default function LicencePanel({ view, onChanged, compact = false }) {
     setLimitBusy(true);
     try {
       const result = await adminAPI.setTrialLimit(view.email, limit);
-      toast.success(`Trial limit set to ${limit} role${limit === 1 ? '' : 's'}`);
+      toast.success(`Trial limit set to ${limitText(limit)}`);
       onChanged?.(result);
     } catch (err) {
       toast.error(errorMessage(err, 'Could not change the trial limit.'));
@@ -328,7 +335,7 @@ export default function LicencePanel({ view, onChanged, compact = false }) {
             {view.kind === 'licensed'
               ? `${licenceTerm(view) || '12-month'} licence · ${shortDate(view.startsAt)} – ${shortDate(view.endsAt)}`
               : view.kind === 'trial'
-                ? `Trial ${view.active ? 'ends' : 'ended'} ${dateTime(view.endsAt)}${view.roles ? ` · ${view.roles.used} of ${view.roles.limit} roles used` : ''}`
+                ? `Trial ${view.active ? 'ends' : 'ended'} ${dateTime(view.endsAt)}${view.roles ? ` · used ${trialUse(view.roles)}` : ''}`
                 : view.kind === 'no-trial'
                   ? 'Trial refused at signup (already used) · read-only until licensed'
                   : 'On an old monthly plan from before licences · fully active until you set its 12-month licence'}
@@ -362,18 +369,28 @@ export default function LicencePanel({ view, onChanged, compact = false }) {
                 <dd className="text-right text-ink-800">{v}</dd>
               </div>
             ))}
+            {view.created && (
+              <div className="flex justify-between gap-4 border-b border-ink-100 py-2 text-sm">
+                <dt className="text-xs text-ink-500">Created so far</dt>
+                <dd className="text-right text-ink-800">
+                  {isTrial && view.roles
+                    ? trialUse(view.roles)
+                    : `${view.created.assessments} assessments, ${view.created.jobs} jobs (no limit)`}
+                </dd>
+              </div>
+            )}
             {isTrial && (
               <div className="flex items-center justify-between gap-4 py-2 text-sm">
-                <dt className="text-xs text-ink-500">Trial role limit</dt>
+                <dt className="text-xs text-ink-500">Free trial limit</dt>
                 <dd>
                   <select
                     value={limitValue}
                     onChange={changeLimit}
                     disabled={limitBusy}
                     className="rounded-md border border-ink-200 bg-white px-2 py-1 text-sm text-ink-800"
-                    aria-label="Trial role limit"
+                    aria-label="Free trial limit"
                   >
-                    {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} role{n === 1 ? '' : 's'}</option>)}
+                    {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{limitText(n)}</option>)}
                   </select>
                 </dd>
               </div>
