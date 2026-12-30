@@ -45,7 +45,7 @@ function describeFailure(err) {
       + 'and a person will reply.';
   }
   if (err?.response?.status === 503) {
-    return 'The assistant is switched off on this deployment. Leave a message below instead.';
+    return 'The assistant is switched off on this server. Leave a message below instead.';
   }
   if (err?.response?.status === 429) {
     return errorMessage(err, 'Too many messages just now. Wait a moment, or leave a message below.');
@@ -114,7 +114,7 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
   const [form, setForm] = useState({
     name: user?.name || '',
     email: user?.email || '',
-    category: 'licence',
+    category: categories.includes('licence') ? 'licence' : categories[0],
     subject: '',
     message: '',
   });
@@ -150,9 +150,11 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
       onDone(result);
     } catch (err) {
       if (isEndpointMissing(err)) {
-        setUndeliverable(true);
-        setError(`This server cannot accept messages yet. Send it to ${supportEmail} instead - `
-          + 'the button below opens your mail app with everything you have typed already filled in.');
+        setUndeliverable(!!supportEmail);
+        setError(supportEmail
+          ? `This server cannot accept messages yet. Send it to ${supportEmail} instead - `
+            + 'the button below opens your mail app with everything you have typed already filled in.'
+          : 'Messages cannot be sent here at the moment. Please try again later.');
       } else {
         setError(errorMessage(err, 'Could not send that. Try again in a moment.'));
       }
@@ -210,11 +212,11 @@ function QueryForm({ categories, transcript, supportEmail, notice, onDone, onCan
 
       <Field label="Subject">
         {(props) => (
-          <Input {...props} value={form.subject} onChange={set('subject')} placeholder="Licence renewal for our company" />
+          <Input {...props} value={form.subject} onChange={set('subject')} placeholder={categories.includes('licence') ? 'Licence renewal for our company' : 'In a few words'} />
         )}
       </Field>
 
-      <Field label="Message" required hint="Include your account email so we can find your account.">
+      <Field label="Message" required hint={categories.includes('licence') ? 'Include your account email so we can find your account.' : 'Say which assessment or interview it is about.'}>
         {(props) => (
           <Textarea
             {...props} required rows={4} value={form.message} onChange={set('message')}
@@ -276,7 +278,7 @@ export default function SupportWidget() {
           enabled: false,
           topics: [],
           categories: SUPPORT_CATEGORY_FALLBACK,
-          supportEmail: brand.supportEmail,
+          supportEmail: brand.whiteLabel ? '' : brand.supportEmail,
         });
         setAssistant(isEndpointMissing(err) ? 'missing' : 'unreachable');
       });
@@ -361,7 +363,7 @@ export default function SupportWidget() {
   }
 
   const greeting = meta?.greeting
-    || 'Hi - ask me about your licence, the trial, or using the product.';
+    || 'Hi! Ask me anything about this site.';
 
   return (
     <>
@@ -430,7 +432,7 @@ export default function SupportWidget() {
               <QueryForm
                 categories={meta?.categories || SUPPORT_CATEGORY_FALLBACK}
                 transcript={messages}
-                supportEmail={meta?.supportEmail || brand.supportEmail}
+                supportEmail={meta?.supportEmail}
                 notice={assistant && assistant !== 'ready'
                   ? 'The instant assistant is not available here, so this goes straight to a person. '
                   + 'We reply by email.'
@@ -484,7 +486,7 @@ export default function SupportWidget() {
                           return;
                         }
 
-                        if (suggestion.toLowerCase().includes('leave a query')) {
+                        if (/leave a (query|message)/i.test(suggestion)) {
                           setView('query');
                           return;
                         }
@@ -494,7 +496,7 @@ export default function SupportWidget() {
                       className={
                         isPricing
                           ? "w-full rounded-lg bg-cobalt-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-cobalt-700"
-                          : "rounded-full border border-ink-200 bg-white px-3 py-1.5 text-xs text-ink-700 transition-colors hover:border-cobalt-300 hover:bg-cobalt-50 hover:text-cobalt-700"
+                          : "mr-2 rounded-full border border-ink-200 bg-white px-3 py-1.5 text-xs text-ink-700 transition-colors hover:border-cobalt-300 hover:bg-cobalt-50 hover:text-cobalt-700"
                       }
                     >
                       {isPricing ? 'Talk to sales' : suggestion}
@@ -527,7 +529,7 @@ export default function SupportWidget() {
                     // every messaging surface uses.
                     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); }
                   }}
-                  placeholder="Ask about your licence, the trial, assessments…"
+                  placeholder={meta?.placeholder || (brand.whiteLabel ? 'Ask a question…' : 'Ask about your licence, the trial, assessments…')}
                   aria-label="Your question"
                   className="max-h-24 min-h-[2.5rem] flex-1 resize-none rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-300 focus:border-cobalt-400 focus:outline-none focus:ring-2 focus:ring-cobalt-100"
                 />
@@ -545,9 +547,7 @@ export default function SupportWidget() {
                 <button onClick={() => setView('query')} className="text-xs font-medium text-cobalt-700 hover:underline">
                   Talk to a human
                 </button>
-                <Badge tone="neutral" className="text-2xs">
-                  {meta?.supportEmail || brand.supportEmail}
-                </Badge>
+                {meta?.supportEmail && <Badge tone="neutral" className="text-2xs">{meta.supportEmail}</Badge>}
               </div>
             </>
           )}

@@ -29,7 +29,7 @@ export default function ClientAdminOverview() {
           <div className="card">
             <h2 className="text-base font-semibold text-ink-900">Recent candidates</h2>
             {s.recentStudents.length === 0 ? (
-              <EmptyState title="No candidates yet" description="Candidates appear here once a recruiter invites them to an assessment." />
+              <EmptyState className="mt-4" title="No candidates yet" description="Candidates appear here once a recruiter invites them to an assessment." />
             ) : (
               <ul className="mt-3 divide-y divide-ink-100">
                 {s.recentStudents.map(r => (

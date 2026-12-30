@@ -23,6 +23,7 @@ import { licenceState } from '../domain/licence/licence.js';
 import {
   scriptedAnswer, modelAnswer, fallbackAnswer, QUICK_TOPICS,
 } from '../domain/support/knowledgeBase.js';
+import { siteAssistant } from '../domain/support/siteAssistant.js';
 
 const router = Router();
 
@@ -43,6 +44,22 @@ const MAX_TURNS = 12;
 export const SUPPORT_CATEGORIES = [
   'licence', 'assessment', 'interview', 'technical', 'other',
 ];
+
+/** On a client's own address the chat helps its candidates and recruiters; on ours, people asking about us. */
+function assistant() {
+  const site = currentDeployment();
+  if (site) return siteAssistant({ name: site.brand?.name || site.clientName, model: env.supportBotModel });
+  return {
+    greeting:
+      `Hi - I can help with licences and renewals, the trial, and getting `
+      + `assessments or interviews running. Ask me anything, or leave a query for our team.`,
+    topics: QUICK_TOPICS,
+    categories: SUPPORT_CATEGORIES,
+    scripted: scriptedAnswer,
+    answer: modelAnswer,
+    fallback: fallbackAnswer,
+  };
+}
 
 const SUPPORT_STATUSES = ['open', 'in-progress', 'resolved', 'closed'];
 
@@ -77,15 +94,10 @@ async function optionalAccount(req) {
 
 /** The widget's opening state: greeting, quick topics, what it can do. */
 router.get('/topics', (req, res) => {
-  res.json({
-    enabled: env.supportBotEnabled,
-    supportEmail: env.supportEmail,
-    greeting:
-      `Hi - I can help with licences and renewals, the trial, and getting `
-      + `assessments or interviews running. Ask me anything, or leave a query for our team.`,
-    topics: QUICK_TOPICS,
-    categories: SUPPORT_CATEGORIES,
-  });
+  const { greeting, topics, categories, placeholder } = assistant();
+  // On a client's site the messages go to that client's team (their admin's Support page), so our address is not shown.
+  const supportEmail = currentDeployment() ? '' : env.supportEmail;
+  res.json({ enabled: env.supportBotEnabled, supportEmail, greeting, topics, categories, placeholder });
 });
 
 /**
@@ -99,7 +111,7 @@ router.get('/topics', (req, res) => {
 router.post('/chat', chatLimiter, asyncRoute(async (req, res) => {
   if (!env.supportBotEnabled) {
     return res.status(503).json({
-      error: 'The support assistant is switched off on this deployment.',
+      error: 'The support assistant is switched off on this server.',
       code: 'SUPPORT_BOT_DISABLED',
       supportEmail: env.supportEmail,
     });
@@ -121,7 +133,8 @@ router.post('/chat', chatLimiter, asyncRoute(async (req, res) => {
   const question = [...messages].reverse().find(m => m.role === 'user')?.content || '';
   const account = await optionalAccount(req);
 
-  const scripted = scriptedAnswer(question);
+  const help = assistant();
+  const scripted = help.scripted(question);
   if (scripted) {
     return res.json({
       reply: scripted.reply,
@@ -135,7 +148,7 @@ router.post('/chat', chatLimiter, asyncRoute(async (req, res) => {
   }
 
   try {
-    const answered = await modelAnswer(messages, { account });
+    const answered = await help.answer(messages, { account });
     if (answered) {
       return res.json({
         reply: answered.reply,
@@ -150,7 +163,7 @@ router.post('/chat', chatLimiter, asyncRoute(async (req, res) => {
     console.error('[support] model answer failed:', err.message);
   }
 
-  const fallback = fallbackAnswer();
+  const fallback = help.fallback();
   res.json({ ...fallback, account: null });
 }));
 
@@ -166,7 +179,7 @@ router.post('/queries', queryLimiter, asyncRoute(async (req, res) => {
   const email = requireEmail(req.body.email, 'email');
   const message = requireString(req.body.message, 'Message', { min: 10, max: 4000 });
   const subject = optionalString(req.body.subject, 'Subject', { max: 140 }) || 'Support request';
-  const category = SUPPORT_CATEGORIES.includes(req.body.category) ? req.body.category
+  const category = assistant().categories.includes(req.body.category) ? req.body.category
     : ['account-activation', 'billing', 'payment', 'invoice'].includes(req.body.category)
       ? 'licence' : 'other';
   const transcript = Array.isArray(req.body.transcript)

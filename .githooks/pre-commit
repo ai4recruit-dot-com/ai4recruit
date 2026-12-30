@@ -1,0 +1,4 @@
+#!/bin/sh
+# Keeps the code ZIP for clients in step with the app: see client-edition/sync.mjs.
+# Switched on once per clone with:  git config core.hooksPath .githooks
+exec node client-edition/sync.mjs

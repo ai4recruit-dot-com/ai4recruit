@@ -1,0 +1,16 @@
+{
+  "name": "careers",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "setup": "npm install --prefix backend && npm install --prefix frontend",
+    "dev": "node scripts/dev.mjs",
+    "create-admin": "npm run create-admin --prefix backend --",
+    "build": "npm run build --prefix frontend",
+    "start": "npm start --prefix backend",
+    "db:backup": "npm run db:backup --prefix backend --",
+    "db:restore": "npm run db:restore --prefix backend --"
+  }
+}

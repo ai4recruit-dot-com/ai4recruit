@@ -452,6 +452,26 @@ gateway and no invoice or payment record in the app - payment happens outside it
 - Accounts from before licensing (they paid under the old monthly plans) show as **Old plan** and stay
   fully usable until an operator sets their licence.
 
+## Code ZIP for clients
+
+A licensed company can be given its own copy of the hiring site from **Admin → Client domains → Code
+for …**. The ZIP is made from this repo by `client-edition/`, without the operator side of the app.
+
+- **It follows the app by itself.** `.githooks/pre-commit` rebuilds `backend/client-edition/template.zip`
+  from what is being committed. Switch it on once per clone: `git config core.hooksPath .githooks`.
+- **Versions are dates.** `backend/client-edition/version.json` names the newest one. The panel shows
+  which version each client was given and what is newer. Nothing is sent to a client automatically.
+- **Tell clients what is new** with a line in `client-edition/overlay/WHATS-NEW.md`:
+  `- YYYY-MM-DD: what changed`.
+- **If the hook says the ZIP was not updated**, the commit still goes ahead and clients keep getting the
+  last good version. Fix what it names in `client-edition/` (`patches-*.mjs`, `remove.txt` or
+  `overlay/`) and commit again.
+- **A client that changed its code** is marked in the panel. It gets no newer versions; its licence and
+  licence keys go on as before.
+- Check by hand: `node client-edition/build.mjs --staged --check`.
+- The picture guide inside the ZIP is made with `node client-edition/guide/make.mjs`, the domain setup
+  guide in `docs/` with `node backend/scripts/buildDocs.mjs`.
+
 ## Support assistant
 
 A help widget on the public site - the landing page and the sign-in screen.

@@ -81,6 +81,9 @@ export function detectHosting(headers) {
   if (get('x-render-origin-server') || get('rndr-id')) return 'render';
   if (get('x-amz-cf-id')) return 'cloudfront';
   if (server.includes('cloudflare') || get('cf-ray')) return 'cloudflare';
+  if (server.includes('akamai') || get('akamai-grn') || get('x-akamai-transformed') || get('x-akamai-request-id')) return 'akamai';
+  if (get('x-azure-ref')) return 'azure';
+  if (server.includes('microsoft-iis')) return 'iis';
   if (server.includes('nginx') || server.includes('openresty')) return 'nginx';
   if (server.includes('apache')) return 'apache';
   if (get('x-powered-by').includes('express')) return 'node';
@@ -101,9 +104,11 @@ export async function runConnectionCheck(deployment, { timeoutMs = 10_000, fetch
   let hosting = null;
   const where = deployment.basePath === '/' ? 'the whole site' : deployment.basePath;
   const RECHECK = 'Deploy the change on the client\'s site, wait for it to finish, then press Check connection again.';
-  const ADD_RULE = [
+  const addRule = () => [
     `Copy the rule for the client's hosting from "Setup" below and add it to the project that serves ${deployment.origin}.`,
-    'Put it above any catch-all rule (such as one that sends every path to index.html). The first matching rule wins.',
+    hosting === 'akamai'
+      ? 'Put it below the other rules: on Akamai the last matching rule wins. Then activate the new version on production.'
+      : 'Put it above any catch-all rule (such as one that sends every path to index.html). The first matching rule wins.',
     RECHECK,
   ];
   const finish = () => ({
@@ -122,7 +127,7 @@ export async function runConnectionCheck(deployment, { timeoutMs = 10_000, fetch
     add('Page responds', false, `${pageUrl} could not be reached: ${networkReason(err, timeoutMs)}. The client's proxy rule is probably not in place yet.`, false, [
       `Open ${deployment.origin} in a browser. If that does not load either, the domain itself is not set up: check its DNS and hosting.`,
       `Check the address for a typing mistake: ${deployment.publicUrl}.`,
-      ...ADD_RULE,
+      ...addRule(),
     ]);
     return finish();
   }
@@ -156,19 +161,19 @@ export async function runConnectionCheck(deployment, { timeoutMs = 10_000, fetch
     add('Page responds', false, `${pageUrl} redirects to ${page.url}. The client's rule must proxy the path, not redirect it - otherwise the address bar and Google show the other site.`, false, [
       'Find the rule or domain setting that redirects this address, and remove it.',
       'If the site always redirects to another form of its domain (with or without www), edit this client domain and use that form as the public URL.',
-      ...ADD_RULE,
+      ...addRule(),
     ]);
     return finish();
   }
   add('Page responds', page.status === 200, page.status === 200
     ? `HTTP 200 from ${page.url || pageUrl}`
-    : `HTTP ${page.status} from ${page.url || pageUrl}. Expected 200 - check that the proxy rule covers ${deployment.basePath === '/' ? 'the whole site' : `${deployment.basePath}/`}.`, false, ADD_RULE);
+    : `HTTP ${page.status} from ${page.url || pageUrl}. Expected 200 - check that the proxy rule covers ${deployment.basePath === '/' ? 'the whole site' : `${deployment.basePath}/`}.`, false, addRule());
   if (page.status !== 200) return finish();
 
   // 2. It is HTML.
   const type = page.headers.get('content-type') || '';
   const isHtml = /text\/html/i.test(type);
-  add('Returns a web page', isHtml, isHtml ? `Content-Type: ${type}` : `Content-Type is "${type || 'missing'}", expected text/html.`, false, ADD_RULE);
+  add('Returns a web page', isHtml, isHtml ? `Content-Type: ${type}` : `Content-Type is "${type || 'missing'}", expected text/html.`, false, addRule());
   if (!isHtml) return finish();
 
   // 3. It is our app, not the client's own 404 page or a holding page.
@@ -184,7 +189,7 @@ export async function runConnectionCheck(deployment, { timeoutMs = 10_000, fetch
     ? 'Found the ai4recruit-app marker in the page.'
     : 'The page loads but it is not our app (the ai4recruit-app marker is missing). The proxy probably points at the wrong place, or the client\'s own page is answering.', false, [
       `Something on ${deployment.origin} answers ${where} before the proxy rule does, usually a catch-all rule for a single-page app.`,
-      ...ADD_RULE,
+      ...addRule(),
     ]);
   if (slashMissing) {
     add('Address with a closing slash', false,

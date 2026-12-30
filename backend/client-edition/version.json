@@ -1,0 +1,43 @@
+{
+  "version": "2026.12.30",
+  "date": "2026-12-30",
+  "files": 190,
+  "hash": "e119f5076f6d4710989bde06705e487a",
+  "changes": [
+    {
+      "version": "2026.12.30",
+      "date": "2026-12-30",
+      "text": "Help chat on the home page, sign-in pages, privacy page and recruiter panel. It answers common questions and takes messages for your team."
+    },
+    {
+      "version": "2026.12.30",
+      "date": "2026-12-30",
+      "text": "Admin panel: Support page to read and answer those messages."
+    },
+    {
+      "version": "2026.12.30",
+      "date": "2026-12-30",
+      "text": "Admin panel: AI usage page with calls, tokens and estimated cost for each AI provider."
+    },
+    {
+      "version": "2026.12.30",
+      "date": "2026-12-30",
+      "text": "Admin panel: Licence page with the dates, how to renew, and the version of the code."
+    },
+    {
+      "version": "2026.12.30",
+      "date": "2026-12-30",
+      "text": "Recruiter panel: Licence and Privacy requests pages."
+    },
+    {
+      "version": "2026.12.30",
+      "date": "2026-12-30",
+      "text": "\"Students\" is now called \"Candidates\" in the admin panel."
+    },
+    {
+      "version": "2026.12.30",
+      "date": "2026-12-30",
+      "text": "SETUP-GUIDE.pdf, the setup in pictures."
+    }
+  ]
+}

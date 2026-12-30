@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminShell from '../../components/admin/AdminShell.jsx';
 import ClientAiKeys from '../../components/ai/ClientAiKeys.jsx';
+import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import { adminAPI, errorMessage } from '../../api.js';
 import { deploymentsAPI } from '../../lib/deploymentsApi.js';
+import { codeStanding } from '../../lib/codeVersions.js';
 import { allSnippets, previewAddress } from '../../lib/deploymentSnippets.js';
 import { useToast } from '../../lib/toast.jsx';
 import {
@@ -32,11 +34,16 @@ const SNIPPET_TABS = [
   { value: 'nginx', label: 'Nginx' },
   { value: 'cloudflare', label: 'Cloudflare Worker' },
   { value: 'vercel', label: 'Vercel' },
+  { value: 'akamai', label: 'Akamai' },
   { value: 'cloudfront', label: 'AWS CloudFront' },
+  { value: 'azure', label: 'Azure Front Door' },
   { value: 'netlify', label: 'Netlify' },
   { value: 'render', label: 'Render' },
   { value: 'node', label: 'Node / Express' },
   { value: 'apache', label: 'Apache' },
+  { value: 'iis', label: 'Windows IIS' },
+  { value: 'subdomain', label: 'Own subdomain' },
+  { value: 'any', label: 'Any other' },
   { value: 'notes', label: 'Notes for their team' },
 ];
 
@@ -679,11 +686,34 @@ function CopiedData({ d, onDone }) {
 
 /* ── Detail ────────────────────────────────────────────────────────────── */
 
+const CODE_STATE = {
+  none: { label: 'Not given yet', tone: 'neutral' },
+  current: { label: 'Has the newest version', tone: 'green' },
+  older: { label: 'New version available', tone: 'blue' },
+  changed: { label: 'Changed by them', tone: 'yellow' },
+};
+
 /** The client's own copy of the site, for a company that asks to run it itself. */
-function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded }) {
+function CodeCard({ d, code, signing, licensed, licence, customerHref, onDownloaded, onUpdated }) {
   const toast = useToast();
   const [busy, setBusy] = useState('');
+  const [confirming, setConfirming] = useState(false);
   const ready = signing && licensed;
+  const { state, have, news } = codeStanding(code, d);
+  const badge = CODE_STATE[state];
+
+  async function setChanged(codeChanged) {
+    setBusy('changed');
+    try {
+      onUpdated(await deploymentsAPI.update(d.id, { codeChanged }));
+      toast.success(codeChanged ? `${d.clientName} gets no newer code from now on.` : `${d.clientName} can get new versions again.`);
+      setConfirming(false);
+    } catch (err) {
+      toast.error(errorMessage(err, 'The change could not be saved.'));
+    } finally {
+      setBusy('');
+    }
+  }
 
   async function download(kind, call) {
     setBusy(kind);
@@ -700,7 +730,10 @@ function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded })
   const last = (entry) => (entry ? `${when(entry.at)} by ${entry.by}` : 'Never');
   return (
     <div className="card">
-      <h3 className="text-base font-semibold text-ink-900">Code for {d.clientName}</h3>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h3 className="text-base font-semibold text-ink-900">Code for {d.clientName}</h3>
+        <Badge tone={badge.tone}>{badge.label}</Badge>
+      </div>
       <p className="mt-1 text-sm text-ink-500 text-pretty">
         Their own copy of the site as a ZIP, with their brand, a step-by-step README, a licence key and its token. They run it on
         their own server, with an empty database.
@@ -720,13 +753,35 @@ function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded })
         </Alert>
       )}
 
+      {code?.behind && (
+        <Alert tone="warn" title="The ZIP is behind the app" className="mt-4">
+          Since {when(code.behind.since)} the newest changes of the app are not in the ZIP. A download still works and gives
+          version {code.version}. A developer has to update client-edition/ and commit.
+        </Alert>
+      )}
+
+      {state === 'older' && (
+        <div className="mt-4 rounded-lg border border-cobalt-100 bg-cobalt-50 p-4 text-sm">
+          <p className="font-medium text-ink-900">Version {code.version} is newer than theirs</p>
+          {news.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-ink-600">
+              {news.map(text => <li key={text}>{text}</li>)}
+            </ul>
+          )}
+          <p className="mt-2 text-ink-600 text-pretty">
+            Download it below to give it to them. If you do not, their copy goes on as it is.
+          </p>
+        </div>
+      )}
+
       <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
         <div>
           <p className="font-medium text-ink-800">In the ZIP</p>
           <ul className="mt-1 list-disc space-y-1 pl-4 text-ink-600">
             <li>Careers page, candidate tests, interviews and offers</li>
-            <li>Recruiter panel, and an admin panel with a Team page</li>
-            <li>README, licence text and .env.example files</li>
+            <li>Recruiter panel, and an admin panel with team, licence, support and AI usage</li>
+            <li>The Help chat, with answers for their candidates</li>
+            <li>A setup guide in pictures, README, licence text and .env.example files</li>
           </ul>
         </div>
         <div>
@@ -741,6 +796,8 @@ function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded })
 
       <dl className="mt-4 grid gap-3 border-t border-ink-100 pt-4 text-sm sm:grid-cols-3">
         {[
+          ['Newest version', code?.version || 'Not known'],
+          ['Version they have', !d.codeDownload ? 'None' : have || 'From before versions were kept'],
           ['Licence ends', licensed ? when(licence.endsAt) : 'Not set'],
           ['Code last downloaded', last(d.codeDownload)],
           ['Key last downloaded', last(d.licenceKeyDownload)],
@@ -753,7 +810,7 @@ function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded })
       </dl>
 
       <div className="mt-5 flex flex-wrap gap-2">
-        <Button loading={busy === 'code'} disabled={!ready || !!busy} onClick={() => download('code', deploymentsAPI.downloadCode)}>
+        <Button loading={busy === 'code'} disabled={!ready || !!busy || state === 'changed'} onClick={() => download('code', deploymentsAPI.downloadCode)}>
           Download code (ZIP)
         </Button>
         <Button variant="secondary" loading={busy === 'key'} disabled={!ready || !!busy} onClick={() => download('key', deploymentsAPI.downloadLicenceKey)}>
@@ -765,6 +822,31 @@ function CodeCard({ d, signing, licensed, licence, customerHref, onDownloaded })
         licence key and send the file. They paste both lines into their .env and restart; no new ZIP is needed.
         Someone who has the code can take the licence check out, so have a signed agreement before you send it.
       </p>
+
+      <div className="mt-5 flex flex-wrap items-start justify-between gap-3 border-t border-ink-100 pt-4">
+        <div className="min-w-0 flex-1 text-sm text-ink-500">
+          <p className="font-medium text-ink-800">Did their developer change the code?</p>
+          <p className="mt-1 text-pretty">
+            {d.codeChanged
+              ? `Marked ${when(d.codeChanged.at)}${d.codeChanged.by ? ` by ${d.codeChanged.by}` : ''}. They get no newer code. Their licence, and new licence keys, go on as before.`
+              : 'Then mark it here, and they get no newer code. Their admin panel says on the Licence page whether any file was changed: ask for a screenshot before you send a new version.'}
+          </p>
+        </div>
+        {d.codeChanged
+          ? <Button size="sm" variant="secondary" loading={busy === 'changed'} disabled={!!busy} onClick={() => setChanged(false)}>Undo</Button>
+          : <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => setConfirming(true)}>They changed it</Button>}
+      </div>
+
+      {confirming && (
+        <ConfirmDialog
+          title={`No newer code for ${d.clientName}?`}
+          description="The code can then not be downloaded for them any more. Their copy keeps working, and you can still renew their licence. You can undo this here."
+          confirmLabel="Stop new versions"
+          loading={busy === 'changed'}
+          onConfirm={() => setChanged(true)}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
     </div>
   );
 }
@@ -801,6 +883,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [tab, setTab] = useState('nginx');
+  const [guideBusy, setGuideBusy] = useState(false);
   // Open the instructions for the hosting the last check recognised.
   const hosting = d?.lastCheck?.hosting;
   useEffect(() => {
@@ -903,6 +986,17 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
       toast.error(errorMessage(err, 'The check could not run.'));
     } finally {
       setChecking(false);
+    }
+  }
+
+  async function downloadGuide() {
+    setGuideBusy(true);
+    try {
+      toast.success(`${await deploymentsAPI.downloadSetupGuide(d.id, snippets)} downloaded.`);
+    } catch (err) {
+      toast.error(errorMessage(err, 'The guide could not be made. Try again.'));
+    } finally {
+      setGuideBusy(false);
     }
   }
 
@@ -1086,11 +1180,15 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
           {/* ── Setup snippets ── */}
           <div className="card-flush">
             <div className="p-6 pb-0">
-              <h3 className="text-base font-semibold text-ink-900">Setup for {d.clientName}&apos;s web team</h3>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <h3 className="text-base font-semibold text-ink-900">Setup for {d.clientName}&apos;s web team</h3>
+                <Button size="sm" variant="secondary" loading={guideBusy} onClick={downloadGuide}>Download setup guide (PDF)</Button>
+              </div>
               <p className="mt-1 text-sm text-ink-500 text-pretty">
                 One rule on their edge: every request under <code className="font-mono text-ink-700">{d.basePath === '/' ? '/' : `${d.basePath}/`}</code> goes
                 to <code className="font-mono text-ink-700">{setup?.upstream || 'our frontend'}</code> with the path kept, plus one for the sitemap.
-                Send them the tab that matches their setup, and the notes.
+                Send them the PDF, which has every hosting with their address filled in, or only the tab that matches. If their
+                hosting cannot forward a path, use Own subdomain: that works everywhere.
               </p>
             </div>
             <Tabs tabs={SNIPPET_TABS} value={tab} onChange={setTab} className="mt-4 flex-wrap px-4 [&>button]:whitespace-nowrap" />
@@ -1153,11 +1251,13 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
 
           <CodeCard
             d={d}
+            code={setup?.code}
             signing={!!setup?.licenceSigning}
             licensed={licensed}
             licence={licence}
             customerHref={customerHref}
             onDownloaded={load}
+            onUpdated={accept}
           />
         </div>
 
@@ -1194,7 +1294,7 @@ function DeploymentDetail({ id, onBack, onChanged, onDeleted }) {
                 <p>{hasAiKey ? 'Their admin sees what each key uses under AI usage.' : 'Under AI keys on this page. Without one, their AI runs on our keys.'}</p>
               </ChecklistItem>
               <ChecklistItem n={5} done={proxyWorks} title={`${d.clientName} adds the proxy rule`}>
-                <p>{hosting ? `Their site runs on ${SNIPPET_TABS.find(t => t.value === hosting)?.label || hosting}, so that tab is open under Setup. ` : ''}Send the snippet for their edge and the notes. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
+                <p>{hosting ? `Their site runs on ${SNIPPET_TABS.find(t => t.value === hosting)?.label || hosting}, so that tab is open under Setup. ` : ''}Send them the setup guide (PDF) or the tab for their hosting. Ask for {d.basePath === '/' ? 'the whole site' : d.basePath} first on a staging path if they prefer.</p>
               </ChecklistItem>
               <ChecklistItem n={6} done={!!d.lastCheck?.ok} title="Check connection passes">
                 <p>Every required step green. A failed step lists how to fix it. Advice steps (camera, sitemap) are worth fixing before launch.</p>

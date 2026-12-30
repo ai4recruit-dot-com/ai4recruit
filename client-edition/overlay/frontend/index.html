@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="%BRAND_COLOR%" />
+
+    <title>%BRAND_TITLE%</title>
+    <meta name="description" content="%BRAND_DESCRIPTION%" />
+    <meta name="application-name" content="%BRAND_NAME%" />
+    <meta name="author" content="%BRAND_NAME%" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+
+    <meta property="og:title" content="%BRAND_TITLE%" />
+    <meta property="og:description" content="%BRAND_DESCRIPTION%" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="%BRAND_NAME%" />
+    <meta name="twitter:card" content="summary" />
+
+    <link rel="icon" href="%BRAND_ICON%" />
+    <link rel="apple-touch-icon" href="%BRAND_ICON%" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="/boot.css" />
+    <script>document.documentElement.className += ' js';</script>
+  </head>
+  <body>
+    <div id="root">
+      <div id="boot">
+        <strong>%BRAND_NAME%</strong>
+        <div class="track"><div class="bar"></div></div>
+      </div>
+      <noscript><p style="max-width:40rem;margin:4rem auto;padding:0 1.25rem;font-family:sans-serif">%BRAND_NAME% needs JavaScript to run this page. Please enable it and reload.</p></noscript>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

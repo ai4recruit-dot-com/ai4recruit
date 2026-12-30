@@ -365,6 +365,10 @@ export async function updateDeployment(id, body = {}, { by } = {}) {
     next.seo = mergeSection(current.seo, body.seo, SEO_SHAPE);
     next.landing = mergeSection(current.landing, body.landing, LANDING_SHAPE);
     if (body.notes !== undefined) next.notes = text(body.notes, 'Notes', LIMITS.notes) ?? null;
+    // Their own changes to the code they were given: from then on no newer code (domain/clientEdition).
+    if (body.codeChanged !== undefined && !!body.codeChanged !== !!current.codeChanged) {
+      next.codeChanged = body.codeChanged ? { at: new Date().toISOString(), by: by || null } : null;
+    }
 
     next.updatedAt = new Date().toISOString();
     next.updatedBy = by || null;
@@ -378,8 +382,8 @@ export async function updateDeployment(id, body = {}, { by } = {}) {
 /** Stores the result of a connection check without touching anything else. */
 export const recordCheck = (id, lastCheck) => record(id, { lastCheck });
 
-/** Notes who last downloaded this client's code or licence key, and when. */
-export const recordDownload = (id, kind, by) => record(id, { [kind]: { at: new Date().toISOString(), by } });
+/** Notes who last downloaded this client's code or licence key, and when. For the code, also which version. */
+export const recordDownload = (id, kind, by, details = {}) => record(id, { [kind]: { at: new Date().toISOString(), by, ...details } });
 
 /** Notes when the client's earlier data was copied to its address, and how much (copyData.js). */
 export const recordDataCopy = (id, dataCopy) => record(id, { dataCopy });

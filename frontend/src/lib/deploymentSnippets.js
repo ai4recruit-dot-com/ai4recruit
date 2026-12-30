@@ -212,7 +212,7 @@ export function netlifySnippet(deployment, setup) {
   return [
     `# AI4RECRUIT for ${c.client} - ${c.publicUrl}`,
     `# In netlify.toml of the project serving ${c.host}, above any "/*" redirect.`,
-    '# status = 200 makes it a proxy: the address bar keeps the client\'s address.',
+    `# status = 200 makes it a proxy: the address bar keeps ${c.host}.`,
     '',
     '[[redirects]]',
     `  from = "${c.sitemapPath}"`,
@@ -272,7 +272,7 @@ export function renderSnippet(deployment, setup) {
     '     Name:   Permissions-Policy',
     `     Value:  ${PERMISSIONS_POLICY}`,
     '',
-    '4. Save. For a Render web service (Node), use the Node / Express tab instead.',
+    '4. Save. For a Render web service (Node), use the Node / Express rule instead.',
     '',
   ].join('\n');
 }
@@ -330,6 +330,225 @@ export function apacheSnippet(deployment, setup) {
   ].join('\n');
 }
 
+export function akamaiSnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  return [
+    `Akamai - the property serving ${c.host}`,
+    `AI4RECRUIT for ${c.client} at ${c.publicUrl}`,
+    '',
+    'Property Manager > the property > Edit New Version. Add the two rules below',
+    'at the END of the rule list. When two rules match, the lower one wins.',
+    '',
+    '1. Add Rule > Blank Rule Template, name "AI4RECRUIT"',
+    `     Criteria:  Path  matches one of  ${c.root ? '/*' : `${c.basePath}  and  ${c.basePath}/*`}`,
+    '     Behaviors:',
+    '       Origin Server',
+    '         Origin Type:               Your Origin',
+    `         Origin Server Hostname:    ${c.upstreamHost}`,
+    '         Forward Host Header:       Origin Hostname',
+    '         Cache Key Hostname:        Origin Hostname',
+    '         Use SNI TLS Extension:     Yes',
+    '         HTTPS Port:                443',
+    '       Caching:                     No store (pages must never be cached here)',
+    '       Allow POST, PUT, PATCH, DELETE:  On (one behavior each)',
+    '       Modify Outgoing Response Header',
+    '         Action:                    Modify',
+    '         Custom Header Name:        Permissions-Policy',
+    `         New Value:                 ${PERMISSIONS_POLICY}`,
+    `     Add nothing that changes the path: ${c.root ? 'it' : c.basePath} must reach us as it is.`,
+    '',
+    '2. Add Rule > Blank Rule Template, name "AI4RECRUIT sitemap", below rule 1',
+    `     Criteria:  Path  matches one of  ${c.sitemapPath}`,
+    '     Behaviors:',
+    '       Origin Server:               the same as in rule 1, with',
+    `         Origin Server Hostname:    ${c.apiHost}`,
+    '       Modify Outgoing Request Path',
+    '         Action:                    Replace the entire path',
+    `         Replace with:              /api/public/deployment/${c.slug}/sitemap.xml`,
+    '',
+    '3. If the property has a firewall (App & API Protector, Kona, Bot Manager),',
+    `   allow POST bodies up to 2 MB under ${c.root ? 'this site' : c.basePath}.`,
+    '',
+    '4. Save. Activate on Staging and test, then activate on Production.',
+    '   An activation takes a few minutes to reach every server.',
+    '',
+  ].join('\n');
+}
+
+export function azureSnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  return [
+    `Azure Front Door (Standard or Premium) - the profile serving ${c.host}`,
+    `AI4RECRUIT for ${c.client} at ${c.publicUrl}`,
+    '',
+    '1. Origin groups > Add, name "ai4recruit", then Add an origin',
+    '     Origin type:          Custom',
+    `     Host name:            ${c.upstreamHost}`,
+    `     Origin host header:   ${c.upstreamHost}`,
+    '     Certificate subject name validation: enabled, HTTPS port 443',
+    '',
+    '2. Origin groups > Add, name "ai4recruit-api", for the sitemap',
+    `     Host name and origin host header: ${c.apiHost}`,
+    '',
+    '3. Rule sets > Add, name "ai4recruitheaders", one rule without a condition',
+    '     Action:  Modify response header, Overwrite',
+    '     Header:  Permissions-Policy',
+    `     Value:   ${PERMISSIONS_POLICY}`,
+    '',
+    '4. Rule sets > Add, name "ai4recruitsitemap", one rule without a condition',
+    '     Action:                   URL rewrite',
+    '     Source pattern:           /',
+    `     Destination:              /api/public/deployment/${c.slug}/sitemap.xml`,
+    '     Preserve unmatched path:  No',
+    '',
+    `5. Front Door manager > the endpoint of ${c.host} > Add a route, "ai4recruit"`,
+    `     Patterns to match:     ${c.root ? '/*' : `${c.basePath}  and  ${c.basePath}/*`}`,
+    '     Accepted protocols:    HTTP and HTTPS, redirect to HTTPS',
+    '     Origin group:          ai4recruit',
+    `     Origin path:           (leave empty - ${c.root ? 'the path' : c.basePath} must reach us unchanged)`,
+    '     Forwarding protocol:   HTTPS only',
+    '     Caching:               off',
+    '     Rule set:              ai4recruitheaders',
+    '',
+    '6. Add a second route, "ai4recruit-sitemap"',
+    `     Patterns to match:     ${c.sitemapPath}`,
+    '     Origin group:          ai4recruit-api, origin path empty',
+    '     Rule set:              ai4recruitsitemap',
+    '',
+    '   The more exact pattern wins, so the order of the routes does not matter.',
+    '',
+  ].join('\n');
+}
+
+export function iisSnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  const re = (s) => s.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const policy = [
+    '<httpProtocol>',
+    '  <customHeaders>',
+    '    <remove name="Permissions-Policy" />',
+    `    <add name="Permissions-Policy" value="${PERMISSIONS_POLICY}" />`,
+    '  </customHeaders>',
+    '</httpProtocol>',
+  ];
+  return [
+    `<!-- AI4RECRUIT for ${c.client} - ${c.publicUrl}`,
+    `     web.config of the IIS site serving ${c.host}. Merge it into the one that is there.`,
+    '     Once per server: install "URL Rewrite" and "Application Request Routing 3.0",',
+    '     then IIS Manager > the server > Application Request Routing Cache >',
+    '     Server Proxy Settings > Enable proxy > Apply. -->',
+    '<configuration>',
+    '  <system.webServer>',
+    '    <rewrite>',
+    '      <rules>',
+    '        <!-- These two come first, before any other rule. -->',
+    '        <rule name="AI4RECRUIT sitemap" stopProcessing="true">',
+    `          <match url="^${re(c.sitemapPath)}$" />`,
+    `          <action type="Rewrite" url="${c.sitemapSource}" />`,
+    '        </rule>',
+    '        <rule name="AI4RECRUIT" stopProcessing="true">',
+    `          <match url="${c.root ? '.*' : `^${re(c.basePath)}(/.*)?$`}" />`,
+    `          <action type="Rewrite" url="${c.upstream}/{R:0}" />`,
+    '        </rule>',
+    '      </rules>',
+    '    </rewrite>',
+    ...(c.root ? policy.map(l => `    ${l}`) : []),
+    '  </system.webServer>',
+    ...(c.root ? [] : [
+      '  <!-- Camera and microphone, on this path only -->',
+      `  <location path="${c.basePath.slice(1)}">`,
+      '    <system.webServer>',
+      ...policy.map(l => `      ${l}`),
+      '    </system.webServer>',
+      '  </location>',
+    ]),
+    '</configuration>',
+    '',
+  ].join('\n');
+}
+
+/** The name to suggest when the site gets a subdomain of its own. */
+function subdomainFor(c) {
+  const apex = c.host.replace(/^www\./, '');
+  if (c.root && c.host !== apex) return `careers.${apex}`;
+  // example.co.in is a domain, careers.example.in is a subdomain.
+  const domainParts = /\.(co|com|org|net|ac|edu|gov)\.[a-z]{2}$/.test(apex) ? 3 : 2;
+  return c.root && apex.split('.').length > domainParts ? apex : `careers.${apex}`;
+}
+
+export function subdomainSnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  const host = subdomainFor(c);
+  const already = c.publicUrl === `https://${host}`;
+  return [
+    `Own subdomain - https://${host} for ${c.client}`,
+    '',
+    'Works with every hosting, also with Wix, Squarespace, Shopify and shared',
+    'hosting, where a path cannot be forwarded. The main site is not touched:',
+    'it is one DNS record.',
+    '',
+    `1. We add ${host} to our site`,
+    '     Vercel > our frontend project > Settings > Domains > Add Existing.',
+    '     Vercel shows a CNAME value made for this name.',
+    '',
+    `2. ${c.client} adds the record where the DNS of ${host.replace(/^[^.]+\./, '')} is managed`,
+    '     Type:    CNAME',
+    `     Name:    ${host.split('.')[0]}`,
+    '     Value:   the value from step 1',
+    '     TTL:     the default',
+    '     On Cloudflare, set the record to "DNS only" (grey cloud).',
+    '     If the domain has CAA records, add:  0 issue "letsencrypt.org"',
+    `     Remove any other record with the name ${host.split('.')[0]}.`,
+    '',
+    '3. Wait until Vercel shows "Valid Configuration". The certificate is made by',
+    '   itself. DNS usually takes minutes, and at most a day.',
+    '',
+    `4. ${already ? 'This client domain already has that address.' : `Here, under "Details and branding", change the public URL from\n   ${c.publicUrl} to https://${host}, and save.`}`,
+    '',
+    '5. Check connection, then set the status to Live.',
+    '',
+    `Every request goes straight to ${c.upstreamHost}. No rule, no header and no`,
+    'sitemap setting is needed on their side.',
+    '',
+  ].join('\n');
+}
+
+/** The rule in words, for a proxy, CDN or firewall that has no tab of its own. */
+export function anySnippet(deployment, setup) {
+  const c = snippetContext(deployment, setup);
+  return [
+    `Any other server, CDN or load balancer - ${c.publicUrl}`,
+    '',
+    'HAProxy, F5 BIG-IP, Google Cloud Load Balancing, Azure Application Gateway,',
+    'Fastly, Kong, Traefik, Envoy, Citrix, Imperva: the words differ, the rule is',
+    'the same. Set these values.',
+    '',
+    'Main rule',
+    `  Match             path is ${c.root ? '/ and everything under it' : `${c.basePath}, or starts with ${c.basePath}/`}`,
+    `  Send to           ${c.upstreamHost}, port 443, HTTPS`,
+    `  Path              unchanged, with the query string (${c.root ? '/login' : `${c.basePath}/login`} stays ${c.root ? '/login' : `${c.basePath}/login`})`,
+    `  Host header       ${c.upstreamHost}`,
+    `  TLS / SNI name    ${c.upstreamHost}`,
+    '  Methods           GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE',
+    '  Caching           off',
+    '  Body size         at least 2 MB',
+    '  Timeout           60 seconds or more',
+    '  Response header   replace Permissions-Policy with',
+    `                    ${PERMISSIONS_POLICY}`,
+    '',
+    'Sitemap rule, checked before the main rule',
+    `  Match             path is exactly ${c.sitemapPath}`,
+    `  Send to           ${c.apiHost}, port 443, HTTPS, Host header ${c.apiHost}`,
+    `  New path          /api/public/deployment/${c.slug}/sitemap.xml`,
+    '',
+    'Put both before any rule that answers every path. Never redirect: the address',
+    `bar has to keep ${c.host}.`,
+    '',
+    'If the system cannot forward one path to another host, use a subdomain instead.',
+    '',
+  ].join('\n');
+}
+
 /** What can quietly break it on the client's side, independent of the edge. */
 export function webTeamNotes(deployment, setup) {
   const c = snippetContext(deployment, setup);
@@ -369,11 +588,16 @@ export function allSnippets(deployment, setup) {
     nginx: nginxSnippet(deployment, setup),
     cloudflare: cloudflareSnippet(deployment, setup),
     vercel: vercelSnippet(deployment, setup),
+    akamai: akamaiSnippet(deployment, setup),
     cloudfront: cloudfrontSnippet(deployment, setup),
+    azure: azureSnippet(deployment, setup),
     netlify: netlifySnippet(deployment, setup),
     render: renderSnippet(deployment, setup),
     node: nodeSnippet(deployment, setup),
     apache: apacheSnippet(deployment, setup),
+    iis: iisSnippet(deployment, setup),
+    subdomain: subdomainSnippet(deployment, setup),
+    any: anySnippet(deployment, setup),
     notes: webTeamNotes(deployment, setup),
   };
 }

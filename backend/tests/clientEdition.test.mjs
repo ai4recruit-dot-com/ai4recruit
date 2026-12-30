@@ -4,18 +4,31 @@
  *
  *   npm run test:client-edition
  *
- * No network and no database.
+ * No network and no database. It also builds the ZIP again from what is staged
+ * in git, to see that the one in the repo is in step with the app.
  */
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
 
 const pair = crypto.generateKeyPairSync('ed25519');
 process.env.LICENCE_SIGNING_KEY = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
 process.env.TEST_ONLY_SECRET = 'a-secret-that-may-not-leak';
 
-const { buildClientPackage, assertClean, folderName } = await import('../domain/clientEdition/package.js');
+const { buildClientPackage, assertClean, codeInfo, folderName } = await import('../domain/clientEdition/package.js');
 const { licencePeriod, issueLicence } = await import('../domain/clientEdition/licenceKey.js');
 const { fetchImage, imageType, isPublicAddress } = await import('../domain/clientEdition/fetchImage.js');
+const { codeStanding, isNewer } = await import('../../frontend/src/lib/codeVersions.js');
+
+// Runs next to the other checks: it takes a few seconds.
+const rebuild = new Promise((resolve) => {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../../client-edition/build.mjs', import.meta.url)), '--staged', '--check']);
+  let output = '';
+  child.stdout.on('data', d => { output += d; });
+  child.stderr.on('data', d => { output += d; });
+  child.on('close', code => resolve({ code, output: output.trim() }));
+});
 
 const results = [];
 const check = (label, pass, detail = '') => results.push({ label, pass: !!pass, detail });
@@ -49,6 +62,27 @@ check('no test or seed scripts', scripts === 'start,dev,create-admin,db:backup,d
 const brand = JSON.parse(files[`${root}brand.config.json`]);
 check('the brand is filled in', brand.name === 'Größe & Co' && brand.primaryColor === '#0B7A4B' && brand.sectionName === 'Campus Recruit', JSON.stringify(brand));
 check('every place is filled in', !/__(CLIENT_NAME|LICENCE_\w+)__/.test(all));
+
+check('the setup guide in pictures is in it', files[`${root}SETUP-GUIDE.pdf`]?.startsWith('%PDF'));
+check('the Help chat is in it, on the pages and in the API', ['frontend/src/components/support/SupportWidget.jsx', 'backend/domain/support/siteAssistant.js', 'backend/routes/support.js'].every(n => files[root + n])
+  && ['pages/public/Home.jsx', 'pages/auth/Login.jsx', 'components/recruiter/AppShell.jsx'].every(n => /<SupportWidget/.test(files[`${root}frontend/src/${n}`] || '')));
+
+/* ── Versions ────────────────────────────────────────────────────────── */
+const info = await codeInfo();
+check('the newest version is known, with what each one brought', /^\d{4}\.\d{2}\.\d{2}(-\d+)?$/.test(info?.version) && info.changes.length && info.changes.every(c => c.version && c.text), JSON.stringify(info)?.slice(0, 120));
+check('the ZIP names the same version', JSON.parse(files[`${root}code-version.json`]).version === info.version);
+check('newer and older versions are told apart', isNewer('2026.12.30-2', '2026.12.30') && isNewer('2027.01.02', '2026.12.30-3') && isNewer('2026.12.30-10', '2026.12.30-9')
+  && !isNewer('2026.12.30', '2026.12.30') && !isNewer('2026.12.29', '2026.12.30'));
+const code = { version: '2027.01.05', changes: [{ version: '2027.01.05', text: 'new' }, { version: '2026.12.30', text: 'old' }] };
+const standing = (d) => { const s = codeStanding(code, d); return `${s.state}:${s.news.join('+')}`; };
+check('the panel says what a client is missing', standing({}) === 'none:' && standing({ codeDownload: { version: '2027.01.05' } }) === 'current:'
+  && standing({ codeDownload: { version: '2026.12.30' } }) === 'older:new' && standing({ codeDownload: { at: 'x' } }) === 'older:new+old'
+  && standing({ codeDownload: { version: '2026.12.30' }, codeChanged: { at: 'x' } }) === 'changed:new',
+[{}, { codeDownload: { version: '2026.12.30' }, codeChanged: { at: 'x' } }].map(standing).join(' | '));
+const refused = await refusal(() => buildClientPackage({ ...deployment, codeChanged: { at: at(-1) } }, licensed(-1, 364)));
+check('a client that changed the code gets no newer code', refused?.status === 409 && refused.details?.code === 'CODE_CHANGED', refused?.message);
+const step = await rebuild;
+check('the ZIP is in step with the app', step.code === 0, step.output);
 
 /* ── The licence key ─────────────────────────────────────────────────── */
 const key = /^LICENCE_KEY=(\S+)$/m.exec(files[`${root}backend/.env.example`])?.[1];

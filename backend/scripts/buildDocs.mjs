@@ -27,6 +27,7 @@ const specs = [
   (await import('../../docs/specs/assessment-lifecycle.js')).default,
   (await import('../../docs/specs/api-and-files.js')).default,
   (await import('../../docs/specs/client-domain-deployment.js')).default,
+  (await import('../../docs/specs/domain-setup-guide.js')).default,
 ];
 
 let failed = 0;

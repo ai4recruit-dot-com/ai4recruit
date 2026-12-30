@@ -7,8 +7,8 @@
 // doc.text() corrupts the rest of its line rather than merely vanishing.
 //
 // The block types are the ones these documents actually need and no more:
-// headings, prose, bullets, a two-column table, a labelled API entry, a code
-// panel, and a callout. Anything else is a sign the document wants to say
+// headings, prose, bullets, numbered steps, a two-column table, a labelled API
+// entry, a code panel, a picture, and a callout. Anything else is a sign the document wants to say
 // something the format was not built for.
 
 import PDFDocument from 'pdfkit';
@@ -43,6 +43,7 @@ const CALLOUT = {
 
 /** Courier at 7.6pt fits about 88 characters across the content width. */
 const CODE_COLS = 88;
+const CODE_PAD = 7;
 
 function wrapCode(line) {
   if (line.length <= CODE_COLS) return [line];
@@ -127,10 +128,10 @@ function draw(pdf, spec) {
   );
 
   /* ── Blocks ──────────────────────────────────────────────────────── */
-  for (const block of spec.blocks) {
+  for (const [at, block] of spec.blocks.entries()) {
     switch (block.type) {
       case 'h1': {
-        room(46);
+        room(46 + (block.keep ? heightThroughPanel(at + 1) || 70 : 0));
         y += 6;
         pdf.fontSize(14).font('Helvetica-Bold').fillColor(BRAND)
           .text(pdfSafe(block.text), M, y, { width: CONTENT_W });
@@ -141,7 +142,7 @@ function draw(pdf, spec) {
       }
 
       case 'h2':
-        room(34);
+        room(34 + (block.keep ? heightThroughPanel(at + 1) : 0));
         y += 4;
         write(block.text, { size: 11, font: 'Helvetica-Bold', colour: INK, gap: 5 });
         break;
@@ -163,6 +164,36 @@ function draw(pdf, spec) {
           y += h + 3;
         }
         y += 5;
+        break;
+
+      case 'steps':
+        block.items.forEach((item, n) => {
+          const safe = pdfSafe(String(item));
+          pdf.fontSize(9.5).font('Helvetica').fillColor(BODY);
+          const h = pdf.heightOfString(safe, { width: CONTENT_W - 20 });
+          room(h);
+          pdf.font('Helvetica-Bold').fillColor(BRAND).text(`${n + 1}.`, M, y, { width: 16, lineBreak: false });
+          pdf.font('Helvetica').fillColor(BODY).text(safe, M + 20, y, { width: CONTENT_W - 20 });
+          y += h + 4;
+        });
+        y += 5;
+        break;
+
+      // data: a PNG or JPEG. width: how much of the page it takes, 0 to 1.
+      case 'image': {
+        const { picture, w, h } = measureImage(block);
+        const captionH = block.caption ? 16 : 0;
+        room(h + captionH + 8);
+        pdf.image(picture, M, y, { width: w });
+        pdf.lineWidth(0.6).rect(M, y, w, h).stroke('#d1d5db').lineWidth(1);
+        y += h + 5;
+        if (block.caption) write(block.caption, { size: 8, colour: MUTED, gap: 10 });
+        else y += 5;
+        break;
+      }
+
+      case 'page':
+        if (y > M) { pdf.addPage(); y = M; }
         break;
 
       case 'table': {
@@ -226,7 +257,7 @@ function draw(pdf, spec) {
 
       case 'code':
         if (block.label) write(block.label, { size: 8, font: 'Helvetica-Bold', colour: MUTED, gap: 3 });
-        drawCode(block.text);
+        drawCode(block.text, block);
         break;
 
       case 'callout': {
@@ -269,17 +300,51 @@ function draw(pdf, spec) {
     pdf.page.margins.bottom = bottom;
   }
 
+  /** The code's lines and letter size, and how high its panel is. */
+  function measureCode(text, { fit = false } = {}) {
+    const source = String(text || '').replace(/\t/g, '    ').split('\n');
+    const longest = Math.max(1, ...source.map(l => l.length));
+    // A Courier letter is 0.6 of its size wide.
+    const size = fit ? Math.max(5.6, Math.min(7.6, (CONTENT_W - CODE_PAD * 2 - 2) / (longest * 0.6))) : 7.6;
+    const lineH = size * 1.34;
+    const lines = fit ? source : source.flatMap(wrapCode);
+    return { size, lineH, lines, height: lines.length * lineH + CODE_PAD * 2 };
+  }
+
+  function measureImage(block) {
+    const picture = pdf.openImage(block.data);
+    const w = CONTENT_W * (block.width || 1);
+    return { picture, w, h: (picture.height / picture.width) * w };
+  }
+
+  /** For a heading with `keep`: the height from there to the end of its code or picture, 0 when that is more than a page. */
+  function heightThroughPanel(from) {
+    let height = 0;
+    for (const block of spec.blocks.slice(from)) {
+      if (block.type === 'code' || block.type === 'image') {
+        height += block.type === 'code' ? measureCode(block.text, block).height : measureImage(block).h + 24;
+        return height + 46 < CONTENT_BOTTOM - M ? height : 0;
+      }
+      if (block.type !== 'p') return 0;
+      pdf.fontSize(9.5).font('Helvetica');
+      height += pdf.heightOfString(pdfSafe(String(block.text ?? '')), { width: CONTENT_W }) + 8;
+    }
+    return 0;
+  }
+
   /**
    * A code panel, drawn line by line so a long block can break across pages.
    *
    * Setting the whole block as one string would let PDFKit paginate it, but
    * the tinted rectangle behind it cannot follow - the result is code running
    * off a coloured box onto white.
+   *
+   * With `fit`, long lines make the letters smaller instead of being broken, so
+   * a setting copied out of the PDF is still one line.
    */
-  function drawCode(text) {
-    const lineH = 10.2;
-    const pad = 7;
-    const lines = String(text || '').replace(/\t/g, '    ').split('\n').flatMap(wrapCode);
+  function drawCode(text, options) {
+    const pad = CODE_PAD;
+    const { size, lineH, lines } = measureCode(text, options);
 
     let i = 0;
     while (i < lines.length) {
@@ -294,7 +359,7 @@ function draw(pdf, spec) {
       const boxH = chunk.length * lineH + pad * 2;
 
       pdf.roundedRect(M, y, CONTENT_W, boxH, 4).fill(CODE_BG);
-      pdf.fontSize(7.6).font('Courier').fillColor('#111827');
+      pdf.fontSize(size).font('Courier').fillColor('#111827');
       chunk.forEach((line, n) => {
         pdf.text(pdfSafe(line), M + pad, y + pad + n * lineH, {
           width: CONTENT_W - pad * 2,

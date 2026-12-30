@@ -4,6 +4,7 @@ import { brand } from '../../config/brand.js';
 import { hasValidSession } from '../../api.js';
 import { getDeployment } from '../../lib/deployment.js';
 import { useSeo, breadcrumbJsonLd } from '../../lib/seo.js';
+import SupportWidget from '../../components/support/SupportWidget.jsx';
 import {
   Logo, ArrowRightIcon, BriefcaseIcon, ClipboardIcon, VideoIcon, FileTextIcon,
   CheckIcon, ShieldIcon, CameraIcon, ClockIcon, MailIcon, WindowIcon,
@@ -325,6 +326,7 @@ export default function DeploymentHome() {
           </a>
         </div>
       </footer>
+      <SupportWidget />
     </div>
   );
 }

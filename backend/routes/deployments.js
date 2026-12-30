@@ -29,10 +29,11 @@ import {
   LOGIN_ROLES, listLogins, createLogin, setPassword, removeLogin, removeAllLogins,
 } from '../domain/deployments/clientLogins.js';
 import { runConnectionCheck } from '../domain/deployments/check.js';
+import { readRules, setupGuidePdf } from '../domain/deployments/setupGuide.js';
 import { copyForDeployment, copyIfDue } from '../domain/deployments/copyData.js';
 import { removeClientAi } from '../services/clientAi.js';
 import { aiKeyLimiter, clientAi } from './clientAiHandlers.js';
-import { buildClientPackage, folderName } from '../domain/clientEdition/package.js';
+import { buildClientPackage, codeInfo, folderName } from '../domain/clientEdition/package.js';
 import { licencePeriod, issueLicence, signingConfigured } from '../domain/clientEdition/licenceKey.js';
 
 /* ── Admin ────────────────────────────────────────────────────────────── */
@@ -41,10 +42,10 @@ const router = Router();
 router.use(requireAdmin);
 
 /** Settings the panel needs to write the setup snippets for a client's web team. */
-function setupInfo() {
+async function setupInfo() {
   return {
     upstream: upstreamOrigin(), apiOrigin: apiOrigin(), statuses: STATUSES, clientDatabase: !!env.clientDatabaseUrl,
-    licenceSigning: signingConfigured(),
+    licenceSigning: signingConfigured(), code: await codeInfo(),
   };
 }
 
@@ -56,20 +57,20 @@ async function withOwner(d) {
 router.get('/', asyncRoute(async (req, res) => {
   const all = await listDeployments();
   const data = await Promise.all(all.map(withOwner));
-  res.json({ data, setup: setupInfo() });
+  res.json({ data, setup: await setupInfo() });
 }));
 
 router.post('/', asyncRoute(async (req, res) => {
   const created = await createDeployment(req.body || {}, { by: req.admin?.email });
   console.log(`[deployments] ${req.admin?.email} added ${created.publicUrl} (${created.status})`);
   copyIfDue(created);
-  res.status(201).json({ deployment: await withOwner(created), setup: setupInfo() });
+  res.status(201).json({ deployment: await withOwner(created), setup: await setupInfo() });
 }));
 
 router.get('/:id', asyncRoute(async (req, res) => {
   const d = await getDeployment(String(req.params.id));
   if (!d) return res.status(404).json({ error: 'No client domain with that id.' });
-  res.json({ deployment: await withOwner(d), setup: setupInfo() });
+  res.json({ deployment: await withOwner(d), setup: await setupInfo() });
 }));
 
 /** How many students, assessments and so on this client has. Counts only. */
@@ -85,7 +86,7 @@ router.patch('/:id', asyncRoute(async (req, res) => {
   const updated = await updateDeployment(String(req.params.id), req.body, { by: req.admin?.email });
   if (!updated) return res.status(404).json({ error: 'No client domain with that id.' });
   copyIfDue(updated);
-  res.json({ deployment: await withOwner(updated), setup: setupInfo() });
+  res.json({ deployment: await withOwner(updated), setup: await setupInfo() });
 }));
 
 /* The logins for the client's own panels, in the client database. A password is
@@ -109,7 +110,7 @@ router.post('/:id/logins', withDeployment(async (req, res, d) => {
   const name = req.body?.name ? requireString(req.body.name, 'Name', { min: 2, max: 80 }) : null;
   const { deployment, login } = await createLogin(d, { role, email, name, password: readPassword(req) }, { by: req.admin?.email });
   console.log(`[deployments] ${req.admin?.email} created a ${role} login for ${d.publicUrl}`);
-  res.status(201).json({ login, logins: await listLogins(d), deployment: await withOwner(deployment), setup: setupInfo() });
+  res.status(201).json({ login, logins: await listLogins(d), deployment: await withOwner(deployment), setup: await setupInfo() });
 }));
 
 /** Body: { password } */
@@ -139,7 +140,7 @@ router.post('/:id/copy-data', withDeployment(async (req, res, d) => {
   res.json({ deployment: await withOwner(await copyForDeployment(d, { by: req.admin?.email })) });
 }));
 
-/* The client's own copy of the site. Both need a licence that is running. */
+/* Files to pass on to the client. */
 function sendDownload(res, filename, type, body) {
   res.setHeader('Content-Type', type);
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -147,10 +148,21 @@ function sendDownload(res, filename, type, body) {
   res.send(body);
 }
 
+/**
+ * How to put the site on their domain, for their web team, as a PDF.
+ * Body: { rules } - the setup text per hosting, as the panel shows it.
+ */
+router.post('/:id/setup-guide', withDeployment(async (req, res, d) => {
+  const pdf = await setupGuidePdf(d, { rules: readRules(req.body?.rules), upstream: upstreamOrigin(), apiOrigin: apiOrigin() });
+  sendDownload(res, `${folderName(d.clientName)}-domain-setup.pdf`, 'application/pdf', pdf);
+}));
+
+/* The client's own copy of the site. Both need a licence that is running. */
 router.post('/:id/code', withDeployment(async (req, res, d) => {
   const { filename, zip } = await buildClientPackage(d, await store.getUser(d.ownerEmail));
-  await recordDownload(d.id, 'codeDownload', req.admin?.email);
-  console.log(`[deployments] ${req.admin?.email} downloaded the code for ${d.clientName}`);
+  const version = (await codeInfo())?.version || null;
+  await recordDownload(d.id, 'codeDownload', req.admin?.email, { version });
+  console.log(`[deployments] ${req.admin?.email} downloaded the code (${version}) for ${d.clientName}`);
   sendDownload(res, filename, 'application/zip', zip);
 }));
 

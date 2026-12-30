@@ -1,11 +1,14 @@
 // The code of a client's own site, as a ZIP: careers page, student tests,
 // recruiter panel and admin panel, for one company with one database.
 //
-// client-edition/template.zip is that code, made and checked outside this repo
-// from a commit of it (see the build script next to the template's source).
-// Here only the client's details are filled in: name, colour, logo, texts and
-// a licence. Nothing about our own set-up may get in, so the finished
-// files are checked once more before they are sent.
+// backend/client-edition/template.zip is that code. /client-edition/build.mjs
+// makes and checks it from this repo, with every commit that changes the app,
+// and writes its version next to it. Here only the client's details are filled
+// in: name, colour, logo, texts and a licence. Nothing about our own set-up may
+// get in, so the finished files are checked once more before they are sent.
+//
+// A client that changed its copy gets no newer code: a new version cannot be
+// put over changed files. Its licence, and new licence keys, go on as before.
 
 import fs from 'node:fs/promises';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
@@ -15,6 +18,7 @@ import { licencePeriod, issueLicence } from './licenceKey.js';
 import { fetchImage } from './fetchImage.js';
 
 const TEMPLATE = new URL('../../client-edition/template.zip', import.meta.url);
+const VERSION = new URL('../../client-edition/version.json', import.meta.url);
 const BRAND_DIR = 'frontend/public/brand';
 const PLACEHOLDER = /__(CLIENT_NAME|LICENCE_KEY|LICENCE_TOKEN|LICENCE_FROM|LICENCE_TO)__/g;
 
@@ -24,6 +28,21 @@ const oneLine = (s) => String(s || '').replace(/[\s|<>`]+/g, ' ').trim();
 export function folderName(clientName) {
   const slug = String(clientName || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
   return `${slug || 'client'}-recruitment`;
+}
+
+/**
+ * The version of the code that a download hands out now:
+ * { version, date, changes: [{ version, date, text }], behind: { since, problems } | null }.
+ * `behind` is set when the app has gone on but the ZIP could not follow.
+ */
+export async function codeInfo() {
+  try {
+    const { version, date, changes, behind } = JSON.parse(await fs.readFile(VERSION, 'utf8'));
+    return { version, date, changes: changes || [], behind: behind || null };
+  } catch (err) {
+    console.error('[client-edition] version.json could not be read:', err.message);
+    return null;
+  }
 }
 
 /** The first letter of the name on the client's colour, for a client without an icon. */
@@ -68,6 +87,9 @@ export function assertClean(files) {
  * @returns {Promise<{ filename: string, zip: Buffer, logo: boolean }>}
  */
 export async function buildClientPackage(deployment, owner) {
+  if (deployment.codeChanged) {
+    throw new HttpError(409, `${deployment.clientName} changed the code, so no newer code is supplied. The licence key can still be downloaded.`, { code: 'CODE_CHANGED' });
+  }
   const period = licencePeriod(owner);
   const licence = issueLicence({ company: deployment.clientName, ...period });
   const { brand, seo, landing, sectionName } = publicView(deployment);

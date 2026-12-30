@@ -8,9 +8,9 @@ const base = '/admin/deployments';
 const one = (id) => `${base}/${encodeURIComponent(id)}`;
 
 /** Saves a file the API answers with. An error arrives as a file too, so it is read back first. */
-async function save(path, fallbackName) {
+async function save(path, fallbackName, body = {}) {
   try {
-    const res = await api.post(path, {}, adminConfig({ responseType: 'blob', timeout: 60_000 }));
+    const res = await api.post(path, body, adminConfig({ responseType: 'blob', timeout: 60_000 }));
     const name = /filename="([^"]+)"/.exec(res.headers['content-disposition'] || '')?.[1] || fallbackName;
     const url = URL.createObjectURL(res.data);
     const a = Object.assign(document.createElement('a'), { href: url, download: name });
@@ -51,6 +51,8 @@ export const deploymentsAPI = {
   }),
   /** Brings over what the account made on our own site. */
   copyData: (id) => api.post(`${one(id)}/copy-data`, {}, adminConfig({ timeout: 180_000 })).then(r => r.data),
+  /** How to put the site on their domain, as a PDF for their web team. `rules` is what allSnippets() returns. */
+  downloadSetupGuide: (id, rules) => save(`${one(id)}/setup-guide`, 'domain-setup.pdf', { rules }),
   /** This client's own copy of the site, as a ZIP. */
   downloadCode: (id) => save(`${one(id)}/code`, 'client-code.zip'),
   downloadLicenceKey: (id) => save(`${one(id)}/licence-key`, 'licence-key.txt'),

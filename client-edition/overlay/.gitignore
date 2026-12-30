@@ -1,0 +1,11 @@
+# Dependencies and builds
+node_modules/
+dist/
+
+# Settings with passwords and keys
+.env
+.env.*
+!.env.example
+
+# Database backups hold personal data
+backups/

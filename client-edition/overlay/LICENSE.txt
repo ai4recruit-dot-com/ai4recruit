@@ -1,0 +1,38 @@
+SOFTWARE LICENCE
+
+Software:   the recruitment website and API in this folder ("the Software")
+Supplier:   AI4RECRUIT (ai4recruit@ai4recruit.com)
+Licensee:   __CLIENT_NAME__
+Period:     __LICENCE_FROM__ to __LICENCE_TO__
+
+1. Permission. The Supplier gives the Licensee a non-exclusive, non-transferable
+   right to install and use the Software for the Licensee's own hiring during the
+   period above, and to change it for that purpose.
+
+2. Limits. The Licensee may not sell, rent, publish or pass on the Software or
+   changed versions of it, use it to offer a service to others, or remove or
+   work around the licence check. Contractors may work on the Software for the
+   Licensee under the same terms.
+
+3. Changes and new versions. The Supplier hands over the Software as it is on the
+   day of delivery. Later versions, with new features and corrections, are
+   supplied at the Supplier's choice and for the original code only. Once the
+   Licensee, or anyone working for it, has changed the code, the Supplier no
+   longer has to supply later versions, corrections or support for it. The
+   licence itself runs on until the end of the period. Settings, texts and
+   pictures listed for this purpose in README.md do not count as changes.
+
+4. End of the period. After the end date the Software becomes read-only. The
+   Licensee keeps all of its own data and may read and export it. Renewal is
+   agreed with the Supplier, who then issues a new licence key.
+
+5. Ownership. The Supplier keeps all rights in the Software. The Licensee owns
+   the data it collects with the Software, and is responsible for that data and
+   for following the laws that apply to it.
+
+6. Third-party components. Packages installed from npm, fonts and online services
+   have their own licences and terms, which the Licensee has to follow.
+
+7. No other warranty. The Software is provided as it is, except as agreed in
+   writing between the Supplier and the Licensee. Their signed agreement takes
+   precedence over this file.

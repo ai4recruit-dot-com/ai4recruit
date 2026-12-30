@@ -26,6 +26,8 @@ const CATEGORY_LABELS = {
   ...Object.fromEntries(LICENCE_CATEGORIES.map(id => [id, 'Licence'])),
   assessment: 'Assessment',
   interview: 'Interview',
+  application: 'Application',
+  'sign-in': 'Sign-in',
   technical: 'Technical',
   other: 'Other',
 };

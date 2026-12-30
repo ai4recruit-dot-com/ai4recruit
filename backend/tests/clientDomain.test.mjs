@@ -22,6 +22,7 @@ import { copyIsDue, decide, fingerprint } from '../domain/deployments/copyData.j
 import { clientDomain } from '../middleware/clientDomain.js';
 import { env } from '../config/env.js';
 import { allSnippets } from '../../frontend/src/lib/deploymentSnippets.js';
+import { guideBlocks, readRules, setupGuidePdf } from '../domain/deployments/setupGuide.js';
 
 const results = [];
 const check = (label, pass, detail = '') => results.push({ label, pass: !!pass, detail });
@@ -95,10 +96,38 @@ check('a missing closing slash is named, with the fix', !slash.ok && step && !st
 const none = await runConnectionCheck(deployment, { fetchImpl: stub({}) });
 check('a missing rule lists what to do', !none.ok && none.details[0].fix?.length > 0);
 check('unknown hosting is not guessed', detectHosting(new Headers()) === null);
+for (const [name, value, hosting] of [
+  ['server', 'AkamaiGHost', 'akamai'], ['akamai-grn', '0.1', 'akamai'], ['x-azure-ref', 'abc', 'azure'], ['server', 'Microsoft-IIS/10.0', 'iis'], ['server', 'nginx', 'nginx'],
+]) check(`${name}: ${value} is ${hosting}`, detectHosting(new Headers({ [name]: value })) === hosting);
+const onAkamai = await runConnectionCheck(deployment, { fetchImpl: async () => new Response('no', { status: 404, headers: { server: 'AkamaiGHost' } }) });
+check('on Akamai the rule goes below the others', onAkamai.hosting === 'akamai' && onAkamai.details.some(s => s.fix?.some(x => /below the other rules/.test(x))), JSON.stringify(onAkamai.details[0]));
 
 const snippets = allSnippets({ ...deployment, slug: 'campus', clientName: 'C' }, { upstream: 'https://up.example', apiOrigin: 'https://api.example' });
 check('every snippet names the path and the upstream', Object.values(snippets).every(s => s.includes('/campus') && s.includes('up.example')),
   Object.entries(snippets).filter(([, s]) => !s.includes('up.example')).map(([k]) => k).join());
+const cloud = { upstream: 'https://up.example', apiOrigin: 'https://api.example' };
+const whole = allSnippets({ publicUrl: 'https://careers.c.co.in', origin: 'https://careers.c.co.in', basePath: '/', slug: 'careers', clientName: 'C' }, cloud);
+check('no snippet has a hole in it', [snippets, whole].every(set => Object.values(set).every(s => !/undefined|null|NaN/.test(s))));
+check('Akamai: both addresses of the path, the host header and the sitemap', ['/campus  and  /campus/*', 'Origin Hostname', '/api/public/deployment/campus/sitemap.xml'].every(x => snippets.akamai.includes(x)));
+const iisRule = new RegExp(/match url="(\^campus\(.*?)"/.exec(snippets.iis)[1]);
+check('IIS: the path and what is under it, not a longer name', ['campus', 'campus/', 'campus/login'].every(p => iisRule.test(p)) && !iisRule.test('campus-life') && !iisRule.test('x/campus'));
+check('a subdomain is suggested next to the main site, and kept when there is one', snippets.subdomain.includes('careers.c.example.com')
+  && whole.subdomain.includes('Own subdomain - https://careers.c.co.in ') && whole.subdomain.includes('already has that address'), snippets.subdomain.split('\n')[0]);
+
+/* ── The guide for the web team ──────────────────────────────────────── */
+const guided = { ...deployment, clientName: 'C Ltd', lastCheck: { hosting: 'akamai' } };
+const rules = readRules(snippets);
+const said = JSON.stringify(guideBlocks(guided, { rules, ...cloud }));
+check('the guide has every hosting, with this address in it', ['nginx', 'apache', 'iis', 'cloudflare', 'akamai', 'cloudfront', 'azure', 'vercel', 'netlify', 'render', 'node', 'any'].every(k => said.includes(JSON.stringify(rules[k].trimEnd()).slice(1, -1)))
+  && said.includes(deployment.publicUrl) && !/undefined|\bnull\b/.test(said));
+check('and names the hosting the last check found', said.includes('Start with \\"Akamai\\"'));
+check('it does not say what we use ourselves', !/our Vercel|super.?admin|DATABASE|onrender/i.test(said));
+const pdf = await setupGuidePdf(guided, { rules, ...cloud });
+check('it is a PDF, also when the API address is not set', pdf.subarray(0, 4).toString() === '%PDF' && (await setupGuidePdf({ ...guided, basePath: '/' }, { rules, upstream: cloud.upstream, apiOrigin: '' })).length > 5000);
+let missing = null;
+try { readRules({ nginx: 'x' }); } catch (err) { missing = err; }
+check('a request without the rules is refused', missing?.status === 400);
+
 check('the Vercel rule covers the closing slash', snippets.vercel.includes('"/campus/(.*)"') && !snippets.vercel.includes('"/campus/:path*"'));
 
 /* ── The login the super admin makes ─────────────────────────────────── */
