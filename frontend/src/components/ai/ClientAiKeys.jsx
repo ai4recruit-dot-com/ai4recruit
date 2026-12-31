@@ -48,7 +48,7 @@ function KeyForm({ provider: p, api, onSaved, onCancel }) {
     <form onSubmit={save} className="mt-4 max-w-lg space-y-4" noValidate autoComplete="off">
       {error && <Alert tone="error">{error}</Alert>}
       {p.needsEndpoint && (
-        <Field label="Azure endpoint" required hint="On the Azure OpenAI resource, under Keys and Endpoint">
+        <Field label="Azure endpoint" required hint="From Azure, with or without /openai/v1 at the end">
           {(f) => <Input {...f} value={form.endpoint} onChange={set('endpoint')} placeholder="https://your-resource.openai.azure.com" spellCheck={false} />}
         </Field>
       )}
@@ -65,7 +65,7 @@ function KeyForm({ provider: p, api, onSaved, onCancel }) {
       <Field
         label={p.needsEndpoint ? 'Deployment name' : 'Model'}
         required={p.needsEndpoint}
-        hint={p.needsEndpoint ? 'The name given to the model in Azure' : `Leave blank for ${p.defaultModel}`}
+        hint={p.needsEndpoint ? 'From Deployments in Azure AI Foundry, e.g. gpt-4.1-mini' : `Leave blank for ${p.defaultModel}`}
       >
         {(f) => <Input {...f} value={form.model} onChange={set('model')} placeholder={p.defaultModel} maxLength={100} spellCheck={false} />}
       </Field>

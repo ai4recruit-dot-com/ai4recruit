@@ -15,7 +15,8 @@ export const aiKeyLimiter = rateLimit({
 // An Azure key comes with an address our server then calls, so it must be Azure's.
 const AZURE_HOST = /^[a-z0-9-]+\.(openai\.azure\.com|services\.ai\.azure\.com|cognitiveservices\.azure\.com)$/;
 
-function azureEndpoint(value) {
+/** The resource's address, without the path: testClientKey finds the right one. */
+function azureOrigin(value) {
   let url;
   try {
     url = new URL(String(value || '').trim());
@@ -53,20 +54,20 @@ export const clientAi = {
     const model = optionalString(req.body.model, 'Model', { max: 100 }) || clientDefaultModel(provider);
     if (!model) throw badRequest('Enter the name of your Azure deployment as the model.');
     if (!/^[\w.:/-]+$/.test(model)) throw badRequest('That model name has characters a model name cannot have.');
-    const endpoint = provider === 'azure' ? azureEndpoint(req.body.endpoint) : null;
+    const endpoint = provider === 'azure' ? azureOrigin(req.body.endpoint) : null;
 
     let apiKey = optionalString(req.body.apiKey, 'API key', { max: 400 });
     if (!apiKey) {
       const stored = (await readClientKeys(deployment))[provider];
       // Never sent to another address than the one it was given for.
-      if (stored && stored.endpoint === endpoint) apiKey = stored.apiKey;
+      if (stored && (!endpoint || new URL(stored.endpoint).origin === endpoint)) apiKey = stored.apiKey;
     }
     if (!apiKey) throw badRequest('Enter the API key.');
     if (!/^[\x21-\x7e]{8,}$/.test(apiKey)) throw badRequest('That does not look like an API key. Copy it again from the provider, without spaces.');
 
-    const own = { provider, model, endpoint, apiKey };
+    let own = { provider, model, endpoint, apiKey };
     try {
-      await testClientKey(deployment, own);
+      own = await testClientKey(clientUsage(deployment), own);
     } catch (err) {
       return res.status(422).json({ error: `The key was not saved. ${err.message}`, code: 'AI_KEY_REJECTED' });
     }

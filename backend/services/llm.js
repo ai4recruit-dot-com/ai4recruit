@@ -84,6 +84,9 @@ export function allProviders() {
 /** Providers a client can bring a key for. Copilot is tied to our own token. */
 export const CLIENT_PROVIDERS = ['openai', 'anthropic', 'gemini', 'azure', 'groq'];
 
+/** Our own AZURE_OPENAI_API_VERSION is for our resource, so a client's never depends on it. */
+const CLIENT_AZURE_VERSION = '2024-10-21';
+
 /** The model a client's key uses when none is named. An Azure model is a deployment name only they know. */
 export const clientDefaultModel = (id) => (id === 'azure' ? '' : PROVIDERS[id].model());
 
@@ -221,8 +224,9 @@ export class LlmNotConfiguredError extends Error {
 
 /* ── Endpoint construction ──────────────────────────────────────────────── */
 
-function azureRequest(model, endpoint = env.azureEndpoint) {
-  const base = endpoint.replace(/\/+$/, '');
+function azureRequest(model, own) {
+  const base = (own?.endpoint || env.azureEndpoint).replace(/\/+$/, '');
+  const version = own ? CLIENT_AZURE_VERSION : env.azureApiVersion;
 
   // Azure exposes two shapes. Newer AI Foundry resources hand you an endpoint
   // that already ends in /openai/v1, which behaves like the OpenAI API and
@@ -233,12 +237,12 @@ function azureRequest(model, endpoint = env.azureEndpoint) {
   }
   if (/\/openai$/.test(base)) {
     return {
-      url: `${base}/deployments/${encodeURIComponent(model)}/chat/completions?api-version=${env.azureApiVersion}`,
+      url: `${base}/deployments/${encodeURIComponent(model)}/chat/completions?api-version=${version}`,
       includeModelInBody: false,
     };
   }
   return {
-    url: `${base}/openai/deployments/${encodeURIComponent(model)}/chat/completions?api-version=${env.azureApiVersion}`,
+    url: `${base}/openai/deployments/${encodeURIComponent(model)}/chat/completions?api-version=${version}`,
     includeModelInBody: false,
   };
 }
@@ -459,30 +463,52 @@ async function chatOnClientKey(usage, own, request, { trying = false } = {}) {
     usage.recordUsage(own.provider, result.model || own.model, result.usage);
     return { content: result.content, provider: own.provider, model: result.model || own.model };
   } catch (err) {
-    const problem = clientKeyError(err, own);
+    const problem = clientKeyError(err, own, trying);
     if (!trying) usage.recordFailure(own.provider, problem);
     throw problem;
   }
 }
 
 /** Provider errors name our settings; on a client's key they have to name theirs. */
-function clientKeyError(err, own) {
+function clientKeyError(err, own, trying) {
   const label = PROVIDERS[own.provider].label;
-  const where = 'The site admin can change it under AI usage in the admin panel.';
+  // Whoever is adding the key is already on that page.
+  const where = trying ? '' : ' The site admin can change it under AI usage in the admin panel.';
   // 409, not the provider's own 401: to the app that would mean "sign in again".
-  const say = (text) => Object.assign(new Error(text), { status: 409, outOfCredit: err.outOfCredit === true });
+  const say = (text) => Object.assign(new Error(text), { status: 409, outOfCredit: err.outOfCredit === true, notFound: err.status === 404 });
   if (err.outOfCredit) return say(`Your ${label} account has run out of credit or quota. Top it up with ${label}.`);
-  if (err.status === 401 || err.status === 403 || /rejected the credentials/.test(err.message)) return say(`${label} did not accept your AI key, or the key may not use "${own.model}". ${where}`);
-  if (err.status === 404) return say(`Your ${label} account has no model called "${own.model}". ${where}`);
+  if (err.status === 401 || err.status === 403 || /rejected the credentials/.test(err.message)) return say(`${label} did not accept your AI key, or the key may not use "${own.model}".${where}`);
+  if (err.status === 404 && own.endpoint) {
+    return say(`${label} has no deployment called "${own.model}" at ${new URL(own.endpoint).host}. Copy its name from Deployments in Azure AI Foundry, and the endpoint from the same resource.${where}`);
+  }
+  if (err.status === 404) return say(`Your ${label} account has no model called "${own.model}".${where}`);
+  // fetch() puts the network error behind its own in `cause`.
+  if (own.endpoint && err.cause) {
+    return say(`There is no answer from ${new URL(own.endpoint).host}. Check the Azure endpoint.${where}`);
+  }
   return err;
 }
 
 /**
  * Checks a key before it is saved, with one very short completion. Throws an
  * error the client's admin can act on.
+ *
+ * Azure answers on two kinds of address, and which one a resource has depends
+ * on its age, not on what the admin pasted. The newer one is tried first; the
+ * key comes back with the address that answered, for saving.
  */
-export async function testClientKey(deployment, own) {
-  await chatOnClientKey(clientUsage(deployment), own, {
+export async function testClientKey(usage, own) {
+  if (own.provider !== 'azure') return tryClientKey(usage, own);
+  try {
+    return await tryClientKey(usage, { ...own, endpoint: `${own.endpoint}/openai/v1` });
+  } catch (err) {
+    if (!err.notFound) throw err;
+    return tryClientKey(usage, own);
+  }
+}
+
+async function tryClientKey(usage, own) {
+  await chatOnClientKey(usage, own, {
     messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
     // Room for models that think first; the answer itself is one word.
     maxTokens: 2000,
@@ -492,6 +518,7 @@ export async function testClientKey(deployment, own) {
     // These also cover the request-shape corrections in openAiCompatibleChat.
     retries: 3,
   }, { trying: true });
+  return own;
 }
 
 async function withRetries(fn, retries) {
@@ -519,7 +546,7 @@ async function openAiCompatibleChat({ provider, messages, model, temperature, ma
   let bodyModel;
 
   if (provider === 'azure') {
-    const target = azureRequest(model, own?.endpoint);
+    const target = azureRequest(model, own);
     const key = own?.apiKey || env.azureKey;
     url = target.url;
     headers = {

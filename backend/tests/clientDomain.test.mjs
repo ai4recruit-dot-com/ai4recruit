@@ -18,6 +18,7 @@ import { licenceState, publicLicence } from '../domain/licence/licence.js';
 import { openingAllowance, assessmentAllowance } from '../domain/billing/plans.js';
 import { sectionNameFrom } from '../domain/deployments/url.js';
 import { openKey, sealKey } from '../services/clientAi.js';
+import { testClientKey } from '../services/llm.js';
 import { copyIsDue, decide, fingerprint } from '../domain/deployments/copyData.js';
 import { clientDomain } from '../middleware/clientDomain.js';
 import { env } from '../config/env.js';
@@ -196,6 +197,36 @@ const ask = async (path) => {
 };
 check('asking which site this is never ends the session', await ask('/api/public/deployment') === 200);
 check('the same session is still refused on our own site', await ask('/api/recruiter/openings') === 401);
+
+/* ── Testing a client's Azure key ─────────────────────────────────────── */
+const realFetch = globalThis.fetch;
+const azure = { provider: 'azure', model: 'gpt-4.1-mini', endpoint: 'https://example.services.ai.azure.com', apiKey: 'example-key' };
+const reply = (status, body) => new Response(JSON.stringify(body), { status });
+const noDeployment = () => reply(404, { error: { code: 'DeploymentNotFound', message: 'The API deployment for this resource does not exist.' } });
+const works = () => reply(200, { model: 'gpt-4.1-mini', choices: [{ message: { content: 'OK' } }] });
+async function tryKey(own, answer) {
+  const calls = [];
+  globalThis.fetch = async (url, { body }) => { calls.push({ url: String(url), model: JSON.parse(body).model }); return answer(String(url)); };
+  try {
+    return { calls, saved: await testClientKey({ recordUsage() {}, recordFailure() {} }, own) };
+  } catch (err) {
+    return { calls, error: err.message };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+const v1 = await tryKey(azure, works);
+check('an Azure key is tried on the /openai/v1 address, with the deployment name', v1.calls.length === 1
+  && v1.calls[0].url === `${azure.endpoint}/openai/v1/chat/completions` && v1.calls[0].model === azure.model, JSON.stringify(v1));
+check('and saved with that address', v1.saved?.endpoint === `${azure.endpoint}/openai/v1`);
+env.azureApiVersion = '2025-04-14';
+const classic = await tryKey(azure, url => (url.includes('/openai/v1/') ? noDeployment() : works()));
+check('an older Azure resource is found on its own address', classic.calls.length === 2 && classic.saved?.endpoint === azure.endpoint);
+check('with an API version that does not come from our settings', classic.calls[1]?.url.endsWith('/openai/deployments/gpt-4.1-mini/chat/completions?api-version=2024-10-21'), classic.calls[1]?.url);
+const absent = await tryKey(azure, noDeployment);
+check('a wrong deployment name is told with where to look', /no deployment called "gpt-4\.1-mini" at example\.services\.ai\.azure\.com/.test(absent.error) && !/site admin/.test(absent.error), absent.error);
+const badKey = await tryKey(azure, () => reply(401, { error: { message: 'Access denied' } }));
+check('a wrong key is not tried twice', badKey.calls.length === 1 && /did not accept your AI key/.test(badKey.error), badKey.error);
 
 check('/ta is written out in the section name', sectionNameFrom('/ta') === 'Talent Acquisition' && sectionNameFrom('/campus-recruit') === 'Campus Recruit');
 
